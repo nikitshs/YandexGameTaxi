@@ -1,0 +1,148 @@
+// js/audio.js
+// Процедурный синтез звуковых эффектов на WebAudio API с мгновенным глушением при паузе/рекламе/сворачивании
+
+import { getState, subscribe } from './state.js';
+
+let audioCtx = null;
+let masterGain = null;
+let unlocked = false;
+
+function canPlaySound() {
+  const state = getState();
+  return Boolean(state.settings.soundEnabled && !state.runtime.isPaused);
+}
+
+function ensureAudioContext() {
+  if (audioCtx) return audioCtx;
+  const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtxClass) return null;
+
+  audioCtx = new AudioCtxClass();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = canPlaySound() ? 0.25 : 0.0;
+  masterGain.connect(audioCtx.destination);
+  return audioCtx;
+}
+
+export function syncAudioMuteState() {
+  if (!audioCtx || !masterGain) return;
+  const allowed = canPlaySound();
+
+  if (!allowed) {
+    masterGain.gain.setTargetAtTime(0.0, audioCtx.currentTime, 0.005);
+    if (audioCtx.state === 'running') {
+      audioCtx.suspend().catch(() => {});
+    }
+  } else if (unlocked) {
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().then(() => {
+        if (masterGain && canPlaySound()) {
+          masterGain.gain.setTargetAtTime(0.25, audioCtx.currentTime, 0.015);
+        }
+      }).catch(() => {});
+    } else {
+      masterGain.gain.setTargetAtTime(0.25, audioCtx.currentTime, 0.015);
+    }
+  }
+}
+
+export function unlockAudioOnGesture() {
+  unlocked = true;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  if (canPlaySound() && ctx.state === 'suspended') {
+    ctx.resume().then(() => {
+      syncAudioMuteState();
+    }).catch(() => {});
+  } else {
+    syncAudioMuteState();
+  }
+}
+
+export function initAudio() {
+  subscribe('pause_changed', () => {
+    syncAudioMuteState();
+  });
+  subscribe('settings_changed', () => {
+    syncAudioMuteState();
+  });
+}
+
+function playToneSequence(notes) {
+  if (!canPlaySound() || !unlocked) return;
+  const ctx = ensureAudioContext();
+  if (!ctx || ctx.state !== 'running') return;
+
+  const baseTime = ctx.currentTime;
+  for (const note of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = note.type || 'sine';
+    const startAt = baseTime + (note.delay || 0);
+    const duration = note.duration || 0.08;
+
+    osc.frequency.setValueAtTime(note.freq, startAt);
+    if (note.endFreq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, note.endFreq), startAt + duration);
+    }
+
+    const peak = note.volume ?? 0.35;
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.linearRampToValueAtTime(peak, startAt + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+
+    osc.connect(gain);
+    gain.connect(masterGain);
+
+    osc.start(startAt);
+    osc.stop(startAt + duration + 0.01);
+  }
+}
+
+export function playSfx(kind) {
+  switch (kind) {
+    case 'click':
+      playToneSequence([
+        { freq: 520, endFreq: 640, duration: 0.045, type: 'triangle', volume: 0.22 }
+      ]);
+      break;
+    case 'cash':
+      playToneSequence([
+        { freq: 660, duration: 0.07, type: 'sine', volume: 0.32, delay: 0 },
+        { freq: 880, duration: 0.11, type: 'sine', volume: 0.36, delay: 0.06 }
+      ]);
+      break;
+    case 'order_new':
+      playToneSequence([
+        { freq: 587, duration: 0.06, type: 'triangle', volume: 0.2, delay: 0 },
+        { freq: 784, duration: 0.08, type: 'triangle', volume: 0.22, delay: 0.065 }
+      ]);
+      break;
+    case 'service_done':
+      playToneSequence([
+        { freq: 440, duration: 0.06, type: 'sine', volume: 0.26, delay: 0 },
+        { freq: 554, duration: 0.06, type: 'sine', volume: 0.26, delay: 0.06 },
+        { freq: 659, duration: 0.10, type: 'sine', volume: 0.3, delay: 0.12 }
+      ]);
+      break;
+    case 'warning':
+    case 'breakdown':
+      playToneSequence([
+        { freq: 240, endFreq: 165, duration: 0.14, type: 'sawtooth', volume: 0.25, delay: 0 },
+        { freq: 190, endFreq: 130, duration: 0.18, type: 'sawtooth', volume: 0.25, delay: 0.15 }
+      ]);
+      break;
+    case 'achievement':
+    case 'prestige':
+      playToneSequence([
+        { freq: 523, duration: 0.08, type: 'triangle', volume: 0.32, delay: 0 },
+        { freq: 659, duration: 0.08, type: 'triangle', volume: 0.32, delay: 0.08 },
+        { freq: 784, duration: 0.08, type: 'triangle', volume: 0.34, delay: 0.16 },
+        { freq: 1046, duration: 0.22, type: 'triangle', volume: 0.38, delay: 0.24 }
+      ]);
+      break;
+    default:
+      break;
+  }
+}
