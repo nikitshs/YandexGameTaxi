@@ -58,6 +58,11 @@ export function generateDriverCandidates() {
     const statSum = skill + politeness + speed;
     const baseSalary = dCfg.BASE_HOURLY_SALARY + statSum * dCfg.SALARY_PER_STAT_POINT;
     const hireCost = skill * dCfg.HIRE_COST_PER_SKILL;
+    const rating = clamp(
+      Math.round((2.45 + skill * 0.36 + politeness * 0.16 + speed * 0.04 + (Math.random() * 0.45 - 0.25)) * 100) / 100,
+      2.3,
+      4.95
+    );
 
     list.push({
       id: generateId('cand'),
@@ -65,6 +70,7 @@ export function generateDriverCandidates() {
       skill,
       politeness,
       speed,
+      rating,
       staminaMax,
       baseSalaryPerHour: baseSalary,
       hireCost
@@ -107,6 +113,10 @@ export function hireDriverCandidate(candidateId) {
     skill: cand.skill,
     politeness: cand.politeness,
     speed: cand.speed,
+    rating: cand.rating ?? clamp(Math.round((2.5 + cand.skill * 0.38 + cand.politeness * 0.14) * 100) / 100, 2.5, 4.95),
+    tripsCompleted: 0,
+    finesCount: 0,
+    tipsEarned: 0,
     staminaMax: cand.staminaMax,
     currentStamina: cand.staminaMax,
     restRemainingHours: 0,

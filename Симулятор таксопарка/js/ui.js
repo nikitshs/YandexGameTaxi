@@ -16,7 +16,7 @@ import {
   updateSettings,
   resetStateForNewGame
 } from './state.js';
-import { L, getLang, formatNumber, onLangChange } from './i18n.js';
+import { L, getLang, formatNumber, formatDecimal, onLangChange } from './i18n.js';
 import { svgIcon, seasonSvg, resourceSvg, zoneSvg } from './icons.js';
 import {
   formatClock,
@@ -39,11 +39,17 @@ import {
   applyAdSpeedupToConstructions,
   getStaffLevel,
   canUpgradeStaffRole,
-  upgradeStaffRole
+  upgradeStaffRole,
+  isStationBroken,
+  openStationRepairMiniGame
 } from './buildings.js';
 import {
   getResourceCapacity,
   getResourceStock,
+  getWarehouseStorageLevel,
+  getWarehouseUpgradeCost,
+  upgradeWarehouseStorage,
+  sellDepotSurplus,
   previewSupplyOrder,
   placeSupplyOrder
 } from './warehouse.js';
@@ -51,19 +57,30 @@ import {
   setClassFareOffset,
   setParkCommission,
   getPricingDemandMultiplier,
+  getTariffCompetitivenessSummary,
   hasResearch,
   buyResearchUpgrade,
   getMarketingUpgradeCost,
   upgradeMarketingChannel,
   getMarketingBonuses,
-  takeBankLoan,
-  repayLoanEarly,
   depositToBank,
   withdrawFromBank,
   getBranchUpgradeCost,
   upgradeBranch,
   getNetworkSummary
 } from './tycoon.js';
+import {
+  getMarketResourceMultiplier,
+  getMarketResourceUnitCost,
+  getMarketContractorUnitCost,
+  getCompetitorOffsetPercent,
+  refillDriverCafe,
+  setPromoPlazaFocus,
+  ensureTenderOffersPopulated,
+  acceptCorporateTender,
+  acceptRaiseDemand,
+  rejectRaiseDemand
+} from './market.js';
 import {
   getCarClassConfig,
   isElectricCar,
@@ -121,6 +138,15 @@ import {
 import { saveGame } from './save.js';
 import { resetCameraView } from './render.js';
 import { playSfx, unlockAudioOnGesture } from './audio.js';
+import {
+  openFineDocumentModal,
+  isFineDocumentOpen,
+  isFineOverdue,
+  isDriverSuspendedByFines,
+  getUnpaidFinesForDriver,
+  getTotalUnpaidFinesAmount,
+  calculateDriverFineChance
+} from './fines.js';
 
 let consoleDirty = true;
 let hudTickerSec = 0;
@@ -276,7 +302,7 @@ export function renderHudAll() {
                   <span class="radio-fare">+${formatRubles(payout)}${isManualBonus ? ' ×1.5' : ''}</span>
                 </div>
                 <div class="radio-route">
-                  <span>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${ord.distanceKm} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm))}${L('с', 's')})</span>
+                  <span>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm))}${L('с', 's')})</span>
                 </div>
                 ${
                   check.ok
@@ -291,6 +317,47 @@ export function renderHudAll() {
           .join('')
       : `<div class="card-sub">${L('Ожидание вызовов по рации...', 'Listening for incoming calls...')}</div>`;
 
+    const finesCount = (state.fines || []).length;
+    const finesTotal = getTotalUnpaidFinesAmount();
+    const finesAlertHtml = finesCount > 0
+      ? `
+        <div class="feed-card fine-alert-card" data-action="open-hub" data-hub="fines">
+          <div class="contract-head">
+            <span>${svgIcon('document', 14)} ${L('ШТРАФЫ ГИБДД', 'TRAFFIC FINES')} (${finesCount})</span>
+            <span>${formatRubles(finesTotal)}</span>
+          </div>
+          <div class="contract-foot">
+            <span class="contract-prog">${L('Откройте и подпишите квитанцию', 'Open & sign fine document')}</span>
+            <span class="contract-reward">${L('ОПЛАТИТЬ', 'PAY')}</span>
+          </div>
+        </div>
+      `
+      : '';
+
+    const fuelPrice = getMarketResourceUnitCost('fuel');
+    const fuelPct = Math.round((getMarketResourceMultiplier('fuel') - 1) * 100);
+    const compPct = getCompetitorOffsetPercent();
+    const mktEv = state.market?.activeEvent;
+    const fuelTag = fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`;
+    const compTag = compPct >= 0 ? `+${compPct}%` : `${compPct}%`;
+    const marketHtml = `
+      <div class="feed-card market-card ${mktEv ? `ev-${mktEv.kind}` : ''}">
+        <div class="contract-head" data-action="open-hub" data-hub="empire" data-sub="pricing">
+          <span>${svgIcon('chart', 13)} ${L('РЫНОК И КОНКУРЕНТЫ', 'MARKET TICKER')}</span>
+          <span>${mktEv ? `${Math.ceil(mktEv.remainingHours)}${L('ч', 'h')}` : L('НОРМА', 'STABLE')}</span>
+        </div>
+        <div class="market-metrics-row">
+          <button class="market-chip ${fuelPct > 15 ? 'surge' : fuelPct < -12 ? 'deal' : ''}" data-action="open-hub" data-hub="supply" data-sub="warehouse">
+            ${L('АИ-95:', 'Fuel:')} <b>${fuelPrice}₽</b> (${fuelTag})
+          </button>
+          <button class="market-chip ${compPct >= 15 ? 'surge' : compPct <= -10 ? 'deal' : ''}" data-action="open-hub" data-hub="empire" data-sub="pricing">
+            ${L('Рынок:', 'Rivals:')} <b>${compTag}</b>
+          </button>
+        </div>
+        ${mktEv ? `<div class="market-ev-line">${escapeHtml(L(mktEv.ru, mktEv.en))}</div>` : ''}
+      </div>
+    `;
+
     feed.innerHTML = `
       <div class="feed-card contract-card ${quest.completed ? 'ready' : ''}" data-action="quest-card-click">
         <div class="contract-head">
@@ -303,6 +370,8 @@ export function renderHudAll() {
           <span class="contract-reward">${quest.completed ? L('ЗАБРАТЬ ', 'CLAIM ') : ''}+${formatRubles(quest.reward)}</span>
         </div>
       </div>
+      ${marketHtml}
+      ${finesAlertHtml}
       ${loginHtml}
       <div class="feed-card radio-feed-card">
         <div class="radio-header">
@@ -315,10 +384,35 @@ export function renderHudAll() {
     `;
   }
 
-  // 3. Плашка вызова на ручной пост (если машина ждёт мини-механики)
+  // 2.5 Срочное предупреждение о требовании повышения зарплаты сотрудника
+  const raiseEl = document.getElementById('raise-alert-banner');
+  if (raiseEl) {
+    const demand = (state.raiseDemands || [])[0];
+    if (demand) {
+      const pct = Math.max(0, Math.min(100, Math.round((demand.remainingSec / Math.max(1, demand.totalSec)) * 100)));
+      raiseEl.innerHTML = `
+        <div class="raise-alert-card">
+          <div class="raise-alert-top">
+            <strong>${svgIcon('alert', 16)} ${escapeHtml(demand.name)} (${escapeHtml(demand.roleTitle)}) ${L('требует прибавку!', 'demands a raise!')}</strong>
+            <span class="pill bad">${Math.ceil(demand.remainingSec)}${L('с', 's')}</span>
+          </div>
+          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ₽/${L('ч', 'h')}</b> (+${demand.raisePct}%). ${L('Если не повысить — уволится!', 'Refusal or timeout leads to resignation!')}</div>
+          <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
+          <div class="btn-row">
+            <button class="btn emerald" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить зарплату', 'Approve Raise')}</button>
+            <button class="btn danger" data-action="reject-raise" data-id="${demand.id}">${L('Отказать', 'Decline')}</button>
+          </div>
+        </div>
+      `;
+    } else {
+      raiseEl.innerHTML = '';
+    }
+  }
+
+  // 3. Плашка вызова на ручной пост (только когда машина уже подъехала к точке поста)
   const alertPill = document.getElementById('bay-alert-pill');
   if (alertPill) {
-    const waitingCar = state.cars.find((c) => c.status === 'awaiting_manual' && c.serviceTask);
+    const waitingCar = state.cars.find((c) => c.status === 'awaiting_manual' && c.serviceTask?.arrivedAtBay);
     if (waitingCar) {
       const iconName = waitingCar.serviceTask.type === 'refuel' ? 'fuel' : waitingCar.serviceTask.type === 'wash' ? 'droplet' : 'wrench';
       alertPill.innerHTML = `
@@ -362,12 +456,13 @@ export function renderHudAll() {
       .join('');
   }
 
-  // 5. Нижний автомобильный док из 5 сгруппированных хабов + центральный тумблер-шашка «НА ЛИНИЮ»
+  // 5. Нижний автомобильный док хабов + центральный тумблер-шашка «НА ЛИНИЮ»
   const dockEl = document.getElementById('cockpit-dock');
   if (dockEl) {
     const activeHub = state.runtime.activeModal;
     const pd = state.playerDriver;
     const hasBroken = state.cars.some((c) => c.isBroken);
+    const finesCount = (state.fines || []).length;
 
     dockEl.innerHTML = `
       <button class="dock-hub-btn ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
@@ -388,12 +483,18 @@ export function renderHudAll() {
 
       <button class="dock-hub-btn ${activeHub === 'staff' ? 'active' : ''}" data-action="open-hub" data-hub="staff">
         ${svgIcon('users', 20)}
-        <span>${L('Штат и R&D', 'Staff & Tech')}</span>
+        <span>${L('Сотрудники', 'Staff')}</span>
+      </button>
+
+      <button class="dock-hub-btn ${activeHub === 'fines' ? 'active' : ''}" data-action="open-hub" data-hub="fines">
+        ${svgIcon('document', 20)}
+        <span>${L('Штрафы', 'Fines')}</span>
+        ${finesCount > 0 ? `<span class="hub-count-badge">${finesCount}</span>` : ''}
       </button>
 
       <button class="dock-hub-btn ${activeHub === 'empire' ? 'active' : ''}" data-action="open-hub" data-hub="empire">
         ${svgIcon('empire', 20)}
-        <span>${L('Империя', 'Empire')}</span>
+        <span>${L('Компания', 'Company')}</span>
       </button>
     `;
   }
@@ -432,7 +533,12 @@ function buildGarageHubView() {
         if (car.isBroken) statusHtml = `<span class="pill bad">${L('Поломка', 'Broken')}</span>`;
         else if (car.status === 'on_trip') statusHtml = `<span class="pill comfort">${L('В рейсе', 'On Trip')}</span>`;
         else if (car.status === 'idle' && car.inCity) statusHtml = `<span class="pill good">${L('В городе', 'In City')}</span>`;
-        else if (car.status === 'awaiting_manual') {
+        else if (
+          (car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') &&
+          !car.serviceTask?.arrivedAtBay
+        ) {
+          statusHtml = `<span class="pill warn">${L('Едет на пост', 'Driving to bay')}</span>`;
+        } else if (car.status === 'awaiting_manual') {
           statusHtml = `<button class="btn amber" data-action="open-bay-minigame" data-car-id="${car.id}">${L('Обслужить', 'Service')}</button>`;
         } else if (car.status === 'in_service' || car.status === 'in_repair') {
           statusHtml = `<span class="pill warn">${Math.ceil(car.serviceTask?.remainingSec || 0)}s</span>`;
@@ -501,8 +607,60 @@ function buildGarageHubView() {
           actionHtml = `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="upgrade-zone" data-zone="${cfg.id}">${lbl} — ${formatRubles(check.cost || 0)}</button>`;
         }
 
+        const brokenHtml = z.isBroken
+          ? `<button class="btn danger full" data-action="repair-station" data-zone-id="${cfg.id}">${svgIcon('wrench', 14)} <span>${L('Станция сломана — починить (мини-игра)', 'Station broken — Repair now')}</span></button>`
+          : '';
+
+        let plotControlHtml = '';
+        if (lvl >= 1 && !z.isConstructing) {
+          if (cfg.id === 'driver_cafe') {
+            const cStock = Math.round(state.plotOps?.cafeStock || 0);
+            const refillCost = Math.max(150, Math.round((100 - cStock) * CONFIG.PLOT_OPS.CAFE_REFILL_COST_PER_PCT));
+            plotControlHtml = `
+              ${barHtml(cStock, cStock > 25 ? 'good' : 'bad', L('Кофе и обеды водителям', 'Cafe Food & Coffee'), `${cStock}%`)}
+              <button class="btn ${cStock < 40 ? 'amber' : 'ghost'} full" ${cStock >= 99 || state.money < refillCost ? 'disabled' : ''} data-action="refill-cafe">
+                ${svgIcon('coffee', 14)} <span>${cStock >= 99 ? L('Запасы кафе полные', 'Cafe stocked') : `${L('Закупить продукты до 100%', 'Restock to 100%')} — ${formatRubles(refillCost)}`}</span>
+              </button>
+            `;
+          } else if (cfg.id === 'promo_plaza') {
+            const focus = state.plotOps?.promoFocus || 'balanced';
+            const modeBtns = CONFIG.PLOT_OPS.PROMO_MODES.map((m) => `
+              <button class="btn ${focus === m.id ? 'amber' : 'ghost'}" data-action="set-promo-focus" data-mode="${m.id}">${escapeHtml(L(m.ru, m.en))}</button>
+            `).join('');
+            plotControlHtml = `
+              <div class="card-sub">${L('Акцент рекламы (+35% к заказам класса):', 'Ad target (+35% class demand):')}</div>
+              <div class="btn-row">${modeBtns}</div>
+            `;
+          } else if (cfg.id === 'dispatch_hub') {
+            const activeT = state.plotOps?.activeTender;
+            if (activeT) {
+              const tPct = Math.round((activeT.progress / Math.max(1, activeT.targetCount)) * 100);
+              plotControlHtml = `
+                <div class="card-sub"><b>${escapeHtml(L(activeT.ru, activeT.en))}</b> · +${formatRubles(activeT.reward)}</div>
+                ${barHtml(tPct, 'good', `${activeT.progress}/${activeT.targetCount}`, `${Math.ceil(activeT.remainingHours)}${L('ч ост.', 'h left')}`)}
+              `;
+            } else {
+              const offers = ensureTenderOffersPopulated();
+              plotControlHtml = offers.map((tnd) => `
+                <button class="btn ghost full" data-action="accept-tender" data-id="${tnd.id}">
+                  <span>${escapeHtml(L(tnd.ru, tnd.en))}</span> <b>+${formatRubles(tnd.reward)}</b>
+                </button>
+              `).join('');
+            }
+          } else if (cfg.id === 'logistics_depot') {
+            const fPrice = getMarketResourceUnitCost('fuel');
+            const ePrice = getMarketResourceUnitCost('energy');
+            plotControlHtml = `
+              <div class="btn-row">
+                <button class="btn ghost" style="flex:1" data-action="sell-depot-surplus" data-res="fuel">${L('Продать 50% АИ-95', 'Sell 50% Fuel')} (~${Math.round(fPrice * CONFIG.PLOT_OPS.DEPOT_SELL_FACTOR)}₽)</button>
+                <button class="btn ghost" style="flex:1" data-action="sell-depot-surplus" data-res="energy">${L('Продать 50% EV', 'Sell 50% EV')} (~${Math.round(ePrice * CONFIG.PLOT_OPS.DEPOT_SELL_FACTOR)}₽)</button>
+              </div>
+            `;
+          }
+        }
+
         return `
-          <div class="game-card ${lvl > 0 ? 'accent' : ''}">
+          <div class="game-card ${z.isBroken ? 'broken' : lvl > 0 ? 'accent' : ''}">
             <div class="card-top">
               <div>
                 <div class="card-title-row">${zoneSvg(cfg.id, 17)} <span>${escapeHtml(L(cfg.ru, cfg.en))}</span></div>
@@ -510,6 +668,8 @@ function buildGarageHubView() {
               </div>
               <span class="pill ${lvl > 0 ? 'good' : 'warn'}">${lvl}/${cfg.maxLevel}</span>
             </div>
+            ${brokenHtml}
+            ${plotControlHtml}
             ${actionHtml}
           </div>
         `;
@@ -591,7 +751,7 @@ function buildSupplyHubView() {
 
   if (sub === 'warehouse') {
     const transit = state.warehouse.deliveries
-      .map((d) => `<span class="pill warn">${svgIcon('supply', 12)} +${d.amount} (${Math.ceil(d.remainingSec)}s)</span>`)
+      .map((d) => `<span class="pill warn">${svgIcon('supply', 12)} +${formatDecimal(d.amount, 1)} (${Math.ceil(d.remainingSec)}s)</span>`)
       .join(' ');
 
     const cards = Object.values(CONFIG.WAREHOUSE.RESOURCES)
@@ -599,23 +759,41 @@ function buildSupplyHubView() {
         const cur = Math.round(getResourceStock(res.id));
         const cap = getResourceCapacity(res.id);
         const pct = Math.round((cur / Math.max(1, cap)) * 100);
+        const sLvl = getWarehouseStorageLevel(res.id);
+        const maxLvl = CONFIG.WAREHOUSE.STORAGE_UPGRADES.MAX_LEVEL;
+        const upgCost = getWarehouseUpgradeCost(res.id);
+        const marketUnit = getMarketResourceUnitCost(res.id);
+        const marketContractor = getMarketContractorUnitCost(res.id);
+        const marketPct = Math.round((getMarketResourceMultiplier(res.id) - 1) * 100);
+        const marketCls = marketPct > 12 ? 'surge' : marketPct < -12 ? 'deal' : '';
+        const marketBadge = marketPct !== 0
+          ? `<span class="market-price-pill ${marketCls}">${marketPct > 0 ? `+${marketPct}%` : `${marketPct}%`}</span>`
+          : '';
+
         const btns = CONFIG.WAREHOUSE.BATCHES.map((b) => {
           const prev = previewSupplyOrder(res.id, b.id);
           return `
             <button class="btn ${b.id === 'full' ? 'amber' : ''}" ${prev.ok ? '' : 'disabled'} data-action="order-supply" data-res="${res.id}" data-batch="${b.id}">
-              ${L(b.ru.split(' ')[0], b.en.split(' ')[0])} ${prev.amount ? `(+${prev.amount} · ${formatRubles(prev.cost)})` : ''}
+              ${L(b.ru.split(' ')[0], b.en.split(' ')[0])} ${prev.amount ? `(+${formatDecimal(prev.amount, 1)} · ${formatRubles(prev.cost)})` : ''}
             </button>
           `;
         }).join('');
 
+        const upgradeBtnHtml = sLvl >= maxLvl
+          ? `<span class="pill good">${L('Склад макс. Ур.', 'Max Storage Lvl')} ${sLvl}</span>`
+          : `<button class="btn ghost full" ${state.money >= upgCost ? '' : 'disabled'} data-action="upgrade-warehouse" data-res="${res.id}">
+              ${svgIcon('building', 14)} <span>${L('Расширить склад', 'Expand Storage')} (${L('Ур.', 'Lvl')} ${sLvl}→${sLvl + 1}) — ${formatRubles(upgCost)}</span>
+            </button>`;
+
         return `
           <div class="game-card">
             <div class="card-top">
-              <div class="card-title-row">${resourceSvg(res.id, 16)} <span>${escapeHtml(L(res.ru, res.en))}</span></div>
+              <div class="card-title-row">${resourceSvg(res.id, 16)} <span>${escapeHtml(L(res.ru, res.en))}</span> ${marketBadge}</div>
               <span><b>${formatNumber(cur)} / ${formatNumber(cap)}</b> ${L(res.unitRu, res.unitEn)}</span>
             </div>
-            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Опт:', 'Bulk:')} ${res.unitCost} ₽`, `${L('Внешний тариф:', 'Contractor:')} ${res.contractorCost} ₽`)}
+            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Рынок:', 'Market:')} ${marketUnit} ₽`, `${L('Подрядчик:', 'Emergency:')} ${marketContractor} ₽`)}
             <div class="btn-row">${btns}</div>
+            ${upgradeBtnHtml}
           </div>
         `;
       })
@@ -650,11 +828,13 @@ function buildSupplyHubView() {
       <div class="game-card accent">
         <div class="pnl-list">
           <div class="pnl-item"><span>${L('Выручка с рейсов', 'Ride Revenue')} (${pnl.ordersCompleted})</span><b style="color:#6ee7b7">+${formatRubles(pnl.revenue)}</b></div>
+          <div class="pnl-item"><span>${L('Чаевые водителям', 'Driver Tips')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.tips)}</b></div>
           <div class="pnl-item"><span>${L('Сеть филиалов', 'Branch Income')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.branchIncome)}</b></div>
           <div class="pnl-item"><span>${L('Контракты и бонусы', 'Contracts & Interest')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.bonuses)}</b></div>
           <div class="pnl-item"><span>${L('Снабжение ГСМ, EV и расходники', 'Supplies & Energy')}</span><b style="color:#fca5a5">−${formatRubles(pnl.fuel + pnl.supplies + pnl.wash + pnl.repairs)}</b></div>
           <div class="pnl-item"><span>${L('Фонд оплаты труда', 'Staff & Driver Payroll')}</span><b style="color:#fca5a5">−${formatRubles(pnl.salaries)}</b></div>
-          <div class="pnl-item"><span>${L('Содержание авто и кредиты', 'Upkeep & Loans')}</span><b style="color:#fca5a5">−${formatRubles(pnl.upkeep + pnl.loanPayments)}</b></div>
+          <div class="pnl-item"><span>${L('Оплата штрафов ГИБДД', 'Traffic Fines Paid')}</span><b style="color:#fca5a5">−${formatRubles(pnl.fines)}</b></div>
+          <div class="pnl-item"><span>${L('Содержание автопарка', 'Fleet Daily Upkeep')}</span><b style="color:#fca5a5">−${formatRubles(pnl.upkeep)}</b></div>
           <div class="pnl-item total"><span>${L('Операционная прибыль', 'Operating Profit')}</span><b>${formatRubles(pnl.operatingProfit)}</b></div>
         </div>
         <div class="hourly-chart">${bars}</div>
@@ -686,8 +866,11 @@ function buildStaffHubView() {
     const cards = Object.values(CONFIG.STAFF_ROLES)
       .map((role) => {
         const lvl = getStaffLevel(role.id);
+        const sObj = state.staff[role.id];
         const check = canUpgradeStaffRole(role.id);
-        const curWage = Math.round(role.hourlyWage * (lvl > 0 ? 1 + (lvl - 1) * 0.35 : 1));
+        const curWage = Math.round(
+          role.hourlyWage * (lvl > 0 ? 1 + (lvl - 1) * 0.35 : 1) * (sObj?.salaryBonusMult || 1.0)
+        );
         return `
           <div class="game-card ${lvl > 0 ? 'accent' : ''}">
             <div class="card-top">
@@ -709,7 +892,7 @@ function buildStaffHubView() {
       })
       .join('');
 
-    return { icon: 'users', title: L('Персонал и Автоматизация', 'Staff & Automation'), tabsHtml, bodyHtml: `<div class="cards-stack">${cards}</div>` };
+    return { icon: 'users', title: L('Сотрудники и Автоматизация', 'Staff & Automation'), tabsHtml, bodyHtml: `<div class="cards-stack">${cards}</div>` };
   }
 
   if (sub === 'drivers') {
@@ -720,16 +903,30 @@ function buildStaffHubView() {
           ...state.cars.map((c) => `<option value="${c.id}" ${d.assignedCarId === c.id ? 'selected' : ''}>${escapeHtml(getCarDisplayName(c))}</option>`)
         ].join('');
         const stamPct = Math.round((d.currentStamina / d.staminaMax) * 100);
+        const drvRating = Number(d.rating || 3.8);
+        const ratingCls = drvRating >= 4.4 ? 'good' : drvRating >= 3.6 ? 'warn' : 'bad';
+        const finePct = Math.round(calculateDriverFineChance(drvRating, false) * 100);
+        const unpaidDrvFines = getUnpaidFinesForDriver(d.id).length;
+        const suspended = isDriverSuspendedByFines(d.id);
         return `
-          <div class="game-card">
+          <div class="game-card ${suspended ? 'broken' : ''}">
             <div class="card-top">
               <div>
-                <strong>${escapeHtml(d.name)}</strong>
-                <div class="card-sub">${L('Класс', 'Skill')} ${d.skill}★ · ${formatRubles(d.salaryPerHour)}/${L('ч', 'h')}</div>
+                <div class="card-title-row">
+                  <strong>${escapeHtml(d.name)}</strong>
+                  <span class="pill ${ratingCls}">★ ${drvRating.toFixed(2)}</span>
+                </div>
+                <div class="card-sub">${L('Класс', 'Skill')} ${d.skill}★ · ${formatRubles(d.salaryPerHour)}/${L('ч', 'h')} · ${L('Риск штрафа:', 'Fine risk:')} <b>${finePct}%</b></div>
+                <div class="card-sub">${L('Штрафы:', 'Fines:')} ${d.finesCount || 0} (${L('к оплате:', 'unpaid:')} ${unpaidDrvFines}) · ${L('Чаевые:', 'Tips:')} +${formatRubles(d.tipsEarned || 0)}</div>
               </div>
-              <span class="pill ${d.status === 'working' ? 'good' : 'warn'}">${d.status}</span>
+              <span class="pill ${suspended ? 'bad' : d.status === 'working' ? 'good' : 'warn'}">${suspended ? L('ОТСТРАНЁН', 'SUSPENDED') : d.status}</span>
             </div>
             ${barHtml(stamPct, stamPct > 25 ? 'good' : 'bad', L('Ресурс смены', 'Shift Stamina'), `${d.currentStamina.toFixed(1)}/${d.staminaMax}h`)}
+            ${
+              suspended
+                ? `<button class="btn danger full" data-action="open-hub" data-hub="fines">${svgIcon('document', 14)} <span>${L('Оплатить штрафы для допуска на линию', 'Pay Fines to Resume Driving')}</span></button>`
+                : ''
+            }
             <div class="btn-row">
               <select class="ui-select" style="flex:1" data-action="assign-driver" data-driver-id="${d.id}" aria-label="${L('Назначить авто', 'Assign Car')}">${carOpts}</select>
               <button class="btn ghost" data-action="rest-driver" data-driver-id="${d.id}" title="${L('Отдых', 'Rest')}">${svgIcon('coffee', 15)}</button>
@@ -743,12 +940,22 @@ function buildStaffHubView() {
     const cands = state.driverCandidates.list
       .map((c) => {
         const check = canHireCandidate(c.id);
+        const candRating = Number(c.rating || (2.5 + c.skill * 0.38));
+        const ratingCls = candRating >= 4.4 ? 'good' : candRating >= 3.6 ? 'warn' : 'bad';
+        const finePct = Math.round(calculateDriverFineChance(candRating, false) * 100);
+        const styleHint = candRating >= 4.2
+          ? L('Чаевые от клиентов, редкие штрафы', 'Earns tips, rare fines')
+          : L('Высокий риск штрафов ГИБДД!', 'High traffic fine risk!');
         return `
           <div class="game-card">
             <div class="card-top">
               <div>
-                <strong>${escapeHtml(c.name)}</strong>
+                <div class="card-title-row">
+                  <strong>${escapeHtml(c.name)}</strong>
+                  <span class="pill ${ratingCls}">★ ${candRating.toFixed(2)}</span>
+                </div>
                 <div class="card-sub">${L('Навык', 'Skill')} ${c.skill}★ · ${L('Вежл.', 'Polite')} ${c.politeness}★ · ${formatRubles(c.baseSalaryPerHour)}/${L('ч', 'h')}</div>
+                <div class="card-sub">${L('Штраф/рейс:', 'Fine/trip:')} ${finePct}% · ${styleHint}</div>
               </div>
               <span class="price-tag">${formatRubles(c.hireCost)}</span>
             </div>
@@ -847,28 +1054,50 @@ function buildEmpireHubView() {
   `;
 
   if (sub === 'pricing') {
-    const demandMult = getPricingDemandMultiplier();
+    const compSummary = getTariffCompetitivenessSummary();
+    const demandMult = compSummary.demandMult;
+    const compPct = Math.round((compSummary.compMult - 1) * 100);
+    const fuelPrice = getMarketResourceUnitCost('fuel');
+    const fuelPct = Math.round((getMarketResourceMultiplier('fuel') - 1) * 100);
+    const evPct = Math.round((getMarketResourceMultiplier('energy') - 1) * 100);
+    const mktEv = state.market?.activeEvent;
     const comm = state.pricing.parkCommission ?? 22;
     const commPct = Math.round(((comm - 15) / 20) * 100);
+
+    const strategyHint = compSummary.marginWarning
+      ? L('Топливо подорожало, а ваши тарифы заметно ниже рынка — повышайте цены, чтобы не возить в убыток!', 'Fuel surged while your tariffs are low — raise fares to protect margins!')
+      : compSummary.diffPct > 12
+        ? L('Ваш ценник заметно выше конкурентов — часть клиентов уходит к соперникам!', 'Your fares are well above rivals — orders are flowing to competitors!')
+        : compSummary.diffPct < -8
+          ? L('Вы дешевле конкурентов — поток заказов повышен!', 'You are undercutting rivals — boosted order demand!')
+          : L('Тарифы в балансе с конкурентами города.', 'Your fares match the current competitor average.');
+
     const sliders = ['economy', 'comfort', 'electro', 'business']
       .map((clsId) => {
         const cls = CONFIG.CARS.CLASSES[clsId];
         const ordCls = CONFIG.ORDERS.CLASSES[clsId];
         const offset = state.pricing.classOffsets[clsId] ?? 0;
         const effRate = Math.round(ordCls.baseFarePerKm * (1 + offset / 100));
-        const pct = Math.round(((offset + 20) / 55) * 100);
+        const pct = Math.round(((offset + 30) / 90) * 100);
+        const clsComp = getTariffCompetitivenessSummary(clsId);
+        const cmpBadge = clsComp.diffPct > 8
+          ? `<span class="pill bad">+${clsComp.diffPct}% ${L('к рынку', 'vs market')}</span>`
+          : clsComp.diffPct < -6
+            ? `<span class="pill good">${clsComp.diffPct}% ${L('выгоднее', 'cheaper')}</span>`
+            : `<span class="pill warn">${L('в рынке', 'market fit')}</span>`;
+
         return `
           <div class="game-card">
             <div class="card-top">
               <strong><span class="pill ${clsId}">${L(cls.ru, cls.en)}</span> <span id="lbl-rate-${clsId}">${effRate} ₽/${L('км', 'km')}</span></strong>
-              <span id="lbl-off-${clsId}" class="pill ${offset > 15 ? 'warn' : 'good'}">${offset >= 0 ? `+${offset}%` : `${offset}%`}</span>
+              <div class="btn-row">${cmpBadge}<span id="lbl-off-${clsId}" class="pill ${offset > 20 ? 'warn' : 'good'}">${offset >= 0 ? `+${offset}%` : `${offset}%`}</span></div>
             </div>
-            <label class="card-sub" for="rng-${clsId}">${L('Корректировка тарифа за км (−20%..+35%)', 'Per-km tariff modifier (−20%..+35%)')}</label>
+            <label class="card-sub" for="rng-${clsId}">${L('Тариф (−30%..+60%) · Ставка конкурентов:', 'Tariff (−30%..+60%) · Rivals:')} <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b></label>
             <div class="range-stepper">
               <button class="btn ghost stepper-btn" data-action="step-price-offset" data-class="${clsId}" data-delta="-5" aria-label="${L('Уменьшить тариф', 'Decrease tariff')}">−</button>
               <div class="range-wrap">
-                <input id="rng-${clsId}" class="ui-range" style="--pct:${pct}%" type="range" min="-20" max="35" step="5" value="${offset}" data-action="price-offset" data-class="${clsId}">
-                <div class="range-ticks"><span>−20%</span><span>0%</span><span>+35%</span></div>
+                <input id="rng-${clsId}" class="ui-range" style="--pct:${pct}%" type="range" min="-30" max="60" step="5" value="${offset}" data-action="price-offset" data-class="${clsId}">
+                <div class="range-ticks"><span>−30%</span><span>0%</span><span>+60%</span></div>
               </div>
               <button class="btn amber stepper-btn" data-action="step-price-offset" data-class="${clsId}" data-delta="5" aria-label="${L('Увеличить тариф', 'Increase tariff')}">+</button>
             </div>
@@ -879,9 +1108,18 @@ function buildEmpireHubView() {
 
     return {
       icon: 'tag',
-      title: L('Тарифная сетка и Комиссия', 'Tariffs & Commission'),
+      title: L('Тарифная сетка и Рынок', 'Tariffs & Market'),
       tabsHtml,
       bodyHtml: `
+        <div class="game-card ${compSummary.marginWarning ? 'broken' : 'accent'}">
+          <div class="card-top">
+            <strong>${L('Рыночная ситуация', 'Live Market Benchmark')}</strong>
+            <span class="pill ${compPct >= 15 ? 'bad' : compPct <= -10 ? 'good' : 'warn'}">${L('Конкуренты:', 'Rivals:')} ${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</span>
+          </div>
+          <div class="card-sub">${L('АИ-95:', 'Fuel:')} <b>${fuelPrice} ₽</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`}) · ${L('Энергия EV:', 'EV Power:')} <b>${evPct >= 0 ? `+${evPct}%` : `${evPct}%`}</b></div>
+          ${mktEv ? `<div class="card-sub"><b>${escapeHtml(L(mktEv.ru, mktEv.en))}:</b> ${escapeHtml(L(mktEv.descRu, mktEv.descEn))}</div>` : ''}
+          <div class="card-sub">${strategyHint}</div>
+        </div>
         <div class="game-card accent">
           <div class="card-top">
             <label for="rng-comm"><strong>${L('Комиссия парка с заказов', 'Park Ride Commission')}</strong></label>
@@ -895,7 +1133,7 @@ function buildEmpireHubView() {
             </div>
             <button class="btn amber stepper-btn" data-action="step-commission" data-delta="1" aria-label="${L('Повысить комиссию', 'Increase commission')}">+</button>
           </div>
-          <div class="card-sub">${L('Коэффициент спроса от цен:', 'Demand factor from pricing:')} <b id="lbl-demand-mult">×${demandMult.toFixed(2)}</b></div>
+          <div class="card-sub">${L('Спрос против конкурентов:', 'Demand vs competitors:')} <b id="lbl-demand-mult">×${demandMult.toFixed(2)}</b></div>
         </div>
         <div class="cards-stack">${sliders}</div>
       `
@@ -935,40 +1173,6 @@ function buildEmpireHubView() {
   }
 
   if (sub === 'bank') {
-    const activeLoans = state.bank.activeLoans
-      .map((l) => {
-        const plan = CONFIG.BANK.LOANS.find((p) => p.id === l.planId);
-        return `
-          <div class="game-card broken">
-            <div class="card-top">
-              <strong>${escapeHtml(plan ? L(plan.ru, plan.en) : l.planId)}</strong>
-              <span>${formatRubles(l.remainingAmount)}</span>
-            </div>
-            <button class="btn emerald full" ${state.money >= l.remainingAmount ? '' : 'disabled'} data-action="repay-loan" data-id="${l.id}">
-              ${L('Погасить полностью', 'Pay Off Early')}
-            </button>
-          </div>
-        `;
-      })
-      .join('');
-
-    const offers = CONFIG.BANK.LOANS.map((plan) => {
-      const taken = state.bank.activeLoans.some((l) => l.planId === plan.id);
-      const daily = Math.round(plan.totalRepay / plan.days);
-      return `
-        <div class="game-card">
-          <div class="card-top">
-            <strong>${escapeHtml(L(plan.ru, plan.en))}</strong>
-            <span class="price-tag">+${formatRubles(plan.principal)}</span>
-          </div>
-          <div class="card-sub">${formatRubles(daily)}/${L('дн', 'd')} × ${plan.days}</div>
-          <button class="btn amber full" ${taken ? 'disabled' : ''} data-action="take-loan" data-id="${plan.id}">
-            ${taken ? L('Активен', 'Active') : L('Оформить линию', 'Open Credit Line')}
-          </button>
-        </div>
-      `;
-    }).join('');
-
     const bankCashGrant = getRewardedCashGrantAmount();
     const bankCashCd = getRewardedCashCooldownSec();
     const bankCdLabel = `${Math.floor(bankCashCd / 60)}:${String(bankCashCd % 60).padStart(2, '0')}`;
@@ -1006,7 +1210,7 @@ function buildEmpireHubView() {
             <button class="btn emerald" data-action="bank-withdraw">${L('Снять всё', 'Withdraw All')}</button>
           </div>
         </div>
-        <div class="cards-stack">${activeLoans}${offers}</div>
+        <div class="card-sub">${L('Развитие парка строится на собственной прибыли, депозитах и управлении тарифами (кредиты отключены).', 'Grow through earnings, deposits & tariff strategy (loans are disabled).')}</div>
       `
     };
   }
@@ -1195,7 +1399,7 @@ function buildOrdersHubView() {
             <span class="price-tag">+${formatRubles(Math.round(t.order.fare * mult))}</span>
           </div>
           <div class="card-sub">${escapeHtml(getCarDisplayName(car))} · ${escapeHtml(t.driverSnapshot.name)}</div>
-          ${barHtml(pct, 'good', `${t.order.distanceKm} km`, `${pct}%`)}
+          ${barHtml(pct, 'good', `${formatDecimal(t.order.distanceKm, 1)} km`, `${pct}%`)}
         </div>
       `;
     })
@@ -1213,7 +1417,7 @@ function buildOrdersHubView() {
           <div class="card-top">
             <div>
               <span class="pill ${ord.orderClass}">${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
-              <div><strong>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${ord.distanceKm} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm))}${L('с', 's')})</strong></div>
+              <div><strong>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm))}${L('с', 's')})</strong></div>
             </div>
             <span class="price-tag">+${formatRubles(dispFare)}${isManualBonus ? ' ×1.5' : ''}</span>
           </div>
@@ -1234,6 +1438,70 @@ function buildOrdersHubView() {
       ${activeHtml ? `<strong>${L('В пути', 'Active Rides')}</strong><div class="cards-stack">${activeHtml}</div>` : ''}
       <div class="cards-stack">${queueHtml || `<div class="card-sub">${L('Новые заказы поступают каждые несколько секунд...', 'Incoming calls arriving shortly...')}</div>`}</div>
     `
+  };
+}
+
+function buildFinesHubView() {
+  const state = getState();
+  const fines = [...(state.fines || [])].sort((a, b) => Number(isFineOverdue(b)) - Number(isFineOverdue(a)));
+  const totalDue = getTotalUnpaidFinesAmount();
+  const paidCount = state.lifetimeStats.finesPaidCount || 0;
+  const paidTotal = state.lifetimeStats.finesPaidTotal || 0;
+
+  const summaryHtml = `
+    <div class="game-card ${fines.length > 0 ? 'broken' : 'accent'}">
+      <div class="card-top">
+        <div>
+          <strong>${L('Постановления ГИБДД к оплате', 'Pending Traffic Fines')}</strong>
+          <div class="card-sub">${L('Водители с низким рейтингом нарушают чаще; отличники приносят чаевые и реже получают штрафы. 3 штрафа или просрочка 2+ дня отстраняют водителя.', 'Low-rated drivers get more fines; high-rated drivers bring tips & fewer fines. 3+ fines or 2d overdue suspend the driver.')}</div>
+        </div>
+        <span class="pill ${fines.length > 0 ? 'bad' : 'good'}">${fines.length} ${L('шт.', 'pcs')}</span>
+      </div>
+      <div class="pnl-list">
+        <div class="pnl-item"><span>${L('К оплате сейчас', 'Total Due')}</span><b style="color:${totalDue > 0 ? '#fca5a5' : '#6ee7b7'}">${formatRubles(totalDue)}</b></div>
+        <div class="pnl-item"><span>${L('Оплачено за всё время', 'Paid Lifetime')} (${paidCount})</span><b>${formatRubles(paidTotal)}</b></div>
+      </div>
+    </div>
+  `;
+
+  const listHtml = fines.length
+    ? fines
+        .map((f) => {
+          const overdue = isFineOverdue(f);
+          const article = getLang() === 'en' ? f.articleEn : f.articleRu;
+          const carTitle = getLang() === 'en' ? f.carNameEn || f.carName : f.carName;
+          return `
+            <div class="game-card ${overdue ? 'broken' : 'accent'}">
+              <div class="card-top">
+                <div>
+                  <div class="card-title-row">
+                    <span class="pill ${overdue ? 'bad' : 'warn'}">${overdue ? L('ПРОСРОЧЕН', 'OVERDUE') : L('НЕ ОПЛАЧЕН', 'UNPAID')}</span>
+                    <span>${escapeHtml(f.protocolNo)}</span>
+                  </div>
+                  <div class="card-sub"><b>${escapeHtml(f.driverName)}</b> (★ ${Number(f.driverRating || 3.5).toFixed(2)}) · ${escapeHtml(carTitle)} [${escapeHtml(f.carPlate)}]</div>
+                  <div class="card-sub">${escapeHtml(article)} · ${L('День', 'Day')} ${f.day}, ${escapeHtml(f.timeStr)}</div>
+                </div>
+                <span class="price-tag" style="color:#fca5a5">${formatRubles(f.amount)}</span>
+              </div>
+              <button class="btn amber full" data-action="open-fine-doc" data-fine-id="${f.id}">
+                ${svgIcon('pen', 15)} <span>${L('Открыть постановление и подписать', 'Open Ticket & Sign to Pay')}</span>
+              </button>
+            </div>
+          `;
+        })
+        .join('')
+    : `
+      <div class="game-card">
+        <div class="card-title-row">${svgIcon('check', 16)} <span>${L('Неоплаченных штрафов нет', 'No unpaid traffic fines')}</span></div>
+        <div class="card-sub">${L('Новые постановления будут появляться здесь, если водитель попадёт под камеру на линии.', 'New citations will appear here whenever a driver commits a road violation.')}</div>
+      </div>
+    `;
+
+  return {
+    icon: 'document',
+    title: L('Штрафы ГИБДД и Подпись', 'Traffic Fines Registry'),
+    tabsHtml: '',
+    bodyHtml: `${summaryHtml}<div class="cards-stack">${listHtml}</div>`
   };
 }
 
@@ -1258,6 +1526,7 @@ export function renderSideConsole() {
     case 'garage': view = buildGarageHubView(); break;
     case 'supply': view = buildSupplyHubView(); break;
     case 'staff': view = buildStaffHubView(); break;
+    case 'fines': view = buildFinesHubView(); break;
     case 'empire': view = buildEmpireHubView(); break;
     case 'orders': view = buildOrdersHubView(); break;
     default: view = buildGarageHubView(); break;
@@ -1327,9 +1596,14 @@ function handleQuestCardShortcut() {
   }
 
   const state = getState();
-  const waiting = state.cars.find((c) => c.status === 'awaiting_manual');
-  if (waiting && (quest.id === 'q1_refuel' || quest.id === 'q2_wash')) {
-    openMiniGameForWaitingCar(waiting.id);
+  const waitingArrived = state.cars.find((c) => c.status === 'awaiting_manual' && c.serviceTask?.arrivedAtBay);
+  if (waitingArrived && (quest.id === 'q1_refuel' || quest.id === 'q2_wash')) {
+    openMiniGameForWaitingCar(waitingArrived.id);
+    return;
+  }
+  const waitingInTransit = state.cars.find((c) => c.status === 'awaiting_manual' && c.serviceTask && !c.serviceTask.arrivedAtBay);
+  if (waitingInTransit && (quest.id === 'q1_refuel' || quest.id === 'q2_wash')) {
+    showToast(L('Машина едет на пост — дождитесь подъезда', 'Car is driving to bay — wait for arrival'), 'warn');
     return;
   }
 
@@ -1361,7 +1635,7 @@ function setupUiEvents() {
   window.addEventListener('pointercancel', releaseConsoleDrag, { passive: true });
 
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Escape' && getState().runtime.activeModal && !getState().runtime.activeMiniGame) {
+    if (e.code === 'Escape' && getState().runtime.activeModal && !getState().runtime.activeMiniGame && !isFineDocumentOpen()) {
       playSfx('click');
       setActiveModal(null);
     }
@@ -1405,6 +1679,10 @@ function setupUiEvents() {
         break;
       case 'open-bay-minigame':
         openMiniGameForWaitingCar(el.getAttribute('data-car-id'));
+        break;
+      case 'open-fine-doc':
+        playSfx('click');
+        openFineDocumentModal(el.getAttribute('data-fine-id'));
         break;
       case 'idle-car-no-driver': {
         const carId = el.getAttribute('data-car-id');
@@ -1462,7 +1740,7 @@ function setupUiEvents() {
         const srv = el.getAttribute('data-service');
         const res = sendCarToBay(carId, srv, srv === 'tire_change' ? selectedTireByCar[carId] || 'winter' : null);
         if (!res.ok) showToast(res.reason, 'warn');
-        else if (res.manualWait) openMiniGameForWaitingCar(carId);
+        else showToast(L('Машина направлена на пост — дождитесь подъезда', 'Car heading to bay — wait for arrival'), 'good');
         consoleDirty = true;
         break;
       }
@@ -1487,6 +1765,58 @@ function setupUiEvents() {
       case 'accept-order': {
         const res = acceptOrderById(el.getAttribute('data-order-id'), { manualClick: true });
         if (!res.ok) showToast(res.reason, 'warn');
+        else if (res.awaitingDeparture) {
+          showToast(L('Такси выезжает на трассу — заказ начнётся после выезда', 'Taxi departing — ride begins once off-site'), 'good');
+        }
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'repair-station':
+        if (!openStationRepairMiniGame(el.getAttribute('data-zone-id'))) {
+          showToast(L('Эта станция сейчас исправна', 'Station is already operational'), 'warn');
+        }
+        break;
+      case 'upgrade-warehouse': {
+        const res = upgradeWarehouseStorage(el.getAttribute('data-res'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'refill-cafe': {
+        const res = refillDriverCafe(1.0);
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'set-promo-focus': {
+        const res = setPromoPlazaFocus(el.getAttribute('data-mode'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'accept-tender': {
+        const res = acceptCorporateTender(el.getAttribute('data-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'sell-depot-surplus': {
+        const res = sellDepotSurplus(el.getAttribute('data-res'), 0.5);
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'accept-raise': {
+        const res = acceptRaiseDemand(el.getAttribute('data-id'));
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'reject-raise': {
+        const res = rejectRaiseDemand(el.getAttribute('data-id'), { timedOut: false });
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
         renderHudAll();
         consoleDirty = true;
         break;
@@ -1541,18 +1871,6 @@ function setupUiEvents() {
       }
       case 'upgrade-marketing': {
         const res = upgradeMarketingChannel(el.getAttribute('data-id'));
-        if (!res.ok) showToast(res.reason, 'warn');
-        consoleDirty = true;
-        break;
-      }
-      case 'take-loan': {
-        const res = takeBankLoan(el.getAttribute('data-id'));
-        if (!res.ok) showToast(res.reason, 'warn');
-        consoleDirty = true;
-        break;
-      }
-      case 'repay-loan': {
-        const res = repayLoanEarly(el.getAttribute('data-id'));
         if (!res.ok) showToast(res.reason, 'warn');
         consoleDirty = true;
         break;
@@ -1687,7 +2005,7 @@ function setupUiEvents() {
       const clsId = t.getAttribute('data-class');
       const val = Number(t.value);
       setClassFareOffset(clsId, val);
-      t.style.setProperty('--pct', `${Math.round(((val + 20) / 55) * 100)}%`);
+      t.style.setProperty('--pct', `${Math.round(((val + 30) / 90) * 100)}%`);
       const rateEl = document.getElementById(`lbl-rate-${clsId}`);
       if (rateEl) {
         const effRate = Math.round(CONFIG.ORDERS.CLASSES[clsId].baseFarePerKm * (1 + val / 100));
@@ -1696,7 +2014,7 @@ function setupUiEvents() {
       const offEl = document.getElementById(`lbl-off-${clsId}`);
       if (offEl) {
         offEl.textContent = val >= 0 ? `+${val}%` : `${val}%`;
-        offEl.className = `pill ${val > 15 ? 'warn' : 'good'}`;
+        offEl.className = `pill ${val > 20 ? 'warn' : 'good'}`;
       }
       const demEl = document.getElementById('lbl-demand-mult');
       if (demEl) demEl.textContent = `×${getPricingDemandMultiplier().toFixed(2)}`;
@@ -1732,6 +2050,54 @@ export function initUi() {
   });
 
   subscribe('orders_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('fines_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('car_arrived_at_bay', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('market_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('market_event_started', (ev) => {
+    if (ev) {
+      showToast(`${L('Событие рынка:', 'Market news:')} ${L(ev.ru, ev.en)}`, ev.kind === 'crisis' || ev.kind === 'dumping' ? 'warn' : 'good');
+    }
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('plot_ops_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('raise_demands_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('station_broken', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('station_repaired', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('trips_changed', () => {
     consoleDirty = true;
     renderHudAll();
   });

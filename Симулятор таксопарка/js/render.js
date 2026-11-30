@@ -14,10 +14,10 @@ import {
 import { L } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { getSkyLightingState } from './time.js';
-import { getZoneLevel, getStaffLevel } from './buildings.js';
-import { isElectricCar, checkCarReadyForTrip, doesCarNeedBaseService, openMiniGameForWaitingCar } from './cars.js';
+import { getZoneLevel, getStaffLevel, isStationBroken, openStationRepairMiniGame } from './buildings.js';
+import { isElectricCar, checkCarReadyForTrip, doesCarNeedBaseService, openMiniGameForWaitingCar, markCarArrivedAtBay } from './cars.js';
 import { getDriverAssignedToCar } from './drivers.js';
-import { isAutoDispatchActive } from './orders.js';
+import { isAutoDispatchActive, markTripDepartedView } from './orders.js';
 
 let canvas = null;
 let markersLayer = null;
@@ -115,29 +115,49 @@ function getLambertMat(hex, opts = {}) {
   return matCache.get(key);
 }
 
-// Вывеска с фирменной шашечной окантовкой таксопарка
-function makeSignTexture(text, bgHex = '#14161b', fgHex = '#ffb800', width = 280, height = 64) {
+// Вывеска высокого разрешения с защитой от растяжения и размытия под углом (anisotropy)
+function makeSignTexture(text, bgHex = '#14161b', fgHex = '#ffb800', worldW = 4.0, worldH = 0.6) {
+  const pxH = 224;
+  const pxW = clamp(Math.round(pxH * (worldW / Math.max(0.25, worldH))), 384, 2048);
   const cvs = document.createElement('canvas');
-  cvs.width = width;
-  cvs.height = height;
+  cvs.width = pxW;
+  cvs.height = pxH;
   const c = cvs.getContext('2d');
+
   c.fillStyle = bgHex;
-  c.fillRect(0, 0, width, height);
+  c.fillRect(0, 0, pxW, pxH);
 
-  // Фирменная шашечная полоска сверху
-  const sq = 8;
-  for (let x = 0; x < width; x += sq) {
-    c.fillStyle = (x / sq) % 2 === 0 ? '#ffb800' : '#14161b';
-    c.fillRect(x, 0, sq, 6);
+  // Фирменная шашечная полоска сверху и тонкая полоса снизу
+  const sq = Math.max(18, Math.round(pxH * 0.1));
+  const stripeH = Math.round(pxH * 0.09);
+  for (let x = 0; x < pxW; x += sq) {
+    c.fillStyle = Math.floor(x / sq) % 2 === 0 ? '#ffb800' : '#14161b';
+    c.fillRect(x, 0, sq, stripeH);
   }
-
   c.fillStyle = fgHex;
-  c.font = `800 ${Math.round(height * 0.44)}px system-ui, -apple-system, sans-serif`;
+  c.fillRect(0, pxH - 8, pxW, 8);
+
+  // Автоподбор кегля, чтобы текст никогда не обрезался и оставался чётким
+  let fontPx = Math.round(pxH * 0.46);
+  const maxTextW = pxW - 44;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(text, width * 0.5, height * 0.56);
+  while (fontPx > 28) {
+    c.font = `900 ${fontPx}px "Segoe UI", Roboto, system-ui, sans-serif`;
+    if (c.measureText(text).width <= maxTextW) break;
+    fontPx -= 4;
+  }
+
+  c.lineWidth = Math.max(4, Math.round(fontPx * 0.1));
+  c.strokeStyle = 'rgba(0, 0, 0, 0.72)';
+  c.strokeText(text, pxW * 0.5, pxH * 0.55);
+  c.fillStyle = fgHex;
+  c.fillText(text, pxW * 0.5, pxH * 0.55);
+
   const tex = new THREE.CanvasTexture(cvs);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
+  tex.needsUpdate = true;
   return tex;
 }
 
@@ -174,15 +194,25 @@ function addRoadArrow(parent, x, z, yaw = 0, hex = '#ffb800') {
   parent.add(grp);
 }
 
+// Объёмный 3D-световой короб вывески с корпусом и рамкой
 function addSignBoard(parent, text, w, h, bgHex, fgHex, x, y, z, ry = 0) {
-  const tex = makeSignTexture(text, bgHex, fgHex);
+  const grp = new THREE.Group();
+  grp.position.set(x, y, z);
+  grp.rotation.y = ry;
+
+  addBox(grp, w + 0.18, h + 0.16, 0.24, '#0f1117', 0, -(h + 0.16) * 0.5, 0);
+  addBox(grp, w + 0.2, 0.08, 0.26, fgHex, 0, h * 0.5 + 0.02, 0, { castShadow: false });
+  addBox(grp, w + 0.2, 0.06, 0.26, '#262b36', 0, -h * 0.5 - 0.08, 0, { castShadow: false });
+
+  const tex = makeSignTexture(text, bgHex, fgHex, w, h);
   const mat = new THREE.MeshBasicMaterial({ map: tex });
   fasciaMaterials.push(mat);
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-  mesh.position.set(x, y, z);
-  mesh.rotation.y = ry;
-  parent.add(mesh);
-  return mesh;
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  face.position.set(0, 0, 0.125);
+  grp.add(face);
+
+  parent.add(grp);
+  return grp;
 }
 
 function addUrbanTree(parent, x, z, scale = 1.0, seasonIndex = 0) {
@@ -385,7 +415,7 @@ function rebuildStaticEnvironment() {
   addBox(worldStaticGroup, 2.9, 2.35, 2.1, '#181b22', gateX, 0.08, gateZ);
   addBox(worldStaticGroup, 3.25, 0.32, 2.45, '#ffb800', gateX, 2.43, gateZ);
   addBox(worldStaticGroup, 1.9, 0.9, 0.08, '#38bdf8', gateX, 1.1, gateZ + 1.04);
-  addSignBoard(worldStaticGroup, L('КПП ТАКСОПАРКА', 'TAXI DISPATCH'), 2.8, 0.34, '#14161b', '#ffb800', gateX, 2.6, gateZ + 1.25);
+  addSignBoard(worldStaticGroup, L('КПП ТАКСОПАРКА', 'TAXI DISPATCH'), 3.1, 0.56, '#14161b', '#ffb800', gateX, 2.75, gateZ + 1.25);
 
   addBox(worldStaticGroup, 0.38, 1.15, 0.38, '#ffb800', -4.5, 0.08, 9.2);
   barrierArmPivot = new THREE.Group();
@@ -481,12 +511,12 @@ function rebuildDynamicZones() {
   addSignBoard(
     dynamicZonesGroup,
     `${L('ТЕРМИНАЛ ТАКСИ', 'TAXI TERMINAL')} • ${baysCount}`,
-    Math.min(11, frontSpanW * 0.72),
-    0.36,
+    Math.min(11.5, Math.max(5.2, frontSpanW * 0.72)),
+    0.64,
     '#14161b',
     '#ffb800',
     frontCenterX,
-    3.62,
+    3.82,
     2.62
   );
   clickablePickTargets.push({ mesh: roof1, kind: 'zone', zoneId: 'parking_canopy' });
@@ -532,8 +562,11 @@ function rebuildDynamicZones() {
     addBox(fuelGrp, 0.26, 3.5, 0.26, '#2d3340', -10.2, 0.1, -3.2);
     const fRoof = addBox(fuelGrp, 7.2, 0.42, 5.4, '#181b22', -13.0, 3.55, -4.2);
     addBox(fuelGrp, 7.3, 0.12, 5.5, '#10b981', -13.0, 3.97, -4.2);
-    addSignBoard(fuelGrp, L('ТОПЛИВО И ЗАРЯД EV', 'TAXI FUEL & EV'), 6.4, 0.36, '#14161b', '#10b981', -13.0, 3.76, -1.48);
+    addSignBoard(fuelGrp, L('АЗС И ЗАРЯД EV', 'TAXI FUEL & EV'), 6.6, 0.66, '#14161b', '#10b981', -13.0, 4.02, -1.48);
     clickablePickTargets.push({ mesh: fRoof, kind: 'bay', zoneId: 'fuel_station' });
+  } else {
+    addBox(fuelGrp, 0.18, 2.65, 0.18, '#2d3340', -15.5, 0.1, -1.8);
+    addSignBoard(fuelGrp, L('АЗС И EV', 'FUEL & EV'), 3.2, 0.58, '#14161b', '#10b981', -14.2, 2.75, -1.75);
   }
 
   if (fuelLvl >= 3) {
@@ -541,12 +574,17 @@ function rebuildDynamicZones() {
     addBox(fuelGrp, 0.52, 1.7, 0.46, '#10b981', -15.6, 0.12, -7.2);
   }
 
+  if (isStationBroken('fuel_station')) {
+    addBox(fuelGrp, 0.6, 0.7, 0.6, '#ef4444', -13.0, 0.1, -0.6);
+    addBox(fuelGrp, 0.5, 0.5, 0.5, '#ef4444', -15.5, 2.1, -3.2);
+  }
+
   if (getStaffLevel('fueler') >= 1) {
     addStaffWorkerFigure(fuelGrp, -15.5, -1.8, '#10b981', 0.4);
   }
   dynamicZonesGroup.add(fuelGrp);
 
-  // --- C. ДЕТЕЙЛИНГ-МОЙКА ТАКСОПАРКА (графит + бирюзовое стекло вместо фиолетовой!) ---
+  // --- C. ДЕТЕЙЛИНГ-МОЙКА ТАКСОПАРКА (графит + бирюзовое стекло) ---
   const washLvl = Math.max(1, getZoneLevel('car_wash'));
   const washGrp = new THREE.Group();
   const washPad = addBox(washGrp, 6.8, 0.06, 6.2, '#1c232d', 14.8, 0.06, 0.6, { castShadow: false });
@@ -556,6 +594,7 @@ function rebuildDynamicZones() {
     addBox(washGrp, 0.24, 2.8, 0.24, '#181b22', 12.2, 0.1, 0.6);
     addBox(washGrp, 0.24, 2.8, 0.24, '#181b22', 15.0, 0.1, 0.6);
     const arch = addBox(washGrp, 3.1, 0.3, 0.34, '#38bdf8', 13.6, 2.85, 0.6);
+    addSignBoard(washGrp, L('АВТОМОЙКА', 'CAR WASH'), 3.4, 0.58, '#14161b', '#38bdf8', 13.6, 3.45, 0.76);
     clickablePickTargets.push({ mesh: arch, kind: 'bay', zoneId: 'car_wash' });
   } else {
     const tunW = washLvl >= 3 ? 6.4 : 3.8;
@@ -564,8 +603,13 @@ function rebuildDynamicZones() {
     addBox(washGrp, 0.32, 3.1, 5.4, '#181b22', tunX + tunW * 0.5, 0.1, 0.6);
     const wRoof = addBox(washGrp, tunW + 0.5, 0.48, 5.6, '#1e2430', tunX, 3.15, 0.6);
     addBox(washGrp, tunW + 0.56, 0.14, 5.66, '#38bdf8', tunX, 3.63, 0.6);
-    addSignBoard(washGrp, L('АКВА-БОКС ТАКСИ', 'TAXI AQUA-WASH'), tunW, 0.36, '#14161b', '#38bdf8', tunX, 3.4, 3.42);
+    addSignBoard(washGrp, L('АКВА-БОКС ТАКСИ', 'TAXI AQUA-WASH'), Math.max(4.4, tunW), 0.64, '#14161b', '#38bdf8', tunX, 3.65, 3.42);
     clickablePickTargets.push({ mesh: wRoof, kind: 'bay', zoneId: 'car_wash' });
+  }
+
+  if (isStationBroken('car_wash')) {
+    addBox(washGrp, 0.6, 0.7, 0.6, '#ef4444', 13.6, 0.1, 3.1);
+    addBox(washGrp, 0.5, 0.5, 0.5, '#ef4444', 13.6, 3.3, 0.6);
   }
 
   if (getStaffLevel('washer') >= 1) {
@@ -583,17 +627,24 @@ function rebuildDynamicZones() {
   addBox(wsGrp, 0.65, 0.6, 0.65, '#111318', 10.7, 0.1, -6.5);
 
   if (wsLvl === 1) {
-    addBox(wsGrp, 0.24, 2.35, 0.24, '#ffb800', 10.6, 0.1, -8.2);
-    addBox(wsGrp, 0.24, 2.35, 0.24, '#ffb800', 13.0, 0.1, -8.2);
-    addBox(wsGrp, 1.2, 1.2, 0.55, '#262b36', 14.2, 0.1, -9.8);
+    addBox(wsGrp, 0.24, 2.55, 0.24, '#ffb800', 10.6, 0.1, -8.2);
+    addBox(wsGrp, 0.24, 2.55, 0.24, '#ffb800', 13.4, 0.1, -8.2);
+    addBox(wsGrp, 3.2, 0.24, 0.28, '#181b22', 12.0, 2.55, -8.2);
+    addBox(wsGrp, 1.2, 1.2, 0.55, '#262b36', 14.5, 0.1, -9.8);
+    addSignBoard(wsGrp, L('СТО И ШИНЫ', 'WORKSHOP'), 3.4, 0.58, '#14161b', '#ffb800', 12.0, 3.0, -8.06);
   } else {
     const garBody = addBox(wsGrp, 7.2, 3.2, 5.2, '#181b22', 13.4, 0.1, -9.2);
     addBox(wsGrp, 7.5, 0.45, 5.5, '#262b36', 13.4, 3.3, -9.2);
     addBox(wsGrp, 7.56, 0.16, 5.56, '#ffb800', 13.4, 3.75, -9.2);
     addBox(wsGrp, 2.5, 2.4, 0.12, '#0b0d11', 11.8, 0.12, -6.58);
     addBox(wsGrp, 2.5, 2.4, 0.12, '#0b0d11', 15.0, 0.12, -6.58);
-    addSignBoard(wsGrp, L('ТЕХЦЕНТР ПАРКА', 'FLEET WORKSHOP'), 6.2, 0.36, '#14161b', '#ffb800', 13.4, 3.55, -6.42);
+    addSignBoard(wsGrp, L('ТЕХЦЕНТР ПАРКА', 'FLEET WORKSHOP'), 6.4, 0.64, '#14161b', '#ffb800', 13.4, 3.78, -6.42);
     clickablePickTargets.push({ mesh: garBody, kind: 'bay', zoneId: 'workshop' });
+  }
+
+  if (isStationBroken('workshop')) {
+    addBox(wsGrp, 0.6, 0.7, 0.6, '#ef4444', 12.0, 0.1, -5.8);
+    addBox(wsGrp, 0.5, 0.5, 0.5, '#ef4444', 13.4, 2.8, -6.5);
   }
 
   if (getStaffLevel('mechanic') >= 1) {
@@ -611,7 +662,7 @@ function rebuildDynamicZones() {
     const cBody = addBox(cg, 4.6, 2.5, 3.4, '#1e222b', -4.8, 0.1, -10.8);
     addBox(cg, 4.9, 0.35, 3.8, '#ffb800', -4.8, 2.6, -10.8);
     addBox(cg, 2.2, 1.15, 0.1, '#fde68a', -4.8, 1.0, -9.06);
-    addSignBoard(cg, L('ЛАУНЖ ВОДИТЕЛЕЙ', 'DRIVER LOUNGE'), 4.0, 0.34, '#14161b', '#ffb800', -4.8, 2.8, -8.86);
+    addSignBoard(cg, L('КАФЕ И ОТДЫХ', 'DRIVER CAFE'), 4.6, 0.6, '#14161b', '#ffb800', -4.8, 3.05, -8.86);
     addBox(cg, 1.3, 0.65, 1.1, '#334155', -1.4, 0.1, -10.2);
     if (cafeLvl >= 2) addBox(cg, 1.3, 0.65, 1.1, '#334155', -1.4, 0.1, -11.8);
     clickablePickTargets.push({ mesh: cBody, kind: 'zone', zoneId: 'driver_cafe' });
@@ -627,7 +678,7 @@ function rebuildDynamicZones() {
     const hBody = addBox(hg, 5.6, hFloors, 3.8, '#14171f', 4.4, 0.1, -10.6);
     addBox(hg, 5.8, 0.28, 4.0, '#10b981', 4.4, hFloors + 0.1, -10.6);
     addBox(hg, 4.6, hFloors * 0.55, 0.1, '#38bdf8', 4.4, hFloors * 0.35, -8.66);
-    addSignBoard(hg, `IT-DISPATCH ${'★'.repeat(hubLvl)}`, 4.6, 0.34, '#14161b', '#10b981', 4.4, hFloors + 0.28, -8.58);
+    addSignBoard(hg, `IT-ДИСПЕТЧЕР ${'★'.repeat(hubLvl)}`, 5.2, 0.62, '#14161b', '#10b981', 4.4, hFloors + 0.45, -8.58);
 
     radarDishMesh = new THREE.Group();
     radarDishMesh.position.set(5.6, hFloors + 0.45, -10.6);
@@ -649,6 +700,7 @@ function rebuildDynamicZones() {
     const dg = new THREE.Group();
     const dBody = addBox(dg, 4.6, 2.7, 3.6, '#1e222b', -14.6, 0.1, -12.6);
     addBox(dg, 4.9, 0.28, 3.9, '#ffb800', -14.6, 2.8, -12.6);
+    addSignBoard(dg, L('СКЛАД И СЭС', 'DEPOT & SOLAR'), 4.5, 0.58, '#14161b', '#ffb800', -14.6, 3.02, -10.65);
     for (let s = 0; s < depLvl + 1; s += 1) {
       const panel = addBox(dg, 1.5, 0.1, 2.2, '#0284c7', -11.4 + (s % 2) * 1.8, 0.85, -11.8 - Math.floor(s / 2) * 1.9);
       panel.rotation.x = 0.42;
@@ -657,7 +709,7 @@ function rebuildDynamicZones() {
     dynamicZonesGroup.add(dg);
   }
 
-  // Промо-стела таксопарка с вращающимися светящимися плафонами-шашечками у шоссе (вместо надувных фигурок референса!)
+  // Промо-стела таксопарка с вращающимися светящимися плафонами-шашечками у шоссе
   const promoLvl = getZoneLevel('promo_plaza');
   if (promoLvl <= 0) {
     buildUrbanConstructionPad(dynamicZonesGroup, -24.5, 6.2, 9.2, 4.4, 'promo_plaza');
@@ -665,10 +717,10 @@ function rebuildDynamicZones() {
     const pg = new THREE.Group();
     addBox(pg, 10.5, 0.12, 4.2, '#282d38', -25.0, 0.05, 6.8, { castShadow: false });
 
-    const totem = addBox(pg, 1.5, 4.8, 0.48, '#14161b', -19.4, 0.1, 7.5);
-    addSignBoard(pg, 'TAXI 24/7', 1.35, 0.6, '#ffb800', '#111827', -19.4, 4.2, 7.76);
-    addSignBoard(pg, 'ECO / EV', 1.35, 0.5, '#10b981', '#052e16', -19.4, 3.4, 7.76);
-    addSignBoard(pg, 'VIP LINE', 1.35, 0.5, '#38bdf8', '#082f49', -19.4, 2.65, 7.76);
+    const totem = addBox(pg, 2.1, 5.0, 0.56, '#14161b', -19.4, 0.1, 7.5);
+    addSignBoard(pg, 'TAXI 24/7', 2.0, 0.68, '#14161b', '#ffb800', -19.4, 4.25, 7.82);
+    addSignBoard(pg, 'ECO / EV', 2.0, 0.58, '#052e16', '#10b981', -19.4, 3.35, 7.82);
+    addSignBoard(pg, 'VIP LINE', 2.0, 0.58, '#082f49', '#38bdf8', -19.4, 2.5, 7.82);
     clickablePickTargets.push({ mesh: totem, kind: 'zone', zoneId: 'promo_plaza' });
 
     const count = Math.min(3, promoLvl);
@@ -963,9 +1015,19 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
     let actor = taxiActors.get(car.id);
 
     if (!actor || actor.lastPaint !== paint) {
-      const prevX = actor ? actor.x : homeBay.x;
-      const prevZ = actor ? actor.z : homeBay.z;
-      const prevYaw = actor ? actor.yaw : homeBay.yaw;
+      const baySpawn =
+        !actor &&
+        (car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') &&
+        car.serviceTask?.arrivedAtBay;
+      const baySpot = baySpawn
+        ? (SERVICE_BAY_SPOTS[car.serviceTask.zoneId] || SERVICE_BAY_SPOTS.fuel_station)[
+            (car.serviceTask.baySlotIndex || 0) %
+              (SERVICE_BAY_SPOTS[car.serviceTask.zoneId] || SERVICE_BAY_SPOTS.fuel_station).length
+          ]
+        : null;
+      const prevX = actor ? actor.x : (baySpot ? baySpot.x : homeBay.x);
+      const prevZ = actor ? actor.z : (baySpot ? baySpot.z : homeBay.z);
+      const prevYaw = actor ? actor.yaw : (baySpot ? baySpot.yaw : homeBay.yaw);
       if (actor) scene.remove(actor.group);
       const built = createTaxiMeshGroup(paint, true, isElectricCar(car));
       built.bodyMesh.userData.carId = car.id;
@@ -976,7 +1038,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
         z: prevZ,
         yaw: prevYaw,
         speed: 0,
-        goalKey: '',
+        goalKey: baySpot ? `bay:${car.serviceTask.zoneId}:${(car.serviceTask.baySlotIndex || 0) % (SERVICE_BAY_SPOTS[car.serviceTask.zoneId] || SERVICE_BAY_SPOTS.fuel_station).length}` : '',
         tripPhase: 'none',
         waypoints: [],
         lastPaint: paint
@@ -984,6 +1046,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
       taxiActors.set(car.id, actor);
     }
 
+    let bayTarget = null;
     if (car.status === 'on_trip') {
       const trip = state.activeTrips.find((t) => t.carId === car.id);
       const remSec = trip ? Math.max(0, trip.durationSec - trip.elapsedSec) : 0;
@@ -1012,6 +1075,17 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
         actor.yaw = Math.PI / 2;
         actor.waypoints = [];
         actor.tripPhase = 'city_wait';
+      }
+
+      if (trip && !trip.departedView) {
+        if (actor.z >= 14.5 && actor.x >= 18 && camera) {
+          projVec.set(actor.x, 0.8, actor.z).project(camera);
+          if (projVec.x > 1.08 || projVec.x < -1.08 || actor.x >= 54) {
+            markTripDepartedView(trip.id);
+          }
+        } else if (actor.tripPhase === 'city_wait' || actor.x >= 54) {
+          markTripDepartedView(trip.id);
+        }
       }
 
       const willChainInCity =
@@ -1051,6 +1125,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
         destZ = spots[idx].z;
         destYaw = spots[idx].yaw;
         nextKey = `bay:${car.serviceTask.zoneId}:${idx}`;
+        bayTarget = { nextKey, destX, destZ };
       }
 
       if (actor.goalKey !== nextKey) {
@@ -1071,6 +1146,16 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
     }
 
     const isMoving = stepVehicleKinematics(actor, simDtSec);
+    if (
+      bayTarget &&
+      car.serviceTask &&
+      !car.serviceTask.arrivedAtBay &&
+      actor.goalKey === bayTarget.nextKey &&
+      actor.waypoints.length === 0 &&
+      Math.hypot(actor.x - bayTarget.destX, actor.z - bayTarget.destZ) <= 0.35
+    ) {
+      markCarArrivedAtBay(car.id);
+    }
     actor.group.position.set(actor.x, 0.08, actor.z);
     actor.group.rotation.y = actor.yaw;
 
@@ -1222,7 +1307,7 @@ function handleSceneClick(clientX, clientY) {
 
   const state = getState();
   for (const car of state.cars) {
-    if (car.status !== 'awaiting_manual') continue;
+    if (car.status !== 'awaiting_manual' || !car.serviceTask?.arrivedAtBay) continue;
     const actor = taxiActors.get(car.id);
     if (actor && raycaster.intersectObjects(actor.group.children, true).length > 0) {
       openMiniGameForWaitingCar(car.id);
@@ -1235,8 +1320,12 @@ function handleSceneClick(clientX, clientY) {
     const found = clickablePickTargets.find((t) => t.mesh === hits[0].object);
     if (!found) return;
     if (found.kind === 'bay') {
+      if (isStationBroken(found.zoneId)) {
+        openStationRepairMiniGame(found.zoneId);
+        return;
+      }
       const waitingCar = state.cars.find(
-        (c) => c.status === 'awaiting_manual' && c.serviceTask?.zoneId === found.zoneId
+        (c) => c.status === 'awaiting_manual' && c.serviceTask?.zoneId === found.zoneId && c.serviceTask?.arrivedAtBay
       );
       if (waitingCar) {
         openMiniGameForWaitingCar(waitingCar.id);
@@ -1345,32 +1434,50 @@ function renderSceneDomMarkers() {
       const pt = projectWorldToScreen(actor.x, 2.55, actor.z, width, height);
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : 'wrench';
-      const label =
-        car.serviceTask.type === 'refuel'
-          ? L('ЗАПРАВИТЬ', 'REFUEL')
-          : car.serviceTask.type === 'wash'
-            ? L('ПОМЫТЬ', 'WASH')
-            : L('ОБСЛУЖИТЬ', 'SERVICE');
+      if (!car.serviceTask.arrivedAtBay) {
+        htmlParts.push(`
+          <div class="taxi-beacon-pin resting" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px">
+            ${svgIcon(iconName, 13)}
+            <span>${L('ЕДЕТ НА ПОСТ', 'TO BAY')}</span>
+          </div>
+        `);
+      } else {
+        const label =
+          car.serviceTask.type === 'refuel'
+            ? L('ЗАПРАВИТЬ', 'REFUEL')
+            : car.serviceTask.type === 'wash'
+              ? L('ПОМЫТЬ', 'WASH')
+              : L('ОБСЛУЖИТЬ', 'SERVICE');
 
-      htmlParts.push(`
-        <button class="taxi-beacon-pin manual" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px" data-action="open-bay-minigame" data-car-id="${car.id}">
-          ${svgIcon(iconName, 15)}
-          <span>${label}</span>
-        </button>
-      `);
+        htmlParts.push(`
+          <button class="taxi-beacon-pin manual" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px" data-action="open-bay-minigame" data-car-id="${car.id}">
+            ${svgIcon(iconName, 15)}
+            <span>${label}</span>
+          </button>
+        `);
+      }
     } else if ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask) {
       const pt = projectWorldToScreen(actor.x, 2.35, actor.z, width, height);
       if (!pt) continue;
-      const pct = Math.round(
-        clamp(1 - car.serviceTask.remainingSec / Math.max(0.5, car.serviceTask.totalSec), 0, 1) * 100
-      );
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : 'wrench';
-      htmlParts.push(`
-        <div class="taxi-beacon-pin progress" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px">
-          ${svgIcon(iconName, 13)}
-          <span>${pct}%</span>
-        </div>
-      `);
+      if (!car.serviceTask.arrivedAtBay) {
+        htmlParts.push(`
+          <div class="taxi-beacon-pin resting" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px">
+            ${svgIcon(iconName, 13)}
+            <span>${L('ЕДЕТ НА ПОСТ', 'TO BAY')}</span>
+          </div>
+        `);
+      } else {
+        const pct = Math.round(
+          clamp(1 - car.serviceTask.remainingSec / Math.max(0.5, car.serviceTask.totalSec), 0, 1) * 100
+        );
+        htmlParts.push(`
+          <div class="taxi-beacon-pin progress" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px">
+            ${svgIcon(iconName, 13)}
+            <span>${pct}%</span>
+          </div>
+        `);
+      }
     } else if (car.status === 'idle' && !car.isBroken && actor.z <= 9.5 && checkCarReadyForTrip(car).ready) {
       const pt = projectWorldToScreen(actor.x, 2.35, actor.z, width, height);
       if (!pt) continue;
@@ -1397,7 +1504,33 @@ function renderSceneDomMarkers() {
           </button>
         `);
       }
+    } else if (car.status === 'on_trip' && actor.z <= 18 && actor.x < 54) {
+      const trip = state.activeTrips.find((t) => t.carId === car.id);
+      if (trip && !trip.departedView) {
+        const pt = projectWorldToScreen(actor.x, 2.25, actor.z, width, height);
+        if (pt) {
+          htmlParts.push(`
+            <div class="taxi-beacon-pin resting" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px">
+              ${svgIcon('taxi', 13)}
+              <span>${L('ВЫЕЗД НА ЗАКАЗ', 'DEPARTING')}</span>
+            </div>
+          `);
+        }
+      }
     }
+  }
+
+  for (const stationId of ['fuel_station', 'car_wash', 'workshop']) {
+    if (!isStationBroken(stationId)) continue;
+    const b = getZoneScaffoldBounds(stationId, state);
+    const pt = projectWorldToScreen(b.cx, 3.3, b.cz + 1.5, width, height);
+    if (!pt) continue;
+    htmlParts.push(`
+      <button class="taxi-beacon-pin broken-station" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px" data-action="repair-station" data-zone-id="${stationId}">
+        ${svgIcon('alert', 14)}
+        <span>${L('ПОЛОМКА • ПОЧИНИТЬ', 'BROKEN • REPAIR')}</span>
+      </button>
+    `);
   }
 
   for (const z of Object.values(state.zones)) {
@@ -1464,12 +1597,12 @@ export function resizeTerritoryCanvas() {
 
 function computeZonesSignature(state) {
   const zPart = Object.values(state.zones)
-    .map((z) => `${z.id}:${z.level}:${z.isConstructing ? 1 : 0}`)
+    .map((z) => `${z.id}:${z.level}:${z.isConstructing ? 1 : 0}:${z.isBroken ? 1 : 0}`)
     .join('|');
   const sPart = Object.values(state.staff)
     .map((s) => `${s.id}:${s.level > 0 ? 1 : 0}`)
     .join('|');
-  return `${zPart}__${sPart}__${state.settings.lang}`;
+  return `${zPart}__${sPart}__${state.plotOps?.promoFocus || 'balanced'}__${state.settings.lang}`;
 }
 
 export function initRenderer(canvasElement) {

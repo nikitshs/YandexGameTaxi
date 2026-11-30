@@ -5,6 +5,7 @@ import { CONFIG } from './config.js';
 import {
   getState,
   generateId,
+  generateLicensePlate,
   clamp,
   computeOverallCondition,
   getCarById,
@@ -26,7 +27,9 @@ import {
   getServiceBayCapacity,
   getStationSpeedMultiplier,
   getStaffLevel,
-  hasWorkshopDiagnostic
+  hasWorkshopDiagnostic,
+  isStationBroken,
+  recordStationUseAndMaybeBreak
 } from './buildings.js';
 import { consumeWarehouseResource } from './warehouse.js';
 import { hasResearch } from './tycoon.js';
@@ -219,6 +222,7 @@ export function buyNewCar(catalogKey) {
     modelKey: item.key,
     name: item.ru,
     nameEn: item.en,
+    plate: generateLicensePlate(),
     class: item.carClass,
     condition: 100,
     parts: { engine: 100, suspension: 100 },
@@ -282,6 +286,7 @@ export function buyUsedCar(offerId) {
     modelKey: offer.modelKey,
     name: offer.name,
     nameEn: offer.nameEn,
+    plate: generateLicensePlate(),
     class: offer.class,
     condition: offer.condition,
     parts: { engine: offer.parts.engine, suspension: offer.parts.suspension },
@@ -351,6 +356,22 @@ export function getActiveCarsInZone(zoneId) {
   );
 }
 
+export function isCarArrivedAtBay(car) {
+  return Boolean(car?.serviceTask?.arrivedAtBay);
+}
+
+export function markCarArrivedAtBay(carId) {
+  const car = getCarById(carId);
+  if (!car || !car.serviceTask || car.serviceTask.arrivedAtBay) return false;
+  car.serviceTask.arrivedAtBay = true;
+  emitEvent('car_arrived_at_bay', {
+    carId: car.id,
+    zoneId: car.serviceTask.zoneId,
+    type: car.serviceTask.type
+  });
+  return true;
+}
+
 export function sendCarToBay(carId, serviceType, targetTireType = null, { silent = false } = {}) {
   const car = getCarById(carId);
   if (!car) return { ok: false, reason: L('Авто не найдено', 'Car not found') };
@@ -376,6 +397,13 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
   const actualType = serviceType === 'maintenance' && car.isBroken ? 'repair' : serviceType;
   const { zoneId, roleId } = getZoneAndRoleForService(actualType);
 
+  if (isStationBroken(zoneId)) {
+    return {
+      ok: false,
+      reason: L('Станция сломана — почините её на 3D-карте!', 'Station broken — repair it on the map!')
+    };
+  }
+
   const busyInZone = getActiveCarsInZone(zoneId);
   const bayCap = getServiceBayCapacity(zoneId);
   if (busyInZone.length >= bayCap) {
@@ -389,7 +417,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
   const staffLvl = getStaffLevel(roleId);
 
   if (staffLvl >= 1) {
-    // На посту есть сотрудник — запускается автоматическое обслуживание
+    // На посту есть сотрудник — авто едет к посту, обслуживание стартует строго после подъезда
     const roleCfg = CONFIG.STAFF_ROLES[roleId];
     const baseSec = roleCfg.serviceSecByLevel[staffLvl] || 5.0;
     const speedMult = getStationSpeedMultiplier(zoneId);
@@ -405,11 +433,12 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
         baySlotIndex,
         remainingSec: durationSec,
         totalSec: durationSec,
-        targetTireType: targetTireType || c.tires.type
+        targetTireType: targetTireType || c.tires.type,
+        arrivedAtBay: false
       };
     });
   } else {
-    // На посту нет сотрудника — машина встаёт в бокс и ждёт тактильной мини-механики от игрока!
+    // На посту нет сотрудника — машина едет в бокс и откроет мини-игру только после подъезда к точке
     updateCar(car.id, (c) => {
       c.status = 'awaiting_manual';
       c.inCity = false;
@@ -420,7 +449,8 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
         baySlotIndex,
         remainingSec: 0,
         totalSec: 0,
-        targetTireType: targetTireType || c.tires.type
+        targetTireType: targetTireType || c.tires.type,
+        arrivedAtBay: false
       };
     });
   }
@@ -434,7 +464,8 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
 
 export function openMiniGameForWaitingCar(carId) {
   const car = getCarById(carId);
-  if (!car || car.status !== 'awaiting_manual' || !car.serviceTask) return false;
+  if (!car || car.status !== 'awaiting_manual' || !car.serviceTask || !car.serviceTask.arrivedAtBay) return false;
+  if (isStationBroken(car.serviceTask.zoneId)) return false;
 
   const taskType = car.serviceTask.type;
   const kind = taskType === 'refuel' ? 'refuel' : taskType === 'wash' ? 'wash' : 'repair';
@@ -563,6 +594,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
     color: contractorUsed ? '#fbbf24' : '#4ade80'
   });
 
+  recordStationUseAndMaybeBreak(task.zoneId);
   emitEvent('car_service_completed', { carId: car.id, serviceType: task.type, manual });
   return car;
 }
@@ -780,6 +812,7 @@ export function tickCars(dtSec) {
     }
 
     if ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask) {
+      if (!car.serviceTask.arrivedAtBay || isStationBroken(car.serviceTask.zoneId)) continue;
       car.serviceTask.remainingSec -= dtSec;
       if (car.serviceTask.remainingSec <= 0) {
         completeCarBayService(car.id, { manual: false });

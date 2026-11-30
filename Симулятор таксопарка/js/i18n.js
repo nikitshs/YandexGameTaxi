@@ -44,3 +44,17 @@ export function formatNumber(num) {
   const locale = currentLang === 'en' ? 'en-US' : 'ru-RU';
   return Math.round(Number(num) || 0).toLocaleString(locale);
 }
+
+export function formatDecimal(num, maxDecimals = 1) {
+  const n = Number(num) || 0;
+  const factor = Math.pow(10, Math.max(0, maxDecimals));
+  const rounded = Math.round(n * factor) / factor;
+  if (Number.isInteger(rounded) || maxDecimals <= 0) {
+    return formatNumber(rounded);
+  }
+  const sign = rounded < 0 ? '−' : '';
+  const absStr = Math.abs(rounded).toFixed(maxDecimals).replace(/\.?0+$/, '');
+  const [intPart, fracPart] = absStr.split('.');
+  const formattedInt = formatNumber(Number(intPart));
+  return fracPart ? `${sign}${formattedInt}.${fracPart}` : `${sign}${formattedInt}`;
+}

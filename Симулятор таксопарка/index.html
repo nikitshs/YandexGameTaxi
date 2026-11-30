@@ -39,7 +39,10 @@
     <!-- Справа: живая лента рации заказов и текущей цели парка -->
     <aside id="dispatch-feed" class="dispatch-feed" aria-label="Рация эфира и цель парка"></aside>
 
-    <!-- Снизу: круговые приборные датчики склада + автомобильный Док из 5 хабов с центральной шашкой «НА ЛИНИЮ» -->
+    <!-- Срочное предупреждение о требовании повышения зарплаты -->
+    <div id="raise-alert-banner" class="raise-alert-banner" role="alert" aria-live="assertive"></div>
+
+    <!-- Снизу: круговые приборные датчики склада + автомобильный Док из 6 хабов с центральной шашкой «НА ЛИНИЮ» -->
     <div class="cockpit-bottom">
       <div id="bay-alert-pill" class="bay-alert-pill"></div>
       <div id="instrument-gauges" class="instrument-gauges" role="region" aria-label="Приборные датчики склада"></div>
@@ -49,6 +52,9 @@
 
   <!-- Приборный оверлей тактильных мини-механик на постах -->
   <div id="minigame-overlay" class="minigame-overlay" style="display:none;"></div>
+
+  <!-- Официальный бланк постановления о штрафе ГИБДД с полем рукописной подписи -->
+  <div id="fine-doc-overlay" class="fine-doc-overlay" style="display:none;"></div>
 
   <!-- Уведомления статуса -->
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>

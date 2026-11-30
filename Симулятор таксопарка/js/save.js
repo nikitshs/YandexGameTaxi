@@ -64,6 +64,10 @@ export function serializeState(state = getState()) {
     marketing: state.marketing,
     bank: state.bank,
     branches: state.branches,
+    fines: state.fines,
+    market: state.market,
+    plotOps: state.plotOps,
+    raiseDemands: state.raiseDemands,
     orders: state.orders,
     activeTrips: state.activeTrips,
     gameTime: state.gameTime,
@@ -117,6 +121,8 @@ export function migrateSaveData(raw) {
 
   if (!Array.isArray(migrated.cars) || migrated.cars.length === 0) return null;
   if (!Array.isArray(migrated.drivers)) migrated.drivers = [];
+  if (!Array.isArray(migrated.fines)) migrated.fines = [];
+  migrated.bank = { depositBalance: Math.max(0, Number(migrated.bank?.depositBalance) || 0) };
   if (!Array.isArray(migrated.orders)) migrated.orders = [];
   if (!Array.isArray(migrated.activeTrips)) migrated.activeTrips = [];
 

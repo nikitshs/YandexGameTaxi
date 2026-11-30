@@ -4,7 +4,6 @@
 import { CONFIG } from './config.js';
 import {
   getState,
-  generateId,
   clamp,
   adjustMoney,
   pushFloatingFeedback,
@@ -12,6 +11,7 @@ import {
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
 import { playSfx } from './audio.js';
+import { getCompetitorFareMultiplier, getMarketResourceMultiplier } from './market.js';
 
 let branchIncomeAcc = 0;
 
@@ -20,7 +20,11 @@ let branchIncomeAcc = 0;
 export function setClassFareOffset(carClass, offsetPercent) {
   const state = getState();
   if (!(carClass in state.pricing.classOffsets)) return;
-  state.pricing.classOffsets[carClass] = clamp(Math.round(offsetPercent), -20, 35);
+  state.pricing.classOffsets[carClass] = clamp(
+    Math.round(offsetPercent),
+    CONFIG.MARKET.TARIFF_MIN_OFFSET,
+    CONFIG.MARKET.TARIFF_MAX_OFFSET
+  );
   emitEvent('pricing_changed', state.pricing);
 }
 
@@ -37,36 +41,64 @@ export function getClassFarePriceMultiplier(orderClass) {
   return 1 + offset / 100;
 }
 
-// Чем выше наценка на тарифы, тем меньше поток заказов; демпинг (−10..−20%) наоборот привлекает клиентов
-export function getPricingDemandMultiplier() {
-  const offsets = Object.values(getState().pricing.classOffsets);
-  const avgOffset = offsets.reduce((s, v) => s + v, 0) / Math.max(1, offsets.length);
-  if (avgOffset <= 0) {
-    return 1 + Math.abs(avgOffset) * 0.012; // до +24% спроса при скидках
+// Сравнение тарифа парка с текущей ставкой конкурентов: демпинг забирает клиентов, завышение уводит заказы конкурентам
+export function getPricingDemandMultiplier(orderClass = null) {
+  let playerMult = 1.0;
+  if (orderClass) {
+    playerMult = getClassFarePriceMultiplier(orderClass);
+  } else {
+    const offsets = Object.values(getState().pricing.classOffsets);
+    const avgOffset = offsets.reduce((s, v) => s + v, 0) / Math.max(1, offsets.length);
+    playerMult = 1 + avgOffset / 100;
   }
-  return Math.max(0.52, 1 - avgOffset * 0.013); // до −45% спроса при завышении цен
+
+  const compMult = getCompetitorFareMultiplier();
+  const ratio = playerMult / Math.max(0.5, compMult);
+  if (ratio <= 1.0) {
+    return clamp(1 + (1 - ratio) * 1.65, 1.0, 1.65);
+  }
+  return clamp(1 - (ratio - 1) * 1.95, 0.22, 1.0);
 }
 
 // Доля выручки заказа, остающаяся таксопарку (при езде самого владельца — 100%, при работе наёмного водителя зависит от комиссии)
 export function getParkTakeRateForTrip(isPlayerDriving) {
   if (isPlayerDriving) return 1.0;
-  // Водитель получает почасовую ставку + долю с заказа; базовая маржа парка ~78% при 22% комиссии, сдвигается ползунком 15..35%
   const comm = getState().pricing.parkCommission ?? 22;
   return clamp(0.68 + (comm - 15) * 0.014, 0.68, 0.96);
 }
 
-// Высокая комиссия (>26%) или сильная наценка (>18%) делает пассажиров и водителей строже к оценкам
+// Сильное завышение относительно конкурентов (>15%) или высокая комиссия (>27%) снижают оценки пассажиров
 export function getPricingRatingDelta(orderClass) {
-  const state = getState();
-  const mapped = orderClass === 'comfort_plus' ? 'comfort' : orderClass;
-  const offset = state.pricing.classOffsets[mapped] ?? 0;
-  const comm = state.pricing.parkCommission ?? 22;
+  const comm = getState().pricing.parkCommission ?? 22;
+  const ratio = getClassFarePriceMultiplier(orderClass) / Math.max(0.5, getCompetitorFareMultiplier());
 
   let delta = 0;
-  if (offset > 15) delta -= (offset - 15) * 0.015;
-  if (offset < -5) delta += Math.min(0.15, Math.abs(offset + 5) * 0.01);
+  if (ratio > 1.15) delta -= (ratio - 1.15) * 1.1;
+  if (ratio < 0.94) delta += Math.min(0.16, (0.94 - ratio) * 0.8);
   if (comm > 27) delta -= (comm - 27) * 0.02;
   return delta;
+}
+
+export function getTariffCompetitivenessSummary(orderClass = null) {
+  let playerMult = 1.0;
+  if (orderClass) {
+    playerMult = getClassFarePriceMultiplier(orderClass);
+  } else {
+    const offsets = Object.values(getState().pricing.classOffsets);
+    const avgOffset = offsets.reduce((s, v) => s + v, 0) / Math.max(1, offsets.length);
+    playerMult = 1 + avgOffset / 100;
+  }
+  const compMult = getCompetitorFareMultiplier();
+  const diffPct = Math.round(((playerMult / Math.max(0.5, compMult)) - 1) * 100);
+  const fuelMult = getMarketResourceMultiplier('fuel');
+  const marginWarning = fuelMult >= 1.25 && playerMult < fuelMult * 0.86;
+  return {
+    playerMult,
+    compMult,
+    diffPct,
+    demandMult: getPricingDemandMultiplier(orderClass),
+    marginWarning
+  };
 }
 
 // --- 2. РАЗВИТИЕ (ДЕРЕВО ТЕХНОЛОГИЙ) ---
@@ -154,60 +186,7 @@ export function getMarketingBonuses() {
   };
 }
 
-// --- 4. БАНК (КРЕДИТЫ И ДЕПОЗИТЫ) ---
-
-export function takeBankLoan(planId) {
-  const state = getState();
-  const plan = CONFIG.BANK.LOANS.find((l) => l.id === planId);
-  if (!plan) return { ok: false, reason: L('Кредитная линия не найдена', 'Loan plan not found') };
-
-  if (state.bank.activeLoans.some((l) => l.planId === planId)) {
-    return { ok: false, reason: L('Этот кредит уже открыт', 'This loan is already active') };
-  }
-
-  const dailyPayment = Math.round(plan.totalRepay / plan.days);
-  state.bank.activeLoans.push({
-    id: generateId('loan'),
-    planId: plan.id,
-    remainingAmount: plan.totalRepay,
-    dailyPayment,
-    daysLeft: plan.days
-  });
-
-  adjustMoney(plan.principal, 'bank_transfer', { loanTaken: plan.id });
-  playSfx('cash');
-  pushFloatingFeedback({
-    text: `🏦 +${formatNumber(plan.principal)} ₽`,
-    subtext: L('Кредит зачислен на счёт', 'Loan credited to balance'),
-    color: '#4ade80'
-  });
-  emitEvent('bank_changed', state.bank);
-  return { ok: true };
-}
-
-export function repayLoanEarly(loanId) {
-  const state = getState();
-  const idx = state.bank.activeLoans.findIndex((l) => l.id === loanId);
-  if (idx === -1) return { ok: false, reason: L('Кредит не найден', 'Loan not found') };
-
-  const loan = state.bank.activeLoans[idx];
-  if (state.money < loan.remainingAmount) {
-    return {
-      ok: false,
-      reason: L(`Нужно ${formatNumber(loan.remainingAmount)} ₽`, `Need ${formatNumber(loan.remainingAmount)} ₽`)
-    };
-  }
-
-  adjustMoney(-loan.remainingAmount, 'loan', { earlyRepay: loan.planId });
-  state.bank.activeLoans.splice(idx, 1);
-  playSfx('service_done');
-  pushFloatingFeedback({
-    text: L('🏦 Кредит полностью погашен!', '🏦 Loan paid off!'),
-    color: '#4ade80'
-  });
-  emitEvent('bank_changed', state.bank);
-  return { ok: true };
-}
+// --- 4. БАНК (ДЕПОЗИТЫ БЕЗ КРЕДИТОВ) ---
 
 export function depositToBank(amount) {
   const state = getState();
@@ -251,21 +230,6 @@ export function processMidnightBankRollover() {
         text: `🏦 +${formatNumber(interest)} ₽ (${L('проценты вклада', 'deposit interest')})`,
         color: '#38bdf8'
       });
-    }
-  }
-
-  // Ежедневное списание по активным кредитам
-  for (let i = state.bank.activeLoans.length - 1; i >= 0; i -= 1) {
-    const loan = state.bank.activeLoans[i];
-    const due = Math.min(loan.remainingAmount, loan.dailyPayment);
-    const paid = Math.min(state.money, due);
-    if (paid > 0) {
-      adjustMoney(-paid, 'loan', { planId: loan.planId });
-      loan.remainingAmount -= paid;
-    }
-    loan.daysLeft = Math.max(0, loan.daysLeft - 1);
-    if (loan.remainingAmount <= 0) {
-      state.bank.activeLoans.splice(i, 1);
     }
   }
 

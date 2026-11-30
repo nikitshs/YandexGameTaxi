@@ -18,10 +18,12 @@ import { tickCars, ensureUsedMarketPopulated } from './cars.js';
 import { tickDrivers, ensureDriverCandidatesPopulated } from './drivers.js';
 import { initTasksAndProgression } from './tasks.js';
 import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
+import { tickMarket, tickPlotOps, tickRaiseDemands } from './market.js';
 import { initYandexSdk, notifyLoadingReady } from './sdk.js';
 import { loadInitialGameSave, saveGame } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
 import { initMiniGames, tickMiniGames } from './minigames.js';
+import { initFinesOverlay } from './fines.js';
 import { initUi, tickUi, showToast } from './ui.js';
 
 let lastFrameTimestamp = 0;
@@ -76,11 +78,14 @@ function setupLifecycleAndVisibilityHandlers() {
 
 function stepFixedSimulation(dtSec) {
   const { dtGameHours } = tickGameTime(dtSec);
+  tickMarket(dtGameHours);
+  tickPlotOps(dtGameHours);
   tickBuildings(dtSec, dtGameHours);
   tickWarehouse(dtSec, dtGameHours);
   tickBranches(dtGameHours);
   tickCars(dtSec);
   tickDrivers(dtSec, dtGameHours);
+  tickRaiseDemands(dtSec);
   tickOrdersAndTrips(dtSec, dtGameHours);
 }
 
@@ -149,6 +154,7 @@ async function bootstrapGame() {
 
   initRenderer(document.getElementById('territory-canvas'));
   initMiniGames();
+  initFinesOverlay();
   initUi();
   setupLifecycleAndVisibilityHandlers();
 

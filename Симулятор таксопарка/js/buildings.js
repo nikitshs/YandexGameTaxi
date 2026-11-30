@@ -6,10 +6,12 @@ import {
   getState,
   adjustMoney,
   pushFloatingFeedback,
+  setActiveMiniGame,
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
 import { hasResearch } from './tycoon.js';
+import { hasCafeSupplies } from './market.js';
 import { playSfx } from './audio.js';
 
 let buildSoundAcc = 0;
@@ -74,12 +76,90 @@ export function getStationSpeedMultiplier(zoneId) {
 
 export function getCafeBonuses() {
   const lvl = getZoneLevel('driver_cafe');
+  if (lvl <= 0) {
+    return { hasCafe: false, level: 0, restSpeedMultiplier: 1.0, salaryDiscountRatio: 0.0, stocked: false };
+  }
+  const stocked = hasCafeSupplies();
   return {
-    hasCafe: lvl >= 1,
+    hasCafe: true,
+    stocked,
     level: lvl,
-    restSpeedMultiplier: CONFIG.ZONES.driver_cafe.restSpeed[lvl] || 1.0,
-    salaryDiscountRatio: CONFIG.ZONES.driver_cafe.salaryDisc[lvl] || 0.0
+    restSpeedMultiplier: stocked ? (CONFIG.ZONES.driver_cafe.restSpeed[lvl] || 2.0) : 1.15,
+    salaryDiscountRatio: stocked ? (CONFIG.ZONES.driver_cafe.salaryDisc[lvl] || 0.1) : 0.03
   };
+}
+
+export function isStationBroken(zoneId) {
+  return Boolean(getState().zones?.[zoneId]?.isBroken);
+}
+
+export function recordStationUseAndMaybeBreak(zoneId) {
+  const state = getState();
+  const z = state.zones?.[zoneId];
+  if (!z || z.isBroken || z.isConstructing) return false;
+  if (!['fuel_station', 'car_wash', 'workshop'].includes(zoneId)) return false;
+
+  const stats = state.lifetimeStats || {};
+  const totalServices = (stats.refuelsDone || 0) + (stats.washesDone || 0) + (stats.repairsDone || 0);
+  if (totalServices < CONFIG.STATION_BREAKDOWN.MIN_TOTAL_SERVICES) return false;
+
+  z.usesSinceBreakdown = (z.usesSinceBreakdown || 0) + 1;
+  const br = CONFIG.STATION_BREAKDOWN;
+  if (z.usesSinceBreakdown < br.MIN_USES_BEFORE_BREAK) return false;
+
+  const chance =
+    z.usesSinceBreakdown >= br.MAX_USES_GUARANTEED
+      ? 1.0
+      : br.BASE_CHANCE_AT_MIN + (z.usesSinceBreakdown - br.MIN_USES_BEFORE_BREAK) * br.STEP_CHANCE;
+
+  if (Math.random() < chance) {
+    z.isBroken = true;
+    const cfg = getZoneConfig(zoneId);
+    playSfx('breakdown');
+    pushFloatingFeedback({
+      text: `⚠️ ${L('Поломка поста:', 'Station breakdown:')} ${cfg ? L(cfg.ru, cfg.en) : zoneId}!`,
+      subtext: L('Почините станцию в мини-игре', 'Repair station via mini-game'),
+      color: '#ef4444'
+    });
+    emitEvent('station_broken', { zoneId });
+    emitEvent('zones_changed', { zoneId });
+    return true;
+  }
+  return false;
+}
+
+export function openStationRepairMiniGame(zoneId) {
+  const state = getState();
+  const z = state.zones?.[zoneId];
+  if (!z || !z.isBroken) return false;
+  const cfg = getZoneConfig(zoneId);
+  setActiveMiniGame({
+    kind: 'station_repair',
+    zoneId,
+    zoneTitle: cfg ? L(cfg.ru, cfg.en) : zoneId
+  });
+  playSfx('click');
+  return true;
+}
+
+export function completeStationRepair(zoneId) {
+  const state = getState();
+  const z = state.zones?.[zoneId];
+  if (!z) return false;
+  z.isBroken = false;
+  z.usesSinceBreakdown = 0;
+  if (state.runtime.activeMiniGame?.kind === 'station_repair' && state.runtime.activeMiniGame?.zoneId === zoneId) {
+    setActiveMiniGame(null);
+  }
+  const cfg = getZoneConfig(zoneId);
+  playSfx('service_done');
+  pushFloatingFeedback({
+    text: `✓ ${cfg ? L(cfg.ru, cfg.en) : zoneId} ${L('снова работает!', 'repaired!')}`,
+    color: '#4ade80'
+  });
+  emitEvent('station_repaired', { zoneId });
+  emitEvent('zones_changed', { zoneId });
+  return true;
 }
 
 export function hasWorkshopDiagnostic() {
@@ -268,7 +348,7 @@ export function tickBuildings(dtSec, dtGameHours) {
     for (const [roleId, sObj] of Object.entries(state.staff)) {
       if (sObj.level <= 0) continue;
       const cfg = CONFIG.STAFF_ROLES[roleId];
-      const hourly = cfg.hourlyWage * (1 + (sObj.level - 1) * 0.35);
+      const hourly = cfg.hourlyWage * (1 + (sObj.level - 1) * 0.35) * (sObj.salaryBonusMult || 1.0);
       sObj.wageAcc = (sObj.wageAcc || 0) + hourly * dtGameHours;
       if (sObj.wageAcc >= 8) {
         const pay = Math.min(state.money, Math.floor(sObj.wageAcc));

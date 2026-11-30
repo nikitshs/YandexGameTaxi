@@ -55,9 +55,8 @@ export function calculateParkValuation() {
   const stockSum = calculateWarehouseValuation();
   const netSum = Math.round(getNetworkSummary().totalInvested * 0.85);
   const deposit = state.bank.depositBalance || 0;
-  const debt = state.bank.activeLoans.reduce((s, l) => s + (l.remainingAmount || 0), 0);
 
-  return Math.max(0, Math.round(state.money + carsSum + zonesSum + stockSum + netSum + deposit - debt));
+  return Math.max(0, Math.round(state.money + carsSum + zonesSum + stockSum + netSum + deposit));
 }
 
 export function calculateDailyUpkeepTotal() {
@@ -65,7 +64,9 @@ export function calculateDailyUpkeepTotal() {
 }
 
 export function getDailyPnLSummary(stats = getState().dailyStats) {
-  const totalIncome = stats.revenue + (stats.branchIncome || 0) + stats.bonuses;
+  const tips = stats.tips || 0;
+  const fines = stats.fines || 0;
+  const totalIncome = stats.revenue + tips + (stats.branchIncome || 0) + stats.bonuses;
   const operatingExpenses =
     stats.fuel +
     (stats.supplies || 0) +
@@ -73,13 +74,14 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
     stats.salaries +
     stats.repairs +
     stats.upkeep +
-    (stats.loanPayments || 0);
+    fines;
   const capexExpenses = stats.construction + stats.carPurchases;
   const totalExpenses = operatingExpenses + capexExpenses;
 
   return {
     day: stats.day,
     revenue: stats.revenue,
+    tips,
     branchIncome: stats.branchIncome || 0,
     bonuses: stats.bonuses,
     totalIncome,
@@ -89,7 +91,7 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
     salaries: stats.salaries,
     repairs: stats.repairs,
     upkeep: stats.upkeep,
-    loanPayments: stats.loanPayments || 0,
+    fines,
     construction: stats.construction,
     carPurchases: stats.carPurchases,
     operatingExpenses,
@@ -122,6 +124,18 @@ export function processMidnightUpkeepAndRollover(newDay) {
     }
   } else {
     setUnpaidUpkeepState(0, false);
+  }
+
+  const overdueCount = (state.fines || []).filter(
+    (f) => newDay - (f.day || 1) >= CONFIG.FINES.OVERDUE_DAYS
+  ).length;
+  if (overdueCount > 0) {
+    applyDirectRatingPenalty(CONFIG.FINES.OVERDUE_RATING_PENALTY);
+    pushFloatingFeedback({
+      text: L(`🚨 Просроченные штрафы ГИБДД (${overdueCount} шт.)!`, `🚨 Overdue GAI fines (${overdueCount})!`),
+      subtext: L('Подпишите и оплатите в разделе «Штрафы»', 'Sign & pay in Fines menu'),
+      color: '#ef4444'
+    });
   }
 
   processMidnightBankRollover();

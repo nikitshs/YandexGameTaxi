@@ -20,10 +20,20 @@ export function computeOverallCondition(engine, suspension, tireCondition) {
   return Math.round((engine + suspension + tireCondition) / 3);
 }
 
+export function generateLicensePlate() {
+  const letters = ['А', 'В', 'Е', 'К', 'М', 'Н', 'О', 'Р', 'С', 'Т', 'У', 'Х'];
+  const pick = () => letters[Math.floor(Math.random() * letters.length)];
+  const num = String(100 + Math.floor(Math.random() * 900));
+  const regions = ['777', '799', '797', '977', '198'];
+  const reg = regions[Math.floor(Math.random() * regions.length)];
+  return `${pick()} ${num} ${pick()}${pick()} ${reg}`;
+}
+
 export function createEmptyDailyStats(day = 1) {
   return {
     day,
     revenue: 0,
+    tips: 0,
     bonuses: 0,
     branchIncome: 0,
     fuel: 0,
@@ -32,7 +42,7 @@ export function createEmptyDailyStats(day = 1) {
     salaries: 0,
     repairs: 0,
     upkeep: 0,
-    loanPayments: 0,
+    fines: 0,
     construction: 0,
     carPurchases: 0,
     ordersCompleted: 0,
@@ -51,6 +61,7 @@ export function createStarterCar() {
     modelKey: initCar.modelKey,
     name: initCar.nameRu,
     nameEn: initCar.nameEn,
+    plate: generateLicensePlate(),
     class: initCar.carClass,
     condition,
     parts: {
@@ -91,7 +102,9 @@ function createInitialZones() {
       isConstructing: false,
       buildRemainingSec: 0,
       buildTotalSec: 0,
-      investedCost: 0
+      investedCost: 0,
+      isBroken: false,
+      usesSinceBreakdown: 0
     };
   }
   return zones;
@@ -99,11 +112,14 @@ function createInitialZones() {
 
 function createInitialWarehouse() {
   const stock = {};
+  const levels = {};
   for (const [id, cfg] of Object.entries(CONFIG.WAREHOUSE.RESOURCES)) {
     stock[id] = cfg.start;
+    levels[id] = 1;
   }
   return {
     stock,
+    levels,
     deliveries: [] // [{ id, resourceId, amount, remainingSec, totalSec }]
   };
 }
@@ -111,9 +127,29 @@ function createInitialWarehouse() {
 function createInitialStaff() {
   const staff = {};
   for (const id of Object.keys(CONFIG.STAFF_ROLES)) {
-    staff[id] = { id, level: 0, wageAcc: 0 };
+    staff[id] = { id, level: 0, wageAcc: 0, salaryBonusMult: 1.0 };
   }
   return staff;
+}
+
+function createInitialMarket() {
+  return {
+    priceMultipliers: { fuel: 1.0, energy: 1.0, chem: 1.0, parts: 1.0, tires: 1.0 },
+    competitorDrift: 1.0,
+    activeEvent: null,
+    nextEventInHours: CONFIG.MARKET.FIRST_EVENT_HOURS,
+    nextDriftInHours: CONFIG.MARKET.DRIFT_INTERVAL_HOURS,
+    recentLog: []
+  };
+}
+
+function createInitialPlotOps() {
+  return {
+    cafeStock: 100,
+    promoFocus: 'balanced',
+    activeTender: null,
+    tenderOffers: []
+  };
 }
 
 function createInitialMarketing() {
@@ -145,16 +181,19 @@ function createInitialStateObject(preserved = {}) {
     warehouse: createInitialWarehouse(),
     staff: createInitialStaff(),
     pricing: {
-      classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 }, // -20 .. +35 (%)
+      classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 }, // -30 .. +60 (%)
       parkCommission: 22 // 15 .. 35 (%)
     },
     research: {},
     marketing: createInitialMarketing(),
     bank: {
-      activeLoans: [], // [{ id, planId, remainingAmount, dailyPayment, daysLeft }]
       depositBalance: 0
     },
     branches: createInitialBranches(),
+    fines: [],
+    market: createInitialMarket(),
+    plotOps: createInitialPlotOps(),
+    raiseDemands: [],
     orders: [],
     activeTrips: [],
     gameTime: {
@@ -168,6 +207,9 @@ function createInitialStateObject(preserved = {}) {
       totalTripsCompleted: 0,
       totalTripsFailed: 0,
       totalRevenueEarned: 0,
+      totalTipsEarned: 0,
+      finesPaidCount: 0,
+      finesPaidTotal: 0,
       totalKmDriven: 0,
       winterTripsWithWinterTires: 0,
       manualServicesDone: 0,
@@ -316,7 +358,12 @@ export function hydrateStateFromSave(loadedData) {
   if (loadedData.zones && typeof loadedData.zones === 'object') {
     for (const key of Object.keys(mergedZones)) {
       if (loadedData.zones[key]) {
-        mergedZones[key] = { ...mergedZones[key], ...loadedData.zones[key] };
+        mergedZones[key] = {
+          ...mergedZones[key],
+          ...loadedData.zones[key],
+          isBroken: Boolean(loadedData.zones[key].isBroken),
+          usesSinceBreakdown: Number(loadedData.zones[key].usesSinceBreakdown) || 0
+        };
       }
     }
   }
@@ -325,7 +372,11 @@ export function hydrateStateFromSave(loadedData) {
   if (loadedData.staff && typeof loadedData.staff === 'object') {
     for (const key of Object.keys(mergedStaff)) {
       if (loadedData.staff[key]) {
-        mergedStaff[key] = { ...mergedStaff[key], ...loadedData.staff[key] };
+        mergedStaff[key] = {
+          ...mergedStaff[key],
+          ...loadedData.staff[key],
+          salaryBonusMult: Math.max(1.0, Number(loadedData.staff[key].salaryBonusMult) || 1.0)
+        };
       }
     }
   }
@@ -338,9 +389,32 @@ export function hydrateStateFromSave(loadedData) {
       }
     }
   }
+  if (loadedData.warehouse?.levels) {
+    for (const key of Object.keys(mergedWarehouse.levels)) {
+      const lvl = Number(loadedData.warehouse.levels[key]);
+      if (Number.isFinite(lvl) && lvl >= 1) {
+        mergedWarehouse.levels[key] = clamp(Math.round(lvl), 1, CONFIG.WAREHOUSE.STORAGE_UPGRADES.MAX_LEVEL);
+      }
+    }
+  }
   if (Array.isArray(loadedData.warehouse?.deliveries)) {
     mergedWarehouse.deliveries = loadedData.warehouse.deliveries;
   }
+
+  const mergedMarket = {
+    ...base.market,
+    ...(loadedData.market || {}),
+    priceMultipliers: {
+      ...base.market.priceMultipliers,
+      ...(loadedData.market?.priceMultipliers || {})
+    },
+    recentLog: Array.isArray(loadedData.market?.recentLog) ? loadedData.market.recentLog : []
+  };
+  const mergedPlotOps = {
+    ...base.plotOps,
+    ...(loadedData.plotOps || {}),
+    tenderOffers: Array.isArray(loadedData.plotOps?.tenderOffers) ? loadedData.plotOps.tenderOffers : []
+  };
 
   state = {
     ...base,
@@ -359,10 +433,13 @@ export function hydrateStateFromSave(loadedData) {
     research: { ...(loadedData.research || {}) },
     marketing: { ...base.marketing, ...(loadedData.marketing || {}) },
     bank: {
-      activeLoans: Array.isArray(loadedData.bank?.activeLoans) ? loadedData.bank.activeLoans : [],
       depositBalance: Math.max(0, Number(loadedData.bank?.depositBalance) || 0)
     },
     branches: { ...base.branches, ...(loadedData.branches || {}) },
+    fines: Array.isArray(loadedData.fines) ? loadedData.fines : [],
+    market: mergedMarket,
+    plotOps: mergedPlotOps,
+    raiseDemands: Array.isArray(loadedData.raiseDemands) ? loadedData.raiseDemands : [],
     gameTime: { ...base.gameTime, ...(loadedData.gameTime || {}) },
     dailyStats: {
       ...base.dailyStats,
@@ -388,7 +465,36 @@ export function hydrateStateFromSave(loadedData) {
   };
 
   if (Array.isArray(state.cars)) {
-    for (const c of state.cars) c.inCity = Boolean(c.inCity);
+    for (const c of state.cars) {
+      c.inCity = Boolean(c.inCity);
+      if (!c.plate) c.plate = generateLicensePlate();
+      if (c.serviceTask && typeof c.serviceTask.arrivedAtBay !== 'boolean') {
+        c.serviceTask.arrivedAtBay = true;
+      }
+    }
+  }
+  if (Array.isArray(state.drivers)) {
+    for (const d of state.drivers) {
+      if (!Number.isFinite(Number(d.rating))) {
+        d.rating = clamp(Math.round((2.5 + (d.skill || 2) * 0.38 + (d.politeness || 3) * 0.14) * 100) / 100, 2.5, 4.95);
+      }
+      d.tripsCompleted = d.tripsCompleted || 0;
+      d.finesCount = d.finesCount || 0;
+      d.tipsEarned = d.tipsEarned || 0;
+    }
+  }
+  if (Array.isArray(state.activeTrips)) {
+    const cleaned = [];
+    for (const t of state.activeTrips) {
+      if (t.isManualRide) {
+        const c = state.cars.find((car) => car.id === t.carId);
+        if (c && c.status === 'on_trip') c.status = 'idle';
+        continue;
+      }
+      if (typeof t.departedView !== 'boolean') t.departedView = true;
+      cleaned.push(t);
+    }
+    state.activeTrips = cleaned;
   }
   setLang(state.settings.lang || 'ru');
   emitEvent('state_hydrated', state);
@@ -412,6 +518,9 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
   if (roundedDelta > 0) {
     if (category === 'trip_revenue') {
       state.dailyStats.revenue += roundedDelta;
+      state.lifetimeStats.totalRevenueEarned += roundedDelta;
+    } else if (category === 'tips') {
+      state.dailyStats.tips = (state.dailyStats.tips || 0) + roundedDelta;
       state.lifetimeStats.totalRevenueEarned += roundedDelta;
     } else if (category === 'branch_income') {
       state.dailyStats.branchIncome += roundedDelta;
@@ -440,8 +549,8 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
       case 'upkeep':
         state.dailyStats.upkeep += absAmount;
         break;
-      case 'loan':
-        state.dailyStats.loanPayments += absAmount;
+      case 'fines':
+        state.dailyStats.fines = (state.dailyStats.fines || 0) + absAmount;
         break;
       case 'construction':
         state.dailyStats.construction += absAmount;
@@ -799,4 +908,18 @@ export function tickFloatingFeedbacks(realDtSec) {
 
 export function getOwnerDisplayName() {
   return L(CONFIG.INITIAL.PLAYER_DRIVER.nameRu, CONFIG.INITIAL.PLAYER_DRIVER.nameEn);
+}
+
+export function addFine(fineObj) {
+  state.fines.push(fineObj);
+  emitEvent('fines_changed', { action: 'add', fine: fineObj });
+  return fineObj;
+}
+
+export function removeFine(fineId) {
+  const idx = state.fines.findIndex((f) => f.id === fineId);
+  if (idx === -1) return null;
+  const [removed] = state.fines.splice(idx, 1);
+  emitEvent('fines_changed', { action: 'remove', fine: removed });
+  return removed;
 }

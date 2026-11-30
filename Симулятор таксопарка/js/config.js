@@ -95,7 +95,190 @@ export const CONFIG = Object.freeze({
       { id: 'small', ru: 'Малая партия (25%)', en: 'Small Batch (25%)', fillRatio: 0.25, discount: 0.0, deliverySec: 16 },
       { id: 'medium', ru: 'Опт (55%, −8%)', en: 'Bulk (55%, −8%)', fillRatio: 0.55, discount: 0.08, deliverySec: 22 },
       { id: 'full', ru: 'До полного (−15%)', en: 'Fill Tank (−15%)', fillRatio: 1.0, discount: 0.15, deliverySec: 28 }
+    ]),
+    STORAGE_UPGRADES: Object.freeze({
+      MAX_LEVEL: 5,
+      CAPACITY_MULTS: Object.freeze([1.0, 1.0, 1.6, 2.4, 3.5, 5.0]),
+      BASE_COSTS: Object.freeze({
+        fuel: 16000,
+        energy: 15000,
+        chem: 13000,
+        parts: 18000,
+        tires: 17000
+      }),
+      COST_MULT: 1.75
+    })
+  }),
+
+  MARKET: Object.freeze({
+    DRIFT_INTERVAL_HOURS: 6,
+    EVENT_MIN_GAP_HOURS: 24,
+    EVENT_MAX_GAP_HOURS: 36,
+    FIRST_EVENT_HOURS: 10,
+    TARIFF_MIN_OFFSET: -30,
+    TARIFF_MAX_OFFSET: 60,
+    EVENTS: Object.freeze([
+      {
+        id: 'import_fuel_surge',
+        kind: 'crisis',
+        durationHours: 20,
+        ru: 'Подорожание импорта ГСМ',
+        en: 'Fuel Import Surge',
+        descRu: 'Бензин +55%, запчасти +25%. Конкуренты подняли цены (+30%) — поднимите тарифы, чтобы не возить в убыток!',
+        descEn: 'Fuel +55%, parts +25%. Rivals raised fares (+30%) — adjust your tariffs to protect margins!',
+        resourceMults: { fuel: 1.55, parts: 1.25 },
+        competitorMult: 1.30,
+        demandMult: 0.96
+      },
+      {
+        id: 'oil_crash',
+        kind: 'deal',
+        durationHours: 22,
+        ru: 'Обвал мировых цен на нефть',
+        en: 'Crude Oil Price Crash',
+        descRu: 'Бензин подешевел (−42%)! Срочно закупайте полные цистерны, снижайте тарифы и забирайте заказы у конкурентов.',
+        descEn: 'Fuel prices crashed (−42%)! Fill up cheap tanks & undercut rivals for extra rides.',
+        resourceMults: { fuel: 0.58 },
+        competitorMult: 0.86,
+        demandMult: 1.15
+      },
+      {
+        id: 'refinery_sale',
+        kind: 'deal',
+        durationHours: 18,
+        ru: 'Региональный переизбыток топлива',
+        en: 'Refinery Wholesale Sale',
+        descRu: 'Нефтебаза сливает излишки АИ-95 (−35%). Удачный момент расширить склад и заправиться впрок.',
+        descEn: 'Refinery clearing AI-95 surplus (−35%). Great time to expand fuel tanks & stock up.',
+        resourceMults: { fuel: 0.65, chem: 0.82 },
+        competitorMult: 0.90,
+        demandMult: 1.08
+      },
+      {
+        id: 'competitor_dumping',
+        kind: 'dumping',
+        durationHours: 18,
+        ru: 'Демпинг крупного агрегатора',
+        en: 'Competitor Price War',
+        descRu: 'Конкуренты уронили ценник (−22%)! Снизьте свои тарифы, чтобы пассажиры не ушли к соперникам.',
+        descEn: 'Rivals slashed fares (−22%)! Lower your tariffs or lose order volume.',
+        resourceMults: { fuel: 0.92 },
+        competitorMult: 0.78,
+        demandMult: 1.05
+      },
+      {
+        id: 'competitor_strike',
+        kind: 'boom',
+        durationHours: 16,
+        ru: 'Забастовка конкурирующих парков',
+        en: 'Rival Fleet Strike',
+        descRu: 'У конкурентов дефицит машин и наценка +35%, спрос +40%! Можно выгодно поднять тарифы.',
+        descEn: 'Rival shortage pushes market rates +35% and demand +40%!',
+        resourceMults: {},
+        competitorMult: 1.35,
+        demandMult: 1.40
+      },
+      {
+        id: 'ev_green_week',
+        kind: 'boom',
+        durationHours: 24,
+        ru: 'Неделя «Зелёный город EV»',
+        en: 'Green City EV Week',
+        descRu: 'Бум заказов на Эко EV (+65%), энергия со скидкой 30%, бензин чуть дороже (+18%).',
+        descEn: 'EV ride demand +65%, EV power −30%, gasoline +18%.',
+        resourceMults: { energy: 0.70, fuel: 1.18 },
+        competitorMult: 1.10,
+        demandMult: 1.12,
+        classDemandMult: { electro: 1.65 }
+      },
+      {
+        id: 'parts_shortage',
+        kind: 'crisis',
+        durationHours: 20,
+        ru: 'Перебой поставок запчастей и шин',
+        en: 'Parts & Tire Supply Crunch',
+        descRu: 'Запчасти +48%, шины +40%. Ставки по рынку выросли на 18%, выгоднее ездить аккуратно.',
+        descEn: 'Spare parts +48%, tires +40%. Market fares +18% to cover upkeep.',
+        resourceMults: { parts: 1.48, tires: 1.40 },
+        competitorMult: 1.18,
+        demandMult: 1.0
+      },
+      {
+        id: 'city_festival',
+        kind: 'boom',
+        durationHours: 16,
+        ru: 'Городской форум и концерты',
+        en: 'City Forum & Concerts',
+        descRu: 'Высокий спрос на Комфорт и Бизнес (+50%), общий рынок вырос на +22%!',
+        descEn: 'High Comfort & Business demand (+50%), market fares up +22%!',
+        resourceMults: { fuel: 1.12 },
+        competitorMult: 1.22,
+        demandMult: 1.32,
+        classDemandMult: { comfort: 1.45, comfort_plus: 1.5, business: 1.55 }
+      },
+      {
+        id: 'energy_tariff_hike',
+        kind: 'crisis',
+        durationHours: 18,
+        ru: 'Скачок тарифов электросетей',
+        en: 'Power Grid Peak Tariff',
+        descRu: 'Заряд EV на рынке +55%, бензин +12%, конкуренты подняли цены (+16%). Днём помогает своя СЭС!',
+        descEn: 'Grid EV power +55%, fuel +12%, rival fares +16%. Daytime solar depot helps!',
+        resourceMults: { energy: 1.55, fuel: 1.12 },
+        competitorMult: 1.16,
+        demandMult: 0.98
+      },
+      {
+        id: 'wholesale_chem_deal',
+        kind: 'deal',
+        durationHours: 20,
+        ru: 'Распродажа на автобазе снабжения',
+        en: 'Depot Supply Clearance',
+        descRu: 'Скидки на автохимию (−40%), запчасти (−30%) и шины (−28%)!',
+        descEn: 'Wholesale clearance on Wash Foam (−40%), Parts (−30%), and Tires (−28%)!',
+        resourceMults: { chem: 0.60, parts: 0.70, tires: 0.72 },
+        competitorMult: 0.96,
+        demandMult: 1.05
+      }
     ])
+  }),
+
+  STATION_BREAKDOWN: Object.freeze({
+    MIN_TOTAL_SERVICES: 3,
+    MIN_USES_BEFORE_BREAK: 10,
+    MAX_USES_GUARANTEED: 14,
+    BASE_CHANCE_AT_MIN: 0.22,
+    STEP_CHANCE: 0.18
+  }),
+
+  PLOT_OPS: Object.freeze({
+    CAFE_REFILL_COST_PER_PCT: 28,
+    CAFE_DRAIN_PER_DRIVER_HOUR: 2.8,
+    CAFE_RAISE_REDUCTION: 0.65,
+    DEPOT_SELL_FACTOR: 0.88,
+    PROMO_MODES: Object.freeze([
+      { id: 'balanced', ru: 'Баланс', en: 'Balanced' },
+      { id: 'economy', ru: 'Эконом +', en: 'Economy +' },
+      { id: 'comfort', ru: 'Комфорт +', en: 'Comfort +' },
+      { id: 'electro', ru: 'Эко EV +', en: 'Electro EV +' },
+      { id: 'business', ru: 'Бизнес VIP +', en: 'Business +' }
+    ]),
+    TENDER_TEMPLATES: Object.freeze([
+      { id: 't_corp_econ', targetClass: 'any', count: 5, hours: 14, reward: 14000, ru: 'Госконтракт: 5 любых рейсов за 14ч', en: 'City Contract: 5 any trips in 14h' },
+      { id: 't_corp_comf', targetClass: 'comfort', count: 4, hours: 16, reward: 22000, ru: 'Форум: 4 рейса Комфорт/Комфорт+ за 16ч', en: 'Forum: 4 Comfort/Comfort+ rides in 16h' },
+      { id: 't_corp_ev', targetClass: 'electro', count: 4, hours: 16, reward: 26000, ru: 'Эко-саммит: 4 рейса Эко EV за 16ч', en: 'Eco Summit: 4 Green EV trips in 16h' },
+      { id: 't_corp_biz', targetClass: 'business', count: 3, hours: 18, reward: 40000, ru: 'Делегация: 3 Бизнес-трансфера за 18ч', en: 'VIP Delegation: 3 Business rides in 18h' }
+    ])
+  }),
+
+  RAISE_DEMANDS: Object.freeze({
+    MIN_DAY: 2,
+    MIN_TRIPS: 5,
+    CHECK_INTERVAL_SEC: 42,
+    TIMER_SEC: 45,
+    RAISE_MIN_PCT: 15,
+    RAISE_MAX_PCT: 20,
+    MAX_ACTIVE: 1
   }),
 
   // Спланированные зоны 3D-территории (стартовый двор + 4 участка за деревянным забором)
@@ -344,6 +527,118 @@ export const CONFIG = Object.freeze({
     LAST_NAMES_EN: Object.freeze(['Carter', 'Miller', 'Davis', 'Wilson', 'Taylor', 'novak', 'Brooks', 'Reed', 'Cole', 'Hayes', 'grant', 'parker'])
   }),
 
+  FINES: Object.freeze({
+    MIN_CHANCE: 0.05,
+    MAX_CHANCE: 0.48,
+    TIRED_EXTRA_CHANCE: 0.10,
+    MAX_CAPPED_CHANCE: 0.62,
+    DRIVER_SUSPEND_UNPAID_COUNT: 3,
+    OVERDUE_DAYS: 2,
+    OVERDUE_RATING_PENALTY: 0.08,
+    MIN_SIGNATURE_LENGTH_PX: 25,
+    VIOLATIONS: Object.freeze([
+      {
+        id: 'speed_20_40',
+        severity: 1,
+        amount: 750,
+        articleRu: 'ч. 2 ст. 12.9 КоАП РФ',
+        articleEn: 'Art. 12.9(2) Admin Code',
+        descRu: 'Превышение установленной скорости движения на 20–40 км/ч под камерой фиксации.',
+        descEn: 'Exceeding the posted speed limit by 20–40 km/h caught on traffic camera.'
+      },
+      {
+        id: 'stop_line',
+        severity: 1,
+        amount: 800,
+        articleRu: 'ч. 2 ст. 12.12 КоАП РФ',
+        articleEn: 'Art. 12.12(2) Admin Code',
+        descRu: 'Невыполнение требования об остановке перед стоп-линией на запрещающий сигнал.',
+        descEn: 'Stopping past the stop line on a red traffic signal.'
+      },
+      {
+        id: 'marking_cross',
+        severity: 1,
+        amount: 1000,
+        articleRu: 'ч. 1 ст. 12.16 КоАП РФ',
+        articleEn: 'Art. 12.16(1) Admin Code',
+        descRu: 'Пересечение сплошной линии дорожной разметки при перестроении в поток.',
+        descEn: 'Crossing a solid lane marking during an abrupt lane change.'
+      },
+      {
+        id: 'bus_lane',
+        severity: 1,
+        amount: 1500,
+        articleRu: 'ч. 1.1 ст. 12.17 КоАП РФ',
+        articleEn: 'Art. 12.17(1.1) Admin Code',
+        descRu: 'Выезд или остановка на выделенной полосе в зоне действия временного запрета.',
+        descEn: 'Driving or stopping in a restricted transit lane.'
+      },
+      {
+        id: 'no_seatbelt',
+        severity: 1,
+        amount: 1500,
+        articleRu: 'ст. 12.6 КоАП РФ',
+        articleEn: 'Art. 12.6 Admin Code',
+        descRu: 'Движение автомобиля с непристёгнутым ремнём безопасности при перевозке пассажира.',
+        descEn: 'Failure to wear a fastened seat belt while carrying a passenger.'
+      },
+      {
+        id: 'wrong_parking',
+        severity: 2,
+        amount: 2250,
+        articleRu: 'ч. 4 ст. 12.16 КоАП РФ',
+        articleEn: 'Art. 12.16(4) Admin Code',
+        descRu: 'Посадка и высадка пассажира в зоне действия знака 3.27 «Остановка запрещена».',
+        descEn: 'Passenger pickup/drop-off inside a no-stopping zone (sign 3.27).'
+      },
+      {
+        id: 'red_light',
+        severity: 2,
+        amount: 2500,
+        articleRu: 'ч. 1 ст. 12.12 КоАП РФ',
+        articleEn: 'Art. 12.12(1) Admin Code',
+        descRu: 'Проезд регулируемого перекрёстка на запрещающий красный сигнал светофора.',
+        descEn: 'Running a red light at a controlled intersection.'
+      },
+      {
+        id: 'pedestrian_yield',
+        severity: 2,
+        amount: 2500,
+        articleRu: 'ст. 12.18 КоАП РФ',
+        articleEn: 'Art. 12.18 Admin Code',
+        descRu: 'Непредоставление преимущества в движении пешеходу на нерегулируемом переходе.',
+        descEn: 'Failing to yield to a pedestrian at a marked crosswalk.'
+      },
+      {
+        id: 'speed_40_60',
+        severity: 2,
+        amount: 3000,
+        articleRu: 'ч. 3 ст. 12.9 КоАП РФ',
+        articleEn: 'Art. 12.9(3) Admin Code',
+        descRu: 'Грубое превышение скорости на 40–60 км/ч при следовании на адрес заказа.',
+        descEn: 'Severe speeding (40–60 km/h over limit) en route to a passenger.'
+      },
+      {
+        id: 'dangerous_overtake',
+        severity: 3,
+        amount: 5000,
+        articleRu: 'ч. 4 ст. 12.15 КоАП РФ',
+        articleEn: 'Art. 12.15(4) Admin Code',
+        descRu: 'Опасный выезд на полосу встречного движения при обгоне перед перекрёстком.',
+        descEn: 'Hazardous oncoming-lane overtaking maneuver before an intersection.'
+      }
+    ])
+  }),
+
+  TIPS: Object.freeze({
+    MIN_DRIVER_RATING: 3.8,
+    MIN_TRIP_SCORE: 3.8,
+    MAX_CHANCE: 0.72,
+    MIN_PCT: 0.08,
+    MAX_PCT: 0.24,
+    MIN_AMOUNT: 50
+  }),
+
   ORDERS: Object.freeze({
     BASE_MAX_QUEUE_SIZE: 6,
     ORDER_TTL_SEC: 90,
@@ -394,7 +689,7 @@ export const CONFIG = Object.freeze({
     })
   }),
 
-  // Дерево исследований (раздел «Штат и R&D → Технологии»)
+  // Дерево исследований (раздел «Сотрудники → Технологии»)
   RESEARCH: Object.freeze([
     { id: 'gps_dispatch', icon: '🛰️', ru: 'Цифровая рация и GPS', en: 'Digital GPS Dispatch', descRu: '+15% к скорости выполнения поездок', descEn: '+15% faster trip completion', cost: 28000 },
     { id: 'bulk_contracts', icon: '🛢️', ru: 'Прямые контракты ГСМ', en: 'Wholesale Supply Deals', descRu: '−18% стоимость закупки всех ресурсов на склад', descEn: '−18% cost on all warehouse purchases', cost: 45000 },
@@ -406,7 +701,7 @@ export const CONFIG = Object.freeze({
     { id: 'auto_logistics', icon: '🚛', ru: 'Авто-логистика склада', en: 'Auto-Restock Logistics', descRu: 'Склад сам заказывает оптовую доставку при остатке <20%', descEn: 'Warehouse auto-orders bulk supply below 20%', cost: 215000 }
   ]),
 
-  // Каналы маркетинга (раздел «Реклама»)
+  // Каналы маркетинга (раздел «Компания → Реклама»)
   MARKETING: Object.freeze([
     { id: 'flyers', icon: '📄', ru: 'Листовки у вокзалов', en: 'Station Flyers', maxLevel: 5, baseCost: 6500, costMult: 1.65, demandPerLvl: 0.07, vipPerLvl: 0.01 },
     { id: 'social', icon: '📱', ru: 'Таргет в соцсетях', en: 'Social Media Ads', maxLevel: 5, baseCost: 16000, costMult: 1.7, demandPerLvl: 0.10, vipPerLvl: 0.02 },
@@ -415,14 +710,9 @@ export const CONFIG = Object.freeze({
     { id: 'aggregator_top', icon: '🚀', ru: 'Топ-приоритет в агрегаторе', en: 'Aggregator Top Priority', maxLevel: 5, baseCost: 175000, costMult: 1.85, demandPerLvl: 0.25, vipPerLvl: 0.06 }
   ]),
 
-  // Кредиты и депозиты (раздел «Банк»)
+  // Депозиты (раздел «Банк» — без кредитов)
   BANK: Object.freeze({
-    DEPOSIT_DAILY_RATE: 0.04, // +4% в игровые сутки
-    LOANS: Object.freeze([
-      { id: 'micro', ru: 'Кредит «Оборотный»', en: 'Working Capital Loan', principal: 60000, totalRepay: 72000, days: 6 },
-      { id: 'fleet', ru: 'Кредит «Автопарк»', en: 'Fleet Expansion Loan', principal: 320000, totalRepay: 384000, days: 8 },
-      { id: 'empire', ru: 'Кредит «Империя»', en: 'Empire Builder Loan', principal: 1200000, totalRepay: 1440000, days: 10 }
-    ])
+    DEPOSIT_DAILY_RATE: 0.04 // +4% в игровые сутки
   }),
 
   // Региональная сеть филиалов (раздел «Сеть»)
@@ -453,22 +743,22 @@ export const CONFIG = Object.freeze({
     { id: 'q2_wash', metric: 'manual_or_auto_washes', target: 1, reward: 2000, ru: 'Помыть машину на посту автомойки', en: 'Wash your taxi at the wash bay' },
     { id: 'q3_trip1', metric: 'trips_completed', target: 1, reward: 3500, ru: 'Выйти «На линию» и подать авто на 1 заказ', en: 'Go online and dispatch 1 order' },
     { id: 'q4_trips3', metric: 'trips_completed', target: 3, reward: 5000, ru: 'Выполнить 3 заказа через «Рацию эфира»', en: 'Complete 3 orders via Dispatch Radio' },
-    { id: 'q5_driver1', metric: 'drivers_hired_count', target: 1, reward: 6500, ru: 'Нанять первого водителя («Штат и R&D → Водители»)', en: 'Hire your first driver in Staff & Tech' },
+    { id: 'q5_driver1', metric: 'drivers_hired_count', target: 1, reward: 6500, ru: 'Нанять первого водителя («Сотрудники → Водители»)', en: 'Hire your first driver in Staff' },
     { id: 'q6_supply1', metric: 'supply_orders_placed', target: 1, reward: 5500, ru: 'Заказать поставку в разделе «Снабжение»', en: 'Order warehouse supplies in Supply' },
-    { id: 'q7_ad1', metric: 'marketing_total_levels', target: 1, reward: 7500, ru: 'Усилить рекламу в «Империя → Реклама»', en: 'Upgrade any channel in Empire → Ads' },
-    { id: 'q8_staff1', metric: 'base_staff_count', target: 1, reward: 10000, ru: 'Нанять специалиста поста («Штат и R&D → Авто-посты»)', en: 'Hire 1 station specialist in Staff' },
+    { id: 'q7_ad1', metric: 'marketing_total_levels', target: 1, reward: 7500, ru: 'Усилить рекламу в «Компания → Реклама»', en: 'Upgrade any channel in Company → Ads' },
+    { id: 'q8_staff1', metric: 'base_staff_count', target: 1, reward: 10000, ru: 'Нанять специалиста поста («Сотрудники → Авто-посты»)', en: 'Hire 1 station specialist in Staff' },
     { id: 'q9_trips10', metric: 'trips_completed', target: 10, reward: 14000, ru: 'Довести число выполненных рейсов до 10', en: 'Complete 10 passenger trips' },
     { id: 'q10_cars2', metric: 'cars_count', target: 2, reward: 22000, ru: 'Купить 2-й автомобиль («Парк и База → Автосалон»)', en: 'Expand your fleet to 2 cars' },
-    { id: 'q11_research1', metric: 'research_count', target: 1, reward: 18000, ru: 'Внедрить 1 технологию в «Штат и R&D → Технологии»', en: 'Unlock 1 upgrade in R&D Tech' },
+    { id: 'q11_research1', metric: 'research_count', target: 1, reward: 18000, ru: 'Внедрить 1 технологию в «Сотрудники → Технологии»', en: 'Unlock 1 upgrade in Staff → R&D Tech' },
     { id: 'q12_cars3', metric: 'cars_count', target: 3, reward: 28000, ru: 'Довести автопарк до 3 машин (заполнить навес)', en: 'Grow fleet to 3 cars (fill starter canopy)' },
     { id: 'q13_canopy2', metric: 'zone_parking_canopy', target: 2, reward: 30000, ru: 'Расширить «Навес парковки» до Ур. 2 (6 мест)', en: 'Expand Parking Canopy to Lvl 2 (6 bays)' },
     { id: 'q14_cafe1', metric: 'zone_driver_cafe', target: 1, reward: 35000, ru: 'Выкупить участок «Кафе и отдых» для водителей', en: 'Unlock the Driver Cafe plot' },
     { id: 'q15_staff3', metric: 'base_staff_count', target: 3, reward: 38000, ru: 'Автоматизировать 3 поста сотрудниками базы', en: 'Hire 3 base station specialists' },
-    { id: 'q16_operator', metric: 'has_operator', target: 1, reward: 45000, ru: 'Нанять «Оператора эфира» («Штат и R&D → Авто-посты»)', en: 'Hire Radio Operator in Staff & Tech' },
+    { id: 'q16_operator', metric: 'has_operator', target: 1, reward: 45000, ru: 'Нанять «Оператора эфира» («Сотрудники → Авто-посты»)', en: 'Hire Radio Operator in Staff' },
     { id: 'q17_cars5', metric: 'cars_count', target: 5, reward: 55000, ru: 'Расширить автопарк до 5 автомобилей', en: 'Expand your fleet to 5 cars' },
     { id: 'q18_promo1', metric: 'zone_promo_plaza', target: 1, reward: 48000, ru: 'Построить участок «Стела и зазывалы» у трассы', en: 'Build the Roadside Promo Totem' },
     { id: 'q19_ev1', metric: 'ev_cars_count', target: 1, reward: 75000, ru: 'Купить первый электромобиль «Электро EV»', en: 'Buy your first Electro EV taxi' },
-    { id: 'q20_branch1', metric: 'branches_total_levels', target: 1, reward: 95000, ru: 'Открыть первый филиал в «Империя → Сеть»', en: 'Open your first branch in Empire → Branches' }
+    { id: 'q20_branch1', metric: 'branches_total_levels', target: 1, reward: 95000, ru: 'Открыть первый филиал в «Компания → Сеть»', en: 'Open your first branch in Company → Branches' }
   ]),
 
   PROGRESSION: Object.freeze({

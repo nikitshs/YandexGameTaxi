@@ -13,6 +13,7 @@ import {
 import { L } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { completeCarBayService } from './cars.js';
+import { completeStationRepair } from './buildings.js';
 import { completeManualRide, cancelManualRide } from './orders.js';
 import { playSfx } from './audio.js';
 
@@ -39,6 +40,11 @@ function startSessionFromState(mg) {
       rootEl.style.display = 'none';
       rootEl.innerHTML = '';
     }
+    return;
+  }
+
+  if (mg.kind === 'station_repair') {
+    startStationRepairMiniGame(mg);
     return;
   }
 
@@ -459,6 +465,19 @@ export function initMiniGames() {
     const actEl = e.target.closest('[data-ride-act]');
     if (actEl && session?.kind === 'ride' && !session.finished) {
       handleRideAction(actEl.getAttribute('data-ride-act'), actEl.getAttribute('data-val'));
+      return;
+    }
+    const stEl = e.target.closest('[data-st-act]');
+    if (stEl && session?.kind === 'station_repair' && !session.finished) {
+      handleStationRepairClick(stEl.getAttribute('data-st-act'), stEl.getAttribute('data-val'));
+    }
+  });
+
+  rootEl.addEventListener('input', (e) => {
+    const sl = e.target.closest('[data-hydro-idx]');
+    if (sl && session?.kind === 'station_repair' && session.stationMode === 'hydraulics' && !session.finished) {
+      const idx = Number(sl.getAttribute('data-hydro-idx'));
+      handleHydraulicSliderInput(idx, Number(sl.value));
     }
   });
 
@@ -522,6 +541,225 @@ export function initMiniGames() {
   });
 
   subscribe('minigame_changed', startSessionFromState);
+}
+
+// --- 3 МИНИ-ИГРЫ ПОЧИНКИ СТАНЦИЙ ОБСЛУЖИВАНИЯ ---
+
+function finishStationRepairSession() {
+  if (!session || session.kind !== 'station_repair' || session.finished) return;
+  session.finished = true;
+  completeStationRepair(session.zoneId);
+}
+
+function renderStationRepairShell(subtitle, innerHtml) {
+  if (!rootEl || !session) return;
+  rootEl.style.display = 'flex';
+  rootEl.innerHTML = `
+    <div class="mg-card">
+      <div class="checker-strip"></div>
+      <div class="mg-header">
+        <div>
+          <div class="mg-kicker">${L('АВАРИЙНЫЙ РЕМОНТ СТАНЦИИ', 'STATION EMERGENCY REPAIR')}</div>
+          <h3>${svgIcon('wrench', 18)} <span>${session.zoneTitle} — ${subtitle}</span></h3>
+        </div>
+        <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
+      </div>
+      ${innerHtml}
+    </div>
+  `;
+}
+
+function startStationRepairMiniGame(mg) {
+  const zoneId = mg.zoneId || 'fuel_station';
+  const zoneTitle = mg.zoneTitle || zoneId;
+
+  if (zoneId === 'fuel_station') {
+    const colors = [
+      { id: 'amber', hex: '#ffb800', ru: 'Питание +24В', en: 'Power +24V' },
+      { id: 'sky', hex: '#38bdf8', ru: 'Датчик давления', en: 'Pressure Sensor' },
+      { id: 'red', hex: '#ef4444', ru: 'Фаза ТРК', en: 'Pump Phase' }
+    ];
+    const rightOrder = [0, 1, 2];
+    for (let i = rightOrder.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rightOrder[i], rightOrder[j]] = [rightOrder[j], rightOrder[i]];
+    }
+    if (rightOrder.every((v, idx) => v === idx)) {
+      [rightOrder[0], rightOrder[1]] = [rightOrder[1], rightOrder[0]];
+    }
+    session = {
+      kind: 'station_repair',
+      stationMode: 'wires',
+      zoneId,
+      zoneTitle,
+      colors,
+      rightOrder,
+      selectedLeft: null,
+      matched: [false, false, false],
+      finished: false
+    };
+    renderWiresBoard();
+  } else if (zoneId === 'car_wash') {
+    session = {
+      kind: 'station_repair',
+      stationMode: 'pipes',
+      zoneId,
+      zoneTitle,
+      leaksSealed: [false, false, false, false],
+      finished: false
+    };
+    renderPipesBoard();
+  } else {
+    const bands = [0, 1, 2].map(() => {
+      const min = 14 + Math.floor(Math.random() * 58);
+      return { min, max: min + 18, val: Math.random() < 0.5 ? 6 : 94 };
+    });
+    session = {
+      kind: 'station_repair',
+      stationMode: 'hydraulics',
+      zoneId,
+      zoneTitle,
+      bands,
+      finished: false
+    };
+    renderHydraulicsBoard();
+  }
+}
+
+function renderWiresBoard() {
+  if (!session || session.stationMode !== 'wires') return;
+  const rows = [0, 1, 2].map((rIdx) => {
+    const lc = session.colors[rIdx];
+    const rcIdx = session.rightOrder[rIdx];
+    const rc = session.colors[rcIdx];
+    const lDone = session.matched[rIdx];
+    const rDone = session.matched[rcIdx];
+    const lSel = session.selectedLeft === rIdx;
+    return `
+      <div class="mg-wire-row">
+        <button class="mg-wire-btn ${lSel ? 'selected' : ''} ${lDone ? 'done' : ''}" data-st-act="wire-left" data-val="${rIdx}" ${lDone ? 'disabled' : ''}>
+          <span class="mg-wire-dot" style="background:${lc.hex}"></span>
+          <span>${L(lc.ru, lc.en)}</span>
+        </button>
+        <span class="mg-wire-arrow">${lDone ? '━━━✓' : '···'}</span>
+        <button class="mg-wire-btn ${rDone ? 'done' : ''}" data-st-act="wire-right" data-val="${rcIdx}" ${rDone ? 'disabled' : ''}>
+          <span class="mg-wire-dot" style="background:${rc.hex}"></span>
+          <span>${L('Клемма', 'Port')} #${rcIdx + 1}</span>
+        </button>
+      </div>
+    `;
+  }).join('');
+
+  renderStationRepairShell(L('Электрощит', 'Breaker Box'), `
+    <div class="mg-wires-grid">${rows}</div>
+    <div class="mg-hint">${L('Нажмите провод слева и затем клемму такого же цвета справа', 'Select a wire on the left, then click the matching color terminal on the right')}</div>
+  `);
+}
+
+function renderPipesBoard() {
+  if (!session || session.stationMode !== 'pipes') return;
+  const sealedCount = session.leaksSealed.filter(Boolean).length;
+  const valvesHtml = session.leaksSealed.map((sealed, idx) => `
+    <button class="mg-leak-valve ${sealed ? 'sealed' : 'leaking'}" data-st-act="seal-leak" data-val="${idx}" ${sealed ? 'disabled' : ''}>
+      ${svgIcon(sealed ? 'check' : 'droplet', 18)}
+      <span>${sealed ? L('Перекрыто', 'Sealed') : `${L('Вентиль', 'Valve')} #${idx + 1}`}</span>
+    </button>
+  `).join('');
+
+  renderStationRepairShell(L('Трубопровод мойки', 'Wash Pipeline'), `
+    <div class="mg-ride-stats">
+      <span>${L('Перекрыто течей:', 'Leaks sealed:')} <b>${sealedCount}/4</b></span>
+      <span class="pill ${sealedCount === 4 ? 'good' : 'bad'}">${sealedCount === 4 ? 'OK' : L('АВАРИЯ', 'LEAK')}</span>
+    </div>
+    <div class="mg-pipe-board">${valvesHtml}</div>
+    <div class="mg-hint">${L('Перекройте все 4 прорвавшихся водяных вентиля по очереди', 'Click all 4 bursting water valves to stop the leaks')}</div>
+  `);
+}
+
+function renderHydraulicsBoard() {
+  if (!session || session.stationMode !== 'hydraulics') return;
+  const allOk = session.bands.every((b) => b.val >= b.min && b.val <= b.max);
+  const rows = session.bands.map((b, idx) => {
+    const inGreen = b.val >= b.min && b.val <= b.max;
+    return `
+      <div class="mg-hydro-row">
+        <div class="stat-bar-head">
+          <span>${L('Стойка подъёмника', 'Lift Cylinder')} #${idx + 1} (${b.min}–${b.max} bar)</span>
+          <b id="mg-hydro-val-${idx}" class="pill ${inGreen ? 'good' : 'warn'}">${b.val} bar</b>
+        </div>
+        <div class="mg-hydro-track-wrap">
+          <div class="mg-hydro-green" style="left:${b.min}%;width:${b.max - b.min}%"></div>
+          <input type="range" class="ui-range" style="--pct:${b.val}%" min="0" max="100" value="${b.val}" data-hydro-idx="${idx}">
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  renderStationRepairShell(L('Калибровка СТО', 'Lift Calibration'), `
+    <div class="mg-qte-grid">${rows}</div>
+    <div class="mg-hint">${L('Выставьте все 3 датчика давления в зелёные зоны', 'Align all 3 hydraulic gauges into the green pressure zones')}</div>
+    <button class="btn emerald" id="mg-hydro-confirm" data-st-act="confirm-hydro" ${allOk ? '' : 'disabled'}>
+      ${svgIcon('check', 15)} <span>${L('Зафиксировать калибровку', 'Confirm Calibration')}</span>
+    </button>
+  `);
+}
+
+function handleHydraulicSliderInput(idx, val) {
+  if (!session || session.stationMode !== 'hydraulics') return;
+  const band = session.bands[idx];
+  if (!band) return;
+  band.val = val;
+
+  const sl = rootEl?.querySelector(`[data-hydro-idx="${idx}"]`);
+  if (sl) sl.style.setProperty('--pct', `${val}%`);
+  const inGreen = val >= band.min && val <= band.max;
+  const valEl = rootEl?.querySelector(`#mg-hydro-val-${idx}`);
+  if (valEl) {
+    valEl.textContent = `${val} bar`;
+    valEl.className = `pill ${inGreen ? 'good' : 'warn'}`;
+  }
+  const allOk = session.bands.every((b) => b.val >= b.min && b.val <= b.max);
+  const btn = rootEl?.querySelector('#mg-hydro-confirm');
+  if (btn) btn.disabled = !allOk;
+}
+
+function handleStationRepairClick(act, val) {
+  if (!session || session.kind !== 'station_repair' || session.finished) return;
+  if (act === 'wire-left') {
+    session.selectedLeft = Number(val);
+    playSfx('click');
+    renderWiresBoard();
+  } else if (act === 'wire-right') {
+    if (session.selectedLeft === null) return;
+    const rightColorIdx = Number(val);
+    if (session.selectedLeft === rightColorIdx) {
+      session.matched[rightColorIdx] = true;
+      session.selectedLeft = null;
+      playSfx('wrench');
+      renderWiresBoard();
+      if (session.matched.every(Boolean)) {
+        finishStationRepairSession();
+      }
+    } else {
+      session.selectedLeft = null;
+      playSfx('warning');
+      renderWiresBoard();
+    }
+  } else if (act === 'seal-leak') {
+    const idx = Number(val);
+    if (!session.leaksSealed[idx]) {
+      session.leaksSealed[idx] = true;
+      playSfx('wrench');
+      renderPipesBoard();
+      if (session.leaksSealed.every(Boolean)) {
+        finishStationRepairSession();
+      }
+    }
+  } else if (act === 'confirm-hydro') {
+    if (session.bands.every((b) => b.val >= b.min && b.val <= b.max)) {
+      finishStationRepairSession();
+    }
+  }
 }
 
 // --- 5 МИНИ-ИГР ПО 10 СЕКУНД ДЛЯ РУЧНОЙ ПОЕЗДКИ ВЛАДЕЛЬЦА (ВЫПЛАТА ×1.5) ---

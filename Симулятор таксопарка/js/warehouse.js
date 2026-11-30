@@ -10,13 +10,57 @@ import {
   pushFloatingFeedback,
   emitEvent
 } from './state.js';
-import { L, formatNumber } from './i18n.js';
+import { L, formatNumber, formatDecimal } from './i18n.js';
 import { playSfx } from './audio.js';
+import {
+  getMarketResourceMultiplier,
+  getMarketResourceUnitCost,
+  getMarketContractorUnitCost
+} from './market.js';
 
 let autoRestockCheckSec = 0;
 
 export function getResourceConfig(resId) {
   return CONFIG.WAREHOUSE.RESOURCES[resId] || null;
+}
+
+export function getWarehouseStorageLevel(resId) {
+  return Math.max(1, Number(getState().warehouse.levels?.[resId]) || 1);
+}
+
+export function getWarehouseUpgradeCost(resId) {
+  const up = CONFIG.WAREHOUSE.STORAGE_UPGRADES;
+  const lvl = getWarehouseStorageLevel(resId);
+  if (lvl >= up.MAX_LEVEL) return 0;
+  const base = up.BASE_COSTS[resId] || 15000;
+  return Math.round(base * Math.pow(up.COST_MULT, lvl - 1));
+}
+
+export function upgradeWarehouseStorage(resId) {
+  const state = getState();
+  const cfg = getResourceConfig(resId);
+  const up = CONFIG.WAREHOUSE.STORAGE_UPGRADES;
+  if (!cfg) return { ok: false, reason: L('Ресурс не найден', 'Resource not found') };
+  const lvl = getWarehouseStorageLevel(resId);
+  if (lvl >= up.MAX_LEVEL) {
+    return { ok: false, reason: L('Максимальный уровень склада', 'Max storage level') };
+  }
+  const cost = getWarehouseUpgradeCost(resId);
+  if (state.money < cost) {
+    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+  }
+
+  adjustMoney(-cost, 'construction', { warehouseUpgrade: resId, level: lvl + 1 });
+  state.warehouse.levels = state.warehouse.levels || {};
+  state.warehouse.levels[resId] = lvl + 1;
+  playSfx('service_done');
+  pushFloatingFeedback({
+    text: `${cfg.icon} ${L('Склад расширен', 'Storage upgraded')} (${L('Ур.', 'Lvl')} ${lvl + 1})`,
+    subtext: `−${formatNumber(cost)} ₽`,
+    color: '#4ade80'
+  });
+  emitEvent('warehouse_changed', state.warehouse);
+  return { ok: true, level: lvl + 1, cost };
 }
 
 export function getResourceCapacity(resId) {
@@ -26,6 +70,8 @@ export function getResourceCapacity(resId) {
 
   const depotLvl = state.zones.logistics_depot?.level || 0;
   const depotMult = CONFIG.ZONES.logistics_depot.capMult[depotLvl] || 1.0;
+  const storageLvl = getWarehouseStorageLevel(resId);
+  const storageMult = CONFIG.WAREHOUSE.STORAGE_UPGRADES.CAPACITY_MULTS[storageLvl] || 1.0;
 
   let extra = 0;
   if (resId === 'fuel') {
@@ -37,7 +83,7 @@ export function getResourceCapacity(resId) {
     if (fuelLvl >= 3) extra += 500;
   }
 
-  return Math.round((cfg.baseCap + extra) * depotMult);
+  return Math.round((cfg.baseCap + extra) * depotMult * storageMult);
 }
 
 export function getResourceStock(resId) {
@@ -65,7 +111,7 @@ export function previewSupplyOrder(resId, batchId = 'medium') {
   const cap = getResourceCapacity(resId);
   const current = getResourceStock(resId);
   const inTransit = getPendingDeliveryAmount(resId);
-  const freeSpace = Math.max(0, cap - current - inTransit);
+  const freeSpace = Math.max(0, Math.round((cap - current - inTransit) * 10) / 10);
 
   if (freeSpace < 1) {
     return {
@@ -77,17 +123,21 @@ export function previewSupplyOrder(resId, batchId = 'medium') {
   }
 
   const rawWanted = batch.id === 'full' ? freeSpace : Math.ceil(cap * batch.fillRatio);
-  const amount = clamp(rawWanted, 1, freeSpace);
+  const amount = Math.round(clamp(rawWanted, 1, freeSpace) * 10) / 10;
 
   const researchDisc = getWholesaleDiscountRatio();
-  const unitPrice = cfg.unitCost * (1 - batch.discount) * (1 - researchDisc);
+  const marketUnit = getMarketResourceUnitCost(resId);
+  const unitPrice = marketUnit * (1 - batch.discount) * (1 - researchDisc);
   const cost = Math.max(50, Math.round(amount * unitPrice));
+  const marketMult = getMarketResourceMultiplier(resId);
 
   if (state.money < cost) {
     return {
       ok: false,
       amount,
       cost,
+      unitPrice: marketUnit,
+      marketMult,
       deliverySec: batch.deliverySec,
       reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`)
     };
@@ -97,6 +147,8 @@ export function previewSupplyOrder(resId, batchId = 'medium') {
     ok: true,
     amount,
     cost,
+    unitPrice: marketUnit,
+    marketMult,
     deliverySec: batch.deliverySec,
     reason: ''
   };
@@ -129,7 +181,7 @@ export function placeSupplyOrder(resId, batchId = 'medium', { silent = false } =
   if (!silent) {
     playSfx('horn');
     pushFloatingFeedback({
-      text: `${cfg.icon} ${L('Выехал снабженец', 'Supply truck dispatched')}: +${formatNumber(check.amount)} ${L(cfg.unitRu, cfg.unitEn)}`,
+      text: `${cfg.icon} ${L('Выехал снабженец', 'Supply truck dispatched')}: +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`,
       subtext: `−${formatNumber(check.cost)} ₽`,
       color: '#38bdf8'
     });
@@ -151,11 +203,11 @@ export function consumeWarehouseResource(resId, neededAmount, moneyCategory = 's
   const fromStock = Math.min(available, neededAmount);
   const missing = Math.max(0, neededAmount - fromStock);
 
-  state.warehouse.stock[resId] = Math.round((available - fromStock) * 100) / 100;
+  state.warehouse.stock[resId] = Math.round((available - fromStock) * 10) / 10;
 
   let contractorCost = 0;
   if (missing > 0) {
-    const rawContractor = Math.round(missing * cfg.contractorCost);
+    const rawContractor = Math.round(missing * getMarketContractorUnitCost(resId));
     contractorCost = Math.min(state.money, rawContractor);
     if (contractorCost > 0) {
       adjustMoney(-contractorCost, moneyCategory, { contractorFallback: true, resId });
@@ -164,6 +216,36 @@ export function consumeWarehouseResource(resId, neededAmount, moneyCategory = 's
 
   emitEvent('warehouse_changed', state.warehouse);
   return { fromStock, fromContractor: missing, contractorCost };
+}
+
+export function sellDepotSurplus(resId, ratio = 0.5) {
+  const state = getState();
+  if ((state.zones.logistics_depot?.level || 0) < 1) {
+    return { ok: false, reason: L('Сначала постройте Склад и СЭС', 'Build Depot & Solar first') };
+  }
+  if (resId !== 'fuel' && resId !== 'energy') {
+    return { ok: false, reason: L('На биржу продаются только топливо и EV', 'Only fuel and EV energy can be sold') };
+  }
+  const stock = getResourceStock(resId);
+  const amount = Math.floor(stock * clamp(ratio, 0.1, 0.9));
+  if (amount < 15) {
+    return { ok: false, reason: L('Недостаточно излишков на складе', 'Not enough surplus in stock') };
+  }
+
+  const unitMarket = getMarketResourceUnitCost(resId);
+  const payout = Math.max(100, Math.round(amount * unitMarket * CONFIG.PLOT_OPS.DEPOT_SELL_FACTOR));
+  state.warehouse.stock[resId] = Math.round((stock - amount) * 10) / 10;
+  adjustMoney(payout, 'bonus', { reason: 'depot_surplus_sale', resId, amount });
+
+  const cfg = getResourceConfig(resId);
+  playSfx('cash');
+  pushFloatingFeedback({
+    text: `📈 +${formatNumber(payout)} ₽`,
+    subtext: `${L('Биржа:', 'Market sale:')} −${formatNumber(amount)} ${L(cfg.unitRu, cfg.unitEn)}`,
+    color: '#4ade80'
+  });
+  emitEvent('warehouse_changed', state.warehouse);
+  return { ok: true, amount, payout };
 }
 
 export function fillAllWarehouseToMax({ ratio = 1.0 } = {}) {
@@ -181,8 +263,8 @@ export function fillAllWarehouseToMax({ ratio = 1.0 } = {}) {
 
 export function calculateWarehouseValuation() {
   let sum = 0;
-  for (const [resId, cfg] of Object.entries(CONFIG.WAREHOUSE.RESOURCES)) {
-    sum += getResourceStock(resId) * cfg.unitCost;
+  for (const resId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
+    sum += getResourceStock(resId) * getMarketResourceUnitCost(resId);
   }
   return Math.round(sum);
 }
@@ -197,7 +279,7 @@ export function tickWarehouse(dtSec, dtGameHours) {
     if (hour >= 7 && hour <= 19) {
       const kwhGain = (CONFIG.ZONES.logistics_depot.solarKwhPerHour[depotLvl] || 0) * dtGameHours;
       const cap = getResourceCapacity('energy');
-      state.warehouse.stock.energy = Math.min(cap, (state.warehouse.stock.energy || 0) + kwhGain);
+      state.warehouse.stock.energy = Math.round(Math.min(cap, (state.warehouse.stock.energy || 0) + kwhGain) * 10) / 10;
     }
   }
 
