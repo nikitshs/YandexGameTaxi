@@ -2,7 +2,7 @@
 /* Авторская дизайн-система «Бортовой пульт и Таксометр» (Матовый асфальт #121316 + Таксометр #FFB800 + Сигнал Свободен #10B981) */
 
 :root {
-  --surface-base: rgba(18, 19, 22, 0.92);
+  --surface-base: rgba(18, 19, 22, 0.95);
   --surface-solid: #121316;
   --surface-elevated: #1a1c21;
   --surface-card: #22252d;
@@ -267,7 +267,6 @@ input:focus-visible {
   left: 50%;
   transform: translateX(-50%);
   background: var(--surface-base);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pod);
   box-shadow: var(--shadow-pod);
@@ -404,7 +403,6 @@ input:focus-visible {
 
 .feed-card {
   background: var(--surface-base);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   padding: 10px 12px;
@@ -565,7 +563,6 @@ input:focus-visible {
   align-items: center;
   gap: 6px;
   background: var(--surface-base);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
   padding: 4px 10px;
@@ -624,7 +621,6 @@ input:focus-visible {
   align-items: stretch;
   gap: 6px;
   background: var(--surface-base);
-  backdrop-filter: blur(12px);
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
   padding: 6px;
@@ -739,8 +735,7 @@ input:focus-visible {
   bottom: 122px;
   width: 432px;
   max-width: calc(100vw - 28px);
-  background: rgba(18, 19, 22, 0.95);
-  backdrop-filter: blur(14px);
+  background: rgba(18, 19, 22, 0.96);
   border: 1px solid var(--border-amber);
   border-radius: var(--radius-pod);
   box-shadow: var(--shadow-pod);
@@ -1176,8 +1171,7 @@ input:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(10, 11, 14, 0.65);
-  backdrop-filter: blur(6px);
+  background: rgba(10, 11, 14, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1408,8 +1402,7 @@ input:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(10, 11, 14, 0.72);
-  backdrop-filter: blur(6px);
+  background: rgba(10, 11, 14, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1766,7 +1759,7 @@ input:focus-visible {
 /* Предупреждение о требовании повышения зарплаты */
 .raise-alert-banner {
   position: fixed;
-  top: 72px;
+  top: var(--hud-banner-top, 78px);
   left: 50%;
   transform: translateX(-50%);
   width: min(410px, calc(100vw - 24px));
@@ -1777,7 +1770,6 @@ input:focus-visible {
 }
 .raise-alert-card {
   background: rgba(28, 18, 22, 0.96);
-  backdrop-filter: blur(10px);
   border: 2px solid var(--danger);
   border-radius: var(--radius-card);
   padding: 11px 13px;
@@ -1907,7 +1899,7 @@ input:focus-visible {
 /* Тост-индикатор */
 .toast-banner {
   position: fixed;
-  top: 68px;
+  top: var(--hud-banner-top, 78px);
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
   background: var(--surface-solid);
@@ -1950,6 +1942,7 @@ input:focus-visible {
   }
   .meter-money { font-size: 14.5px; }
   .meter-clock-sub { display: none; }
+  .hud-park-btn span { max-width: 96px; }
   .gear-btn, .icon-ctrl-btn {
     min-width: 32px;
     min-height: 34px;
@@ -2057,12 +2050,22 @@ input:focus-visible {
 
 .tire-warning-banner {
   position: fixed;
-  top: 66px;
+  top: var(--hud-banner-top, 78px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 42;
   max-width: min(560px, calc(100vw - 24px));
   pointer-events: none;
+}
+.tire-warning-banner:empty,
+.incident-alert-banner:empty {
+  display: none;
+}
+.tire-alert-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 .tire-alert-card {
   pointer-events: auto;
@@ -2093,7 +2096,7 @@ input:focus-visible {
 
 .incident-alert-banner {
   position: fixed;
-  top: 126px;
+  top: var(--hud-banner-top, 78px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 46;
@@ -2112,8 +2115,7 @@ input:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(8, 10, 14, 0.78);
-  backdrop-filter: blur(8px);
+  background: rgba(8, 10, 14, 0.84);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2333,6 +2335,8 @@ input:focus-visible {
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
   padding: 2px 6px 2px 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .hud-park-btn {
   display: inline-flex;
@@ -2345,6 +2349,16 @@ input:focus-visible {
   font-weight: 800;
   cursor: pointer;
   padding: 2px 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hud-park-btn span {
+  display: inline-block;
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 .hud-park-btn small {
   color: var(--amber-bright);
@@ -2372,7 +2386,7 @@ input:focus-visible {
 
 .economy-event-banner {
   position: fixed;
-  top: 74px;
+  top: var(--hud-banner-top, 78px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 44;
@@ -2385,8 +2399,7 @@ input:focus-visible {
   pointer-events: auto;
 }
 .eco-banner-card {
-  background: rgba(16, 19, 27, 0.94);
-  backdrop-filter: blur(10px);
+  background: rgba(16, 19, 27, 0.96);
   border: 1.5px solid #38bdf8;
   border-radius: 12px;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
@@ -2614,8 +2627,7 @@ input:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 95;
-  background: rgba(9, 12, 18, 0.78);
-  backdrop-filter: blur(8px);
+  background: rgba(9, 12, 18, 0.84);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2655,10 +2667,13 @@ input:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .economy-event-banner {
-    top: 108px;
-  }
   .eco-tip-text {
     display: none;
   }
+}
+
+body.low-gfx .taxi-beacon-pin,
+body.low-gfx .cash-cta-btn,
+body.low-gfx .mg-leak-valve.leaking {
+  animation: none !important;
 }

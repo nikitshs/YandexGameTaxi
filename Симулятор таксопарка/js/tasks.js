@@ -201,8 +201,6 @@ function tryGrantAchievement(id) {
 export function checkAllAchievements() {
   const state = getState();
   const trips = state.lifetimeStats.totalTripsCompleted || 0;
-  const val = calculateParkValuation();
-
   const net = getNetworkSummary();
   if (trips >= 1) tryGrantAchievement('first_trip');
   if (trips >= 100) tryGrantAchievement('trips_100');
@@ -218,7 +216,11 @@ export function checkAllAchievements() {
   if (getOwnedLandSectorsCount() >= Object.keys(CONFIG.LAND_SECTORS).length) tryGrantAchievement('all_plots');
   if (net.totalLevels >= 1) tryGrantAchievement('branch_owner');
   if (trips >= 15 && state.parkRating >= 4.8) tryGrantAchievement('vip_unlocked');
-  if (state.money >= 1000000 || val >= 1000000) tryGrantAchievement('millionaire');
+  if (!state.achievements.millionaire) {
+    if (state.money >= 1000000 || calculateParkValuation() >= 1000000) {
+      tryGrantAchievement('millionaire');
+    }
+  }
 }
 
 // --- БОНУСЫ ЗА ВИДЕОРЕКЛАМУ ---
@@ -414,6 +416,17 @@ export async function executePrestigeReset() {
   return { ok: true, gainedPoints: status.pointsToGain };
 }
 
+let lastMoneyAchCheckMs = 0;
+
+function checkMoneyAchievementsThrottled() {
+  const state = getState();
+  if (state.achievements.millionaire) return;
+  const now = performance.now();
+  if (state.money < 1000000 && now - lastMoneyAchCheckMs < 2000) return;
+  lastMoneyAchCheckMs = now;
+  checkAllAchievements();
+}
+
 export function initTasksAndProgression() {
   checkAllAchievements();
   subscribe('cars_changed', checkAllAchievements);
@@ -422,5 +435,5 @@ export function initTasksAndProgression() {
   subscribe('zone_completed', checkAllAchievements);
   subscribe('branches_changed', checkAllAchievements);
   subscribe('car_service_completed', checkAllAchievements);
-  subscribe('money_changed', checkAllAchievements);
+  subscribe('money_changed', checkMoneyAchievementsThrottled);
 }

@@ -4,16 +4,20 @@
 
 import * as THREE from './vendor/three.module.min.js';
 import { CONFIG } from './config.js';
-import { getLambertMat } from './buildings3d.js';
+import { getLambertMat, getBasicMat, SHARED_GEOS } from './buildings3d.js';
 
-const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-const TIRE_GEO_STD = new THREE.CylinderGeometry(0.24, 0.24, 0.19, 10);
+function markSharedGeo(geo) {
+  geo.userData.shared = true;
+  return geo;
+}
+
+const TIRE_GEO_STD = markSharedGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.19, 10));
 TIRE_GEO_STD.rotateZ(Math.PI / 2);
-const TIRE_GEO_SUV = new THREE.CylinderGeometry(0.28, 0.28, 0.22, 10);
+const TIRE_GEO_SUV = markSharedGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 10));
 TIRE_GEO_SUV.rotateZ(Math.PI / 2);
-const RIM_GEO = new THREE.CylinderGeometry(0.145, 0.145, 0.205, 8);
+const RIM_GEO = markSharedGeo(new THREE.CylinderGeometry(0.145, 0.145, 0.205, 8));
 RIM_GEO.rotateZ(Math.PI / 2);
-const SMOKE_GEO = new THREE.DodecahedronGeometry(0.38, 0);
+const SMOKE_GEO = markSharedGeo(new THREE.DodecahedronGeometry(0.38, 0));
 
 const phongMatCache = new Map();
 
@@ -21,20 +25,19 @@ function getCarMat(hex, glossy = false) {
   if (!glossy) return getLambertMat(hex);
   const key = `phong_${hex}`;
   if (!phongMatCache.has(key)) {
-    phongMatCache.set(
-      key,
-      new THREE.MeshPhongMaterial({
-        color: hex,
-        shininess: 88,
-        specular: 0x3b4252
-      })
-    );
+    const mat = new THREE.MeshPhongMaterial({
+      color: hex,
+      shininess: 88,
+      specular: 0x3b4252
+    });
+    mat.userData.shared = true;
+    phongMatCache.set(key, mat);
   }
   return phongMatCache.get(key);
 }
 
 function addPart(parent, w, h, d, mat, x, y, z, { castShadow = true, rx = 0 } = {}) {
-  const m = new THREE.Mesh(UNIT_BOX, mat);
+  const m = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, mat);
   m.scale.set(w, h, d);
   m.position.set(x, y + h * 0.5, z);
   if (rx) m.rotation.x = rx;
@@ -387,7 +390,7 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
 
   // 5. Фары и задние фонари
   const headHex = spec.bodyStyle === 'fastback' ? 0xf59e0b : spec.isEv ? 0x6ee7b7 : isPremium ? 0xf0f9ff : 0xffe58f;
-  const headMat = new THREE.MeshBasicMaterial({ color: headHex });
+  const headMat = getBasicMat(headHex);
   const hw = isPremium ? 0.34 : 0.25;
   const hh = isPremium ? 0.11 : 0.14;
   const h1 = addPart(g, hw, hh, 0.06, headMat, -spec.width * 0.34, spec.sillY + 0.22, -spec.length * 0.5 - 0.02, {
@@ -397,7 +400,7 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     castShadow: false
   });
 
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const tailMat = getBasicMat(0xef4444);
   if (spec.isEv || spec.bodyStyle === 'fastback' || spec.bodyStyle === 'shooting_brake') {
     // Сплошная LED-монобровь сзади
     addPart(g, spec.width * 0.86, 0.08, 0.05, tailMat, 0, spec.sillY + 0.28, spec.length * 0.5 + 0.02, {

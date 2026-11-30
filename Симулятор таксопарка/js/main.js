@@ -96,7 +96,7 @@ function stepFixedSimulation(dtSec, realStepSec) {
     tickWarehouse(dtSec, dtGameHours);
     tickCars(dtSec, realStepSec);
     tickDrivers(dtSec, dtGameHours);
-    tickRaiseDemands(dtSec);
+    tickRaiseDemands(realStepSec);
     tickOrdersAndTrips(dtSec, dtGameHours);
   });
 
@@ -104,6 +104,11 @@ function stepFixedSimulation(dtSec, realStepSec) {
 }
 
 function gameLoop(nowMs) {
+  if (document.hidden) {
+    lastFrameTimestamp = nowMs;
+    window.requestAnimationFrame(gameLoop);
+    return;
+  }
   if (!lastFrameTimestamp) lastFrameTimestamp = nowMs;
 
   let rawDeltaMs = nowMs - lastFrameTimestamp;

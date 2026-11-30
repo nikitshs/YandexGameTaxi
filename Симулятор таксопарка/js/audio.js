@@ -6,6 +6,7 @@ import { getState, subscribe } from './state.js';
 let audioCtx = null;
 let masterGain = null;
 let unlocked = false;
+const lastSfxTsByKind = Object.create(null);
 
 function canPlaySound() {
   const state = getState();
@@ -90,12 +91,23 @@ function playToneSequence(notes) {
     osc.connect(gain);
     gain.connect(masterGain);
 
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {}
+    };
     osc.start(startAt);
     osc.stop(startAt + duration + 0.01);
   }
 }
 
 export function playSfx(kind) {
+  const nowMs = performance.now();
+  const prevTs = lastSfxTsByKind[kind] || 0;
+  if (nowMs - prevTs < 45) return;
+  lastSfxTsByKind[kind] = nowMs;
+
   switch (kind) {
     case 'click':
       playToneSequence([{ freq: 540, endFreq: 680, duration: 0.04, type: 'triangle', volume: 0.2 }]);

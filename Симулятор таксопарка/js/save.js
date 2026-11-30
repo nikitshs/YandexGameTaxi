@@ -55,7 +55,7 @@ function serializeParkClean(park) {
   return copy;
 }
 
-export function serializeState(state = getState()) {
+function buildRawSaveObject(state = getState()) {
   if (state.parks?.[state.activeCityId]) {
     syncStateToPark(state.parks[state.activeCityId]);
   }
@@ -67,7 +67,7 @@ export function serializeState(state = getState()) {
     ? (state.runtime.savedBalanceBeforeCheat ?? 18000)
     : state.money;
 
-  return deepCloneJson({
+  return {
     version: CONFIG.SAVE_VERSION,
     savedAtTimestamp: getServerTimestamp(),
     money: persistMoney,
@@ -100,7 +100,11 @@ export function serializeState(state = getState()) {
     settings: state.settings,
     unpaidUpkeepDays: state.unpaidUpkeepDays,
     upkeepHalted: state.upkeepHalted
-  });
+  };
+}
+
+export function serializeState(state = getState()) {
+  return deepCloneJson(buildRawSaveObject(state));
 }
 
 export function migrateSaveData(raw) {
@@ -216,11 +220,11 @@ export function evaluateCalendarLoginOnBoot() {
 }
 
 export async function saveGame({ flushCloud = false } = {}) {
-  const payload = serializeState();
-  writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(payload));
+  const jsonStr = JSON.stringify(buildRawSaveObject());
+  writeLocalRaw(CONFIG.STORAGE_KEY, jsonStr);
 
   if (isYandexAuthorized()) {
-    await pushCloudSaveObject(payload, flushCloud);
+    await pushCloudSaveObject(JSON.parse(jsonStr), flushCloud);
     await submitParkValuationLeaderboard(calculateParkValuation());
   } else {
     setAuthRuntimeState({ cloudSyncState: 'local', lastSavedAt: Date.now() });
@@ -238,7 +242,7 @@ export async function syncProgressAfterYandexAuth() {
   if (source === 'cloud' && chosen) {
     hydrateStateFromSave(chosen);
     evaluateCalendarLoginOnBoot();
-    writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(serializeState()));
+    writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
     pushFloatingFeedback({
       text: L('Прогресс загружен', 'Progress loaded'),
       color: '#4ade80'
@@ -273,7 +277,7 @@ export async function loadInitialGameSave() {
   if (isYandexAuthorized() && source === 'local') {
     await saveGame({ flushCloud: true });
   } else {
-    writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(serializeState()));
+    writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
   }
 
   return { loaded: Boolean(chosen), source };

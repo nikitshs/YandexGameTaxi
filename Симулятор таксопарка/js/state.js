@@ -313,7 +313,7 @@ function createInitialMarket() {
     activeEvent: null,
     localEvent: null,
     nextEventInHours: CONFIG.MARKET.FIRST_EVENT_HOURS,
-    nextLocalEventHours: 2.8,
+    nextLocalEventHours: 12,
     nextDriftInHours: CONFIG.MARKET.DRIFT_INTERVAL_HOURS,
     recentLog: [],
     dailyOutlookRu: 'Рынок стабилен — следите за сменой сезонов и стоимостью топлива.',
@@ -365,6 +365,12 @@ function createInitialStateObject(preserved = {}) {
     unlockedAtDay: startDay,
     seasonIndex: CONFIG.INITIAL.START_SEASON_INDEX
   });
+  const initNotifyRefMs =
+    Date.now() -
+    Math.max(
+      0,
+      (CONFIG.NOTIFICATIONS.GLOBAL_COOLDOWN_REAL_SEC - CONFIG.NOTIFICATIONS.STARTUP_GRACE_REAL_SEC) * 1000
+    );
   return {
     version: CONFIG.SAVE_VERSION,
     money: CONFIG.INITIAL.MONEY,
@@ -463,6 +469,13 @@ function createInitialStateObject(preserved = {}) {
       infiniteMoney: false,
       savedBalanceBeforeCheat: null,
       eventBanner: null,
+      activeTopNotification: null, // null | 'toast' | 'aggregator_frozen' | 'incident' | 'raise' | 'tire_wrong' | 'economy' | 'tire_soon'
+      lastPopupBannerAtMs: initNotifyRefMs,
+      lastIncidentAtMs: 0,
+      lastRaiseAtMs: 0,
+      lastEconomyBannerAtMs: 0,
+      tireWarnSnoozeUntilMs: 0,
+      dismissedTireSoonSeasonIdx: -1,
       selectedNetworkCityId: starterPark.id,
       namingModalMode: null, // null | 'starter' | 'rename'
       namingTargetCityId: null,

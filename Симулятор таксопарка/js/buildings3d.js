@@ -67,25 +67,61 @@ export function getVisualTierPalette(cityTier = 1, level = 1) {
 
 let activeBuildPalette = null;
 
+function markShared(resource) {
+  resource.userData.shared = true;
+  return resource;
+}
+
+export const SHARED_GEOS = Object.freeze({
+  UNIT_BOX: markShared(new THREE.BoxGeometry(1, 1, 1)),
+  UNIT_PLANE: markShared(new THREE.PlaneGeometry(1, 1)),
+  UNIT_CONE_ARROW: markShared(new THREE.ConeGeometry(0.55, 0.9, 3)),
+  UNIT_CONE_TRAFFIC: markShared(new THREE.ConeGeometry(0.16, 0.5, 8)),
+  UNIT_CYL_12: markShared(new THREE.CylinderGeometry(1, 1, 1, 12)),
+  UNIT_TORUS_TIRE: markShared(new THREE.TorusGeometry(0.32, 0.14, 8, 12)),
+  UNIT_ICO: markShared(new THREE.IcosahedronGeometry(1, 0)),
+  UNIT_DODEC: markShared(new THREE.DodecahedronGeometry(0.45, 0))
+});
+
+export const PICK_MAT = markShared(
+  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
+);
+
 const matCache = new Map();
+const basicMatCache = new Map();
+const signMatCache = new Map();
+const MAX_SIGN_CACHE = 48;
 
 export function getLambertMat(hex, opts = {}) {
   const key = `${hex}_${opts.transparent ? opts.opacity : 1}`;
   if (!matCache.has(key)) {
-    matCache.set(
-      key,
-      new THREE.MeshLambertMaterial({
-        color: hex,
-        transparent: Boolean(opts.transparent),
-        opacity: opts.opacity ?? 1
-      })
-    );
+    const mat = new THREE.MeshLambertMaterial({
+      color: hex,
+      transparent: Boolean(opts.transparent),
+      opacity: opts.opacity ?? 1
+    });
+    mat.userData.shared = true;
+    matCache.set(key, mat);
   }
   return matCache.get(key);
 }
 
+export function getBasicMat(hex) {
+  const key = String(hex);
+  if (!basicMatCache.has(key)) {
+    const mat = new THREE.MeshBasicMaterial({ color: hex });
+    mat.userData.shared = true;
+    basicMatCache.set(key, mat);
+  }
+  return basicMatCache.get(key);
+}
+
 export function addBox(parent, w, h, d, hex, x, y, z, { castShadow = true, receiveShadow = true, ry = 0 } = {}) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), getLambertMat(hex));
+  const sw = Math.max(0.001, Math.abs(w));
+  const sh = Math.max(0.001, Math.abs(h));
+  const sd = Math.max(0.001, Math.abs(d));
+  const mesh = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getLambertMat(hex));
+  mesh.scale.set(sw, sh, sd);
   mesh.position.set(x, y + h * 0.5, z);
   mesh.rotation.y = ry;
   mesh.castShadow = castShadow;
@@ -95,7 +131,10 @@ export function addBox(parent, w, h, d, hex, x, y, z, { castShadow = true, recei
 }
 
 export function addGroundPlane(parent, w, d, hex, x, y, z, ry = 0) {
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), getLambertMat(hex));
+  const sw = Math.max(0.001, Math.abs(w));
+  const sd = Math.max(0.001, Math.abs(d));
+  const mesh = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, getLambertMat(hex));
+  mesh.scale.set(sw, sd, 1);
   mesh.rotation.x = -Math.PI / 2;
   mesh.rotation.z = ry;
   mesh.position.set(x, y, z);
@@ -109,7 +148,7 @@ export function addRoadArrow(parent, x, z, yaw = 0, hex = '#ffb800') {
   grp.position.set(x, 0.035, z);
   grp.rotation.y = yaw;
   addGroundPlane(grp, 0.34, 1.5, hex, 0, 0, 0.25);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.9, 3), getLambertMat(hex));
+  const tip = new THREE.Mesh(SHARED_GEOS.UNIT_CONE_ARROW, getLambertMat(hex));
   tip.rotation.x = -Math.PI / 2;
   tip.scale.set(1, 1, 0.05);
   tip.position.set(0, 0.01, -0.55);
@@ -117,9 +156,18 @@ export function addRoadArrow(parent, x, z, yaw = 0, hex = '#ffb800') {
   parent.add(grp);
 }
 
-export function makeSignTexture(text, bgHex = '#14161b', fgHex = '#ffb800', worldW = 4.0, worldH = 0.6, renderer = null) {
-  const pxH = 224;
-  const pxW = Math.max(384, Math.min(2048, Math.round(pxH * (worldW / Math.max(0.25, worldH)))));
+function getCachedSignMaterial(text, bgHex = '#14161b', fgHex = '#ffb800', worldW = 4.0, worldH = 0.6, renderer = null) {
+  const pxH = 96;
+  const pxW = Math.max(192, Math.min(640, Math.round(pxH * (worldW / Math.max(0.25, worldH)))));
+  const key = `${text}|${bgHex}|${fgHex}|${pxW}x${pxH}`;
+
+  if (signMatCache.has(key)) {
+    const cached = signMatCache.get(key);
+    signMatCache.delete(key);
+    signMatCache.set(key, cached);
+    return cached;
+  }
+
   const cvs = document.createElement('canvas');
   cvs.width = pxW;
   cvs.height = pxH;
@@ -128,26 +176,26 @@ export function makeSignTexture(text, bgHex = '#14161b', fgHex = '#ffb800', worl
   c.fillStyle = bgHex;
   c.fillRect(0, 0, pxW, pxH);
 
-  const sq = Math.max(18, Math.round(pxH * 0.1));
+  const sq = Math.max(10, Math.round(pxH * 0.1));
   const stripeH = Math.round(pxH * 0.09);
   for (let x = 0; x < pxW; x += sq) {
     c.fillStyle = Math.floor(x / sq) % 2 === 0 ? '#ffb800' : '#14161b';
     c.fillRect(x, 0, sq, stripeH);
   }
   c.fillStyle = fgHex;
-  c.fillRect(0, pxH - 8, pxW, 8);
+  c.fillRect(0, pxH - 4, pxW, 4);
 
   let fontPx = Math.round(pxH * 0.45);
-  const maxTextW = pxW - 44;
+  const maxTextW = pxW - 22;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  while (fontPx > 26) {
+  while (fontPx > 14) {
     c.font = `900 ${fontPx}px "Segoe UI", Roboto, system-ui, sans-serif`;
     if (c.measureText(text).width <= maxTextW) break;
-    fontPx -= 4;
+    fontPx -= 2;
   }
 
-  c.lineWidth = Math.max(4, Math.round(fontPx * 0.1));
+  c.lineWidth = Math.max(2, Math.round(fontPx * 0.1));
   c.strokeStyle = 'rgba(0, 0, 0, 0.72)';
   c.strokeText(text, pxW * 0.5, pxH * 0.55);
   c.fillStyle = fgHex;
@@ -155,9 +203,23 @@ export function makeSignTexture(text, bgHex = '#14161b', fgHex = '#ffb800', worl
 
   const tex = new THREE.CanvasTexture(cvs);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
+  tex.anisotropy = Math.min(4, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
   tex.needsUpdate = true;
-  return tex;
+
+  const mat = new THREE.MeshBasicMaterial({ map: tex });
+  mat.userData.shared = true;
+  signMatCache.set(key, mat);
+
+  if (signMatCache.size > MAX_SIGN_CACHE) {
+    const oldestKey = signMatCache.keys().next().value;
+    const oldMat = signMatCache.get(oldestKey);
+    signMatCache.delete(oldestKey);
+    if (oldMat) {
+      oldMat.map?.dispose();
+      oldMat.dispose();
+    }
+  }
+  return mat;
 }
 
 export function addSignBoard(parent, text, w, h, bgHex, fgHex, x, y, z, ry = 0, ctx = {}) {
@@ -165,14 +227,13 @@ export function addSignBoard(parent, text, w, h, bgHex, fgHex, x, y, z, ry = 0, 
   grp.position.set(x, y, z);
   grp.rotation.y = ry;
 
-  addBox(grp, w + 0.18, h + 0.16, 0.24, '#0f1117', 0, -(h + 0.16) * 0.5, 0);
+  addBox(grp, w + 0.18, h + 0.16, 0.24, '#0f1117', 0, -(h + 0.16) * 0.5, 0, { castShadow: false });
   addBox(grp, w + 0.2, 0.08, 0.26, fgHex, 0, h * 0.5 + 0.02, 0, { castShadow: false });
   addBox(grp, w + 0.2, 0.06, 0.26, '#262b36', 0, -h * 0.5 - 0.08, 0, { castShadow: false });
 
-  const tex = makeSignTexture(text, bgHex, fgHex, w, h, ctx.renderer);
-  const mat = new THREE.MeshBasicMaterial({ map: tex });
-  if (ctx.fasciaMaterials) ctx.fasciaMaterials.push(mat);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  const mat = getCachedSignMaterial(text, bgHex, fgHex, w, h, ctx.renderer);
+  const face = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, mat);
+  face.scale.set(Math.max(0.001, Math.abs(w)), Math.max(0.001, Math.abs(h)), 1);
   face.position.set(0, 0, 0.125);
   grp.add(face);
 
@@ -205,7 +266,7 @@ function addArchitecturalBlock(grp, w, h, d, bodyHex, accentHex, glassHex, x, y,
   addBox(grp, w + 0.3, 0.24, d + 0.3, effTrim, x, y, z); // цоколь
   const body = addBox(grp, w, h, d, effWall, x, y + 0.24, z);
   addBox(grp, w + 0.22, 0.22, d + 0.22, effRoof, x, y + 0.24 + h, z); // парапет
-  addBox(grp, w + 0.26, 0.09, d + 0.26, effAccent, x, y + 0.46 + h, z); // световая/акцентная полоса
+  addBox(grp, w + 0.26, 0.09, d + 0.26, effAccent, x, y + 0.46 + h, z, { castShadow: false }); // световая/акцентная полоса
 
   // Потёртости/ржавчина на старых дешёвых зданиях и стеклянно-хромовый декор на хай-теке
   if (pal?.isWorn && w >= 2.0) {
@@ -223,26 +284,28 @@ function addArchitecturalBlock(grp, w, h, d, bodyHex, accentHex, glassHex, x, y,
   }
 
   if (windowsFront && w >= 2.6 && h >= 1.8) {
-    addBox(grp, w - 0.9, h * 0.56, 0.12, effGlass, x, y + 0.24 + h * 0.22, z + d * 0.5 - 0.01);
+    addBox(grp, w - 0.9, h * 0.56, 0.12, effGlass, x, y + 0.24 + h * 0.22, z + d * 0.5 - 0.01, { castShadow: false });
     const mullions = Math.max(1, Math.floor((w - 1.2) / 1.4));
     for (let m = 1; m <= mullions; m += 1) {
       const mx = x - (w - 1.0) * 0.5 + (m / (mullions + 1)) * (w - 1.0);
-      addBox(grp, 0.08, h * 0.58, 0.16, '#14171f', mx, y + 0.24 + h * 0.21, z + d * 0.5);
+      addBox(grp, 0.08, h * 0.58, 0.16, '#14171f', mx, y + 0.24 + h * 0.21, z + d * 0.5, { castShadow: false });
     }
   }
   if (windowsSide && d >= 2.6 && h >= 1.8) {
-    addBox(grp, 0.12, h * 0.52, d - 1.0, effGlass, x - w * 0.5 + 0.01, y + 0.24 + h * 0.24, z);
-    addBox(grp, 0.12, h * 0.52, d - 1.0, effGlass, x + w * 0.5 - 0.01, y + 0.24 + h * 0.24, z);
+    addBox(grp, 0.12, h * 0.52, d - 1.0, effGlass, x - w * 0.5 + 0.01, y + 0.24 + h * 0.24, z, { castShadow: false });
+    addBox(grp, 0.12, h * 0.52, d - 1.0, effGlass, x + w * 0.5 - 0.01, y + 0.24 + h * 0.24, z, { castShadow: false });
   }
   return body;
 }
 
 function registerPickBox(grp, pickTargets, meta, w, h, d, cx = 0, cz = 0) {
-  const hitMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-  );
+  const hitMesh = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, PICK_MAT);
+  hitMesh.scale.set(Math.max(0.001, Math.abs(w)), Math.max(0.001, Math.abs(h)), Math.max(0.001, Math.abs(d)));
   hitMesh.position.set(cx, h * 0.5, cz);
+  hitMesh.castShadow = false;
+  hitMesh.receiveShadow = false;
+  hitMesh.matrixAutoUpdate = false;
+  hitMesh.updateMatrix();
   grp.add(hitMesh);
   pickTargets.push({ mesh: hitMesh, ...meta });
   return hitMesh;
@@ -398,7 +461,9 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(radar, 1.35, 0.5, 0.18, '#ffb800', 0, 0.72, 0);
       g.add(radar);
       ctx.radarDishes?.push(radar);
-      if (isWorkerAvail) addStaffWorkerFigure(g, -2.4, 2.4, '#10b981', 0);
+      const dispFig = addStaffWorkerFigure(g, -2.4, 2.4, '#10b981', 0);
+      dispFig.visible = Boolean(isWorkerAvail);
+      if (ctx.staffFigures) ctx.staffFigures.dispatcher = dispFig;
       break;
     }
 
@@ -540,13 +605,15 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       }
       // Стеллаж с шинами снаружи
       for (let t = 0; t < level + 1; t += 1) {
-        const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.14, 8, 14), getLambertMat('#0b0d11'));
+        const wheel = new THREE.Mesh(SHARED_GEOS.UNIT_TORUS_TIRE, getLambertMat('#0b0d11'));
         wheel.position.set(2.9, 0.42 + t * 0.28, 1.2);
         wheel.rotation.x = Math.PI / 2;
         g.add(wheel);
       }
       addSignBoard(g, L('ШИНОМОНТАЖ', 'TIRE CENTER'), 4.8, 0.62, '#14161b', '#f97316', 0, 3.45, 1.75, 0, ctx);
-      if (isWorkerAvail) addStaffWorkerFigure(g, -2.5, 2.2, '#f97316', 0);
+      const tireFig = addStaffWorkerFigure(g, -2.5, 2.2, '#f97316', 0);
+      tireFig.visible = Boolean(isWorkerAvail);
+      if (ctx.staffFigures) ctx.staffFigures.tire_master = tireFig;
       break;
     }
 
@@ -562,7 +629,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       }
       // Учебные конусы на площадке перед зданием
       for (const cxOff of [-1.8, -0.6, 0.6, 1.8]) {
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 8), getLambertMat('#f97316'));
+        const cone = new THREE.Mesh(SHARED_GEOS.UNIT_CONE_TRAFFIC, getLambertMat('#f97316'));
         cone.position.set(cxOff, 0.35, 1.75);
         g.add(cone);
       }
@@ -767,9 +834,10 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   const tankCount = fuelLvl === 1 ? 1 : fuelLvl === 2 ? 3 : 4;
   for (let t = 0; t < tankCount; t += 1) {
     const cyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.68, 0.68, 2.8, 14),
+      SHARED_GEOS.UNIT_CYL_12,
       getLambertMat(activeBuildPalette.isWorn ? '#7c4a2d' : '#2d3340')
     );
+    cyl.scale.set(0.68, 2.8, 0.68);
     cyl.rotation.z = Math.PI / 2;
     cyl.position.set(-20.4 + (t % 2) * 3.3, 0.84, -9.8 - Math.floor(t / 2) * 1.65);
     cyl.castShadow = true;
@@ -795,7 +863,9 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (state.zones.fuel_station?.isBroken) {
     addBox(fuelGrp, 0.7, 0.8, 0.7, '#ef4444', -18.0, 0.12, -0.6);
   }
-  if (isFuelerAvail) addStaffWorkerFigure(fuelGrp, -21.2, -1.4, '#10b981', 0.4);
+  const fuelFig = addStaffWorkerFigure(fuelGrp, -21.2, -1.4, '#10b981', 0.4);
+  fuelFig.visible = Boolean(isFuelerAvail);
+  if (ctx.staffFigures) ctx.staffFigures.fueler = fuelFig;
 
   registerPickBox(
     fuelGrp,
@@ -838,7 +908,8 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     addBox(washGrp, 0.16, 2.1, 4.4, activeBuildPalette.glass, tunX + tunW * 0.5 + 0.1, 0.7, 1.0);
     addBox(washGrp, tunW + 0.6, 0.52, 6.4, activeBuildPalette.roof, tunX, 3.45, 1.0);
     addBox(washGrp, tunW + 0.68, 0.16, 6.48, '#38bdf8', tunX, 3.97, 1.0);
-    const brush = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 2.4, 10), getLambertMat('#0ea5e9'));
+    const brush = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#0ea5e9'));
+    brush.scale.set(0.42, 2.4, 0.42);
     brush.position.set(tunX - 0.9, 1.4, 1.0);
     washGrp.add(brush);
     addSignBoard(washGrp, washLvl >= 3 ? L('АКВА-ЦЕНТР ×2', 'TWIN AQUA WASH') : L('АКВА-ТУННЕЛЬ', 'AQUA TUNNEL'), Math.max(4.8, tunW), 0.66, '#14161b', '#38bdf8', tunX, 3.98, 4.24, 0, ctx);
@@ -846,7 +917,9 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (state.zones.car_wash?.isBroken) {
     addBox(washGrp, 0.7, 0.8, 0.7, '#ef4444', 18.1, 0.12, 4.2);
   }
-  if (isWasherAvail) addStaffWorkerFigure(washGrp, 15.6, 3.2, '#38bdf8', -0.5);
+  const washFig = addStaffWorkerFigure(washGrp, 15.6, 3.2, '#38bdf8', -0.5);
+  washFig.visible = Boolean(isWasherAvail);
+  if (ctx.staffFigures) ctx.staffFigures.washer = washFig;
 
   registerPickBox(
     washGrp,
@@ -892,7 +965,9 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (state.zones.workshop?.isBroken) {
     addBox(wsGrp, 0.7, 0.8, 0.7, '#ef4444', 16.5, 0.12, -6.8);
   }
-  if (isMechAvail) addStaffWorkerFigure(wsGrp, 14.5, -7.2, '#ffb800', 0.2);
+  const mechFig = addStaffWorkerFigure(wsGrp, 14.5, -7.2, '#ffb800', 0.2);
+  mechFig.visible = Boolean(isMechAvail);
+  if (ctx.staffFigures) ctx.staffFigures.mechanic = mechFig;
 
   registerPickBox(
     wsGrp,

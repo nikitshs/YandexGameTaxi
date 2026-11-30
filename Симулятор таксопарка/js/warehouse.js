@@ -284,7 +284,9 @@ export function tryConsumeWarehouseResource(resId, neededAmount) {
   const nextVal = Math.max(0, Math.round((available - consumed) * 100) / 100);
   state.warehouse.stock[resId] = nextVal;
 
-  emitEvent('warehouse_changed', state.warehouse);
+  if (Math.floor(available) !== Math.floor(nextVal) || (nextVal === 0 && available > 0) || shortage > 0) {
+    emitEvent('warehouse_changed', state.warehouse);
+  }
   return {
     consumed,
     shortage,
@@ -345,6 +347,7 @@ export function calculateWarehouseValuation() {
 
 export function tickWarehouse(dtSec, dtGameHours) {
   const state = getState();
+  const rt = getParkRt();
 
   // 1. Солнечная генерация СЭС днём
   const depotLvl = state.zones.logistics_depot?.level || 0;
@@ -357,18 +360,28 @@ export function tickWarehouse(dtSec, dtGameHours) {
     }
   }
 
-  // 2. Медленный операционный расход расходников на работу самих зданий (освещение, кафе, СТО)
+  // 2. Медленный операционный расход расходников на работу самих зданий (аккумулируем раз в 1с)
   if (dtGameHours > 0) {
-    const drain = CONFIG.WAREHOUSE.BUILDING_HOURLY_DRAIN;
-    const builtCount = Object.values(state.zones).filter((z) => (z.level || 0) >= 1 && !z.isConstructing).length;
-    if (builtCount > 0) {
-      tryConsumeWarehouseResource('energy', builtCount * drain.energyPerActiveBuilding * dtGameHours * 0.25);
-    }
-    if ((state.zones.driver_cafe?.level || 0) >= 1 && state.drivers.length > 0) {
-      tryConsumeWarehouseResource('provisions', Math.max(0.4, state.drivers.length * 0.35) * drain.provisionsPerCafeHour * dtGameHours);
-    }
-    if ((state.zones.workshop?.level || 0) >= 1) {
-      tryConsumeWarehouseResource('oil', drain.oilPerWorkshopHour * dtGameHours);
+    rt.buildingDrainHoursAcc = (rt.buildingDrainHoursAcc || 0) + dtGameHours;
+    rt.buildingDrainRealAcc = (rt.buildingDrainRealAcc || 0) + dtSec;
+    if (rt.buildingDrainRealAcc >= 1.0) {
+      const flushHours = rt.buildingDrainHoursAcc;
+      rt.buildingDrainHoursAcc = 0;
+      rt.buildingDrainRealAcc = 0;
+      const drain = CONFIG.WAREHOUSE.BUILDING_HOURLY_DRAIN;
+      let builtCount = 0;
+      for (const z of Object.values(state.zones)) {
+        if ((z.level || 0) >= 1 && !z.isConstructing) builtCount += 1;
+      }
+      if (builtCount > 0) {
+        tryConsumeWarehouseResource('energy', builtCount * drain.energyPerActiveBuilding * flushHours * 0.25);
+      }
+      if ((state.zones.driver_cafe?.level || 0) >= 1 && state.drivers.length > 0) {
+        tryConsumeWarehouseResource('provisions', Math.max(0.4, state.drivers.length * 0.35) * drain.provisionsPerCafeHour * flushHours);
+      }
+      if ((state.zones.workshop?.level || 0) >= 1) {
+        tryConsumeWarehouseResource('oil', drain.oilPerWorkshopHour * flushHours);
+      }
     }
   }
 
@@ -393,7 +406,6 @@ export function tickWarehouse(dtSec, dtGameHours) {
   }
 
   // 4. Предупреждение о низком остатке (особенно при исследовании auto_logistics)
-  const rt = getParkRt();
   rt.lowStockAlertAcc = (rt.lowStockAlertAcc || 0) + dtSec;
   if (rt.lowStockAlertAcc >= 4.0) {
     rt.lowStockAlertAcc = 0;

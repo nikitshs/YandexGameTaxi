@@ -24,6 +24,69 @@ function randomRange(min, max) {
   return min + Math.random() * (max - min);
 }
 
+function hasBlockingModalOpen(state) {
+  const rt = state?.runtime;
+  if (!rt) return false;
+  return Boolean(
+    rt.daySummaryReport ||
+    rt.pendingWaybillId ||
+    rt.activeMiniGame ||
+    rt.namingModalMode
+  );
+}
+
+function hasActivePopupBanner(state) {
+  return Boolean(
+    state.director?.aggregatorFrozen ||
+    state.director?.activeIncident ||
+    (state.raiseDemands?.length || 0) > 0 ||
+    state.runtime?.eventBanner ||
+    state.runtime?.activeTopNotification
+  );
+}
+
+function markPopupBannerClosed(state) {
+  if (state?.runtime) {
+    state.runtime.lastPopupBannerAtMs = Date.now();
+  }
+}
+
+export function canSpawnPopupNotification(kind) {
+  const state = getState();
+  const rt = state.runtime || {};
+  const cfg = CONFIG.NOTIFICATIONS;
+  const now = Date.now();
+
+  if (isBackgroundSim() || hasBlockingModalOpen(state) || hasActivePopupBanner(state)) {
+    return false;
+  }
+  if (now - (rt.lastPopupBannerAtMs || 0) < cfg.GLOBAL_COOLDOWN_REAL_SEC * 1000) {
+    return false;
+  }
+  if (
+    kind === 'incident' &&
+    (rt.lastIncidentAtMs || 0) > 0 &&
+    now - rt.lastIncidentAtMs < cfg.INCIDENT_MIN_REAL_GAP_SEC * 1000
+  ) {
+    return false;
+  }
+  if (
+    kind === 'raise' &&
+    (rt.lastRaiseAtMs || 0) > 0 &&
+    now - rt.lastRaiseAtMs < cfg.RAISE_MIN_REAL_GAP_SEC * 1000
+  ) {
+    return false;
+  }
+  if (
+    kind === 'economy' &&
+    (rt.lastEconomyBannerAtMs || 0) > 0 &&
+    now - rt.lastEconomyBannerAtMs < cfg.ECONOMY_MIN_REAL_GAP_SEC * 1000
+  ) {
+    return false;
+  }
+  return true;
+}
+
 // --- 1. МИРОВАЯ ЭКОНОМИКА И СОБЫТИЯ ---
 
 export function getMarketResourceMultiplier(resId) {
@@ -155,6 +218,7 @@ export function dismissEconomyBanner() {
   const state = getState();
   if (!state.runtime.eventBanner) return;
   state.runtime.eventBanner = null;
+  markPopupBannerClosed(state);
   emitEvent('economy_banner_changed', null);
 }
 
@@ -163,14 +227,16 @@ export function tickEconomyBanner(realDtSec) {
   const state = getState();
   const banner = state.runtime.eventBanner;
   if (!banner) return;
+  if (state.runtime.activeTopNotification !== 'economy') return;
   banner.remainingRealSec = Math.max(0, banner.remainingRealSec - realDtSec);
   if (banner.remainingRealSec <= 0) {
     state.runtime.eventBanner = null;
+    markPopupBannerClosed(state);
     emitEvent('economy_banner_changed', null);
   }
 }
 
-export function triggerLocalEconomyEvent(eventId = null) {
+export function triggerLocalEconomyEvent(eventId = null, { showBanner = true } = {}) {
   const state = getState();
   const poolCfg = CONFIG.MARKET.LOCAL_EVENTS || [];
   if (poolCfg.length === 0) return null;
@@ -198,15 +264,18 @@ export function triggerLocalEconomyEvent(eventId = null) {
     ...(state.market.recentLog || []).slice(0, 5)
   ];
 
-  const banner = buildEconomyBannerPayload(chosen, 'local');
-  state.runtime.eventBanner = banner;
-  playSfx(chosen.kind === 'crisis' || chosen.kind === 'dumping' ? 'warning' : 'order_new');
-  emitEvent('economy_banner_started', banner);
+  if (showBanner) {
+    const banner = buildEconomyBannerPayload(chosen, 'local');
+    state.runtime.eventBanner = banner;
+    state.runtime.lastEconomyBannerAtMs = Date.now();
+    playSfx(chosen.kind === 'crisis' || chosen.kind === 'dumping' ? 'warning' : 'order_new');
+    emitEvent('economy_banner_started', banner);
+  }
   emitEvent('market_changed', state.market);
   return state.market.localEvent;
 }
 
-export function triggerWorldMarketEvent(eventId = null) {
+export function triggerWorldMarketEvent(eventId = null, { showBanner = true } = {}) {
   const state = getState();
   const events = CONFIG.MARKET.EVENTS;
   const prevId = state.market.activeEvent?.id || state.market.recentLog?.[0]?.id;
@@ -235,16 +304,14 @@ export function triggerWorldMarketEvent(eventId = null) {
   ];
 
   const isNegative = chosen.kind === 'crisis' || chosen.kind === 'dumping';
-  const banner = buildEconomyBannerPayload(chosen, 'world');
-  state.runtime.eventBanner = banner;
-  playSfx(isNegative ? 'warning' : 'order_new');
-  pushFloatingFeedback({
-    text: L(chosen.ru, chosen.en),
-    subtext: L(chosen.descRu, chosen.descEn),
-    color: isNegative ? '#fbbf24' : '#38bdf8'
-  });
+  if (showBanner) {
+    const banner = buildEconomyBannerPayload(chosen, 'world');
+    state.runtime.eventBanner = banner;
+    state.runtime.lastEconomyBannerAtMs = Date.now();
+    playSfx(isNegative ? 'warning' : 'order_new');
+    emitEvent('economy_banner_started', banner);
+  }
 
-  emitEvent('economy_banner_started', banner);
   emitEvent('market_event_started', state.market.activeEvent);
   emitEvent('market_changed', state.market);
   return state.market.activeEvent;
@@ -286,9 +353,9 @@ export function rollMidnightMarketHeadline(newDay) {
   const m = state.market;
   m.prevPriceMultipliers = { ...m.priceMultipliers };
 
-  // В начале каждого дня освежаем прогноз и при отсутствии активного события с шансом 75% запускаем новое мировое событие
-  if (!m.activeEvent && Math.random() < 0.75) {
-    triggerWorldMarketEvent();
+  // В начале каждого дня освежаем прогноз и при отсутствии активного события с шансом 35% запускаем новое мировое событие (без всплывающего баннера поверх Итогов дня)
+  if (!m.activeEvent && Math.random() < 0.35) {
+    triggerWorldMarketEvent(null, { showBanner: false });
   }
 
   const ev = m.activeEvent;
@@ -340,14 +407,23 @@ export function tickMarket(dtGameHours) {
     }
   }
 
-  m.nextLocalEventHours = (m.nextLocalEventHours ?? 3.0) - dtGameHours;
+  m.nextLocalEventHours = (m.nextLocalEventHours ?? 12.0) - dtGameHours;
   if (m.nextLocalEventHours <= 0) {
-    m.nextLocalEventHours = randomRange(
-      CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MIN_H || 5,
-      CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MAX_H || 9
-    );
     if (!m.localEvent) {
-      triggerLocalEconomyEvent();
+      if (canSpawnPopupNotification('economy')) {
+        m.nextLocalEventHours = randomRange(
+          CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MIN_H || 18,
+          CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MAX_H || 30
+        );
+        triggerLocalEconomyEvent();
+      } else {
+        m.nextLocalEventHours = 1.5;
+      }
+    } else {
+      m.nextLocalEventHours = randomRange(
+        CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MIN_H || 18,
+        CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MAX_H || 30
+      );
     }
   }
 
@@ -369,10 +445,15 @@ export function tickMarket(dtGameHours) {
 
   m.nextEventInHours -= dtGameHours;
   if (m.nextEventInHours <= 0) {
-    m.nextEventInHours = randomRange(CONFIG.MARKET.EVENT_MIN_GAP_HOURS, CONFIG.MARKET.EVENT_MAX_GAP_HOURS);
     if (!m.activeEvent) {
-      triggerWorldMarketEvent();
-      return;
+      if (canSpawnPopupNotification('economy')) {
+        m.nextEventInHours = randomRange(CONFIG.MARKET.EVENT_MIN_GAP_HOURS, CONFIG.MARKET.EVENT_MAX_GAP_HOURS);
+        triggerWorldMarketEvent();
+        return;
+      }
+      m.nextEventInHours = 2.0;
+    } else {
+      m.nextEventInHours = randomRange(CONFIG.MARKET.EVENT_MIN_GAP_HOURS, CONFIG.MARKET.EVENT_MAX_GAP_HOURS);
     }
   }
 
@@ -539,6 +620,7 @@ export function triggerDirectorIncident() {
 
   const list = CONFIG.DIRECTOR.INCIDENTS;
   const tpl = list[Math.floor(Math.random() * list.length)];
+  state.runtime.lastIncidentAtMs = Date.now();
   dir.activeIncident = {
     id: generateId('inc'),
     templateId: tpl.id,
@@ -567,6 +649,7 @@ export function resolveDirectorIncident(choiceIndex) {
 
   dir.activeIncident = null;
   dir.ignoredCount = 0;
+  markPopupBannerClosed(state);
 
   if (choice.money) {
     const cat = choice.money > 0 ? 'bonus' : 'fines';
@@ -600,6 +683,7 @@ export function unfreezeAggregatorByDirector() {
   if (fine > 0) adjustMoney(-fine, 'fines', { reason: 'aggregator_unfreeze' });
   dir.aggregatorFrozen = false;
   dir.ignoredCount = 0;
+  markPopupBannerClosed(state);
   playSfx('service_done');
   pushFloatingFeedback({
     text: L('Доступ к агрегатору восстановлен!', 'Aggregator access restored!'),
@@ -630,30 +714,37 @@ export function tickDirectorControl(realDtSec, dtGameHours) {
 
   // 2. Срочный инцидент директора с таймером реального времени
   if (dir.activeIncident) {
-    dir.activeIncident.remainingSec -= realDtSec;
-    if (dir.activeIncident.remainingSec <= 0) {
-      dir.activeIncident = null;
-      dir.ignoredCount = (dir.ignoredCount || 0) + 1;
-      applyDirectRatingPenalty(0.08);
-      playSfx('warning');
-      pushFloatingFeedback({
-        text: L(`Пропущен инцидент (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`, `Missed incident (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`),
-        color: '#ef4444'
-      });
-      if (dir.ignoredCount >= dCfg.MAX_IGNORED_BEFORE_FREEZE) {
-        dir.aggregatorFrozen = true;
+    if (state.runtime.activeTopNotification === 'incident') {
+      dir.activeIncident.remainingSec -= realDtSec;
+      if (dir.activeIncident.remainingSec <= 0) {
+        dir.activeIncident = null;
+        dir.ignoredCount = (dir.ignoredCount || 0) + 1;
+        markPopupBannerClosed(state);
+        applyDirectRatingPenalty(0.08);
+        playSfx('warning');
         pushFloatingFeedback({
-          text: L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОГУЛА ДИРЕКТОРА!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!'),
+          text: L(`Пропущен инцидент (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`, `Missed incident (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`),
           color: '#ef4444'
         });
+        if (dir.ignoredCount >= dCfg.MAX_IGNORED_BEFORE_FREEZE) {
+          dir.aggregatorFrozen = true;
+          pushFloatingFeedback({
+            text: L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОГУЛА ДИРЕКТОРА!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!'),
+            color: '#ef4444'
+          });
+        }
+        emitEvent('director_changed', dir);
       }
-      emitEvent('director_changed', dir);
     }
   } else if (dtGameHours > 0 && (state.lifetimeStats.totalTripsCompleted || 0) >= 2) {
     dir.nextIncidentInHours -= dtGameHours;
     if (dir.nextIncidentInHours <= 0) {
-      dir.nextIncidentInHours = randomRange(dCfg.INCIDENT_MIN_HOURS, dCfg.INCIDENT_MAX_HOURS);
-      triggerDirectorIncident();
+      if (canSpawnPopupNotification('incident')) {
+        dir.nextIncidentInHours = randomRange(dCfg.INCIDENT_MIN_HOURS, dCfg.INCIDENT_MAX_HOURS);
+        triggerDirectorIncident();
+      } else {
+        dir.nextIncidentInHours = 0.75;
+      }
     }
   }
 }
@@ -697,6 +788,7 @@ export function triggerRaiseDemandForTarget({ kind = null, targetId = null } = {
   };
 
   state.raiseDemands.push(demand);
+  state.runtime.lastRaiseAtMs = Date.now();
   playSfx('warning');
   emitEvent('raise_demands_changed', state.raiseDemands);
   return demand;
@@ -717,6 +809,7 @@ export function acceptRaiseDemand(demandId) {
     }
   }
 
+  markPopupBannerClosed(state);
   playSfx('service_done');
   pushFloatingFeedback({
     text: `${demand.name} — ${L('ставка повышена', 'raise approved')} (+${demand.raisePct}%)`,
@@ -741,6 +834,7 @@ export function rejectRaiseDemand(demandId, { timedOut = false } = {}) {
     }
   }
 
+  markPopupBannerClosed(state);
   playSfx('warning');
   pushFloatingFeedback({
     text: `${demand.name} ${timedOut ? L('уволился без ответа!', 'quit (no response)!') : L('уволился из-за зарплаты!', 'quit over pay!')}`,
@@ -750,15 +844,15 @@ export function rejectRaiseDemand(demandId, { timedOut = false } = {}) {
   return { ok: true, resigned: true, demand };
 }
 
-export function tickRaiseDemands(dtSec) {
-  if (dtSec <= 0) return;
+export function tickRaiseDemands(realDtSec) {
+  if (realDtSec <= 0 || isBackgroundSim()) return;
   const state = getState();
   const rt = getParkRt();
-  const isBg = isBackgroundSim();
 
   for (let i = state.raiseDemands.length - 1; i >= 0; i -= 1) {
+    if (state.runtime.activeTopNotification !== 'raise') continue;
     const d = state.raiseDemands[i];
-    d.remainingSec -= dtSec;
+    d.remainingSec -= realDtSec;
     if (d.remainingSec <= 0) {
       rejectRaiseDemand(d.id, { timedOut: true });
     }
@@ -774,14 +868,18 @@ export function tickRaiseDemands(dtSec) {
     (state.lifetimeStats.totalTripsCompleted || 0) >= CONFIG.RAISE_DEMANDS.MIN_TRIPS;
   if (!eligibleTime) return;
 
-  rt.raiseAcc = (rt.raiseAcc || 0) + dtSec;
-  const interval = CONFIG.RAISE_DEMANDS.CHECK_INTERVAL_SEC * (isBg ? 2.5 : 1.0);
+  rt.raiseAcc = (rt.raiseAcc || 0) + realDtSec;
+  const interval = CONFIG.RAISE_DEMANDS.CHECK_INTERVAL_SEC;
   if (rt.raiseAcc < interval) return;
+  if (!canSpawnPopupNotification('raise')) {
+    rt.raiseAcc = Math.max(0, interval - 25);
+    return;
+  }
   rt.raiseAcc = 0;
 
   const commPressure = (state.pricing?.parkCommission || 22) > 26 ? 0.14 : 0.04;
   const cafeReduction = hasCafeSupplies() ? 1 - CONFIG.PLOT_OPS.CAFE_RAISE_REDUCTION : 1.0;
-  const chance = clamp((0.15 + commPressure) * cafeReduction, 0.04, 0.38);
+  const chance = clamp((0.10 + commPressure) * cafeReduction, 0.03, 0.28);
   if (Math.random() < chance) {
     triggerRaiseDemandForTarget();
   }

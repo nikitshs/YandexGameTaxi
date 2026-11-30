@@ -40,9 +40,11 @@ export function L(ru, en) {
   return currentLang === 'en' ? en : ru;
 }
 
+const NF_RU = new Intl.NumberFormat('ru-RU');
+const NF_EN = new Intl.NumberFormat('en-US');
+
 export function formatNumber(num) {
-  const locale = currentLang === 'en' ? 'en-US' : 'ru-RU';
-  return Math.round(Number(num) || 0).toLocaleString(locale);
+  return (currentLang === 'en' ? NF_EN : NF_RU).format(Math.round(Number(num) || 0));
 }
 
 export function formatDecimal(num, maxDecimals = 1) {

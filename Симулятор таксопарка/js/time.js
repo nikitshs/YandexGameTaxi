@@ -91,10 +91,18 @@ export function getTimeFareMultiplier(minuteOfDay = getState().gameTime.minuteOf
   return getCurrentPeriodConfig(minuteOfDay).fareMultiplier;
 }
 
+let cachedSkyKey = '';
+let cachedSkyState = null;
+
 export function getSkyLightingState(
   minuteOfDay = getState().gameTime.minuteOfDay,
   seasonIndex = getState().gameTime.seasonIndex
 ) {
+  const skyKey = `${seasonIndex}|${Math.round(minuteOfDay * 2)}`;
+  if (skyKey === cachedSkyKey && cachedSkyState) {
+    return cachedSkyState;
+  }
+
   const hourFloat = clamp(minuteOfDay / 60, 0, 24);
   const frames = CONFIG.TIME.SKY_KEYFRAMES;
 
@@ -122,7 +130,8 @@ export function getSkyLightingState(
   const groundColor = lerpColor(season.groundColorDay, season.groundColorNight, nightBlend);
   const fogColor = lerpColor(season.fogDay, season.fogNight, nightBlend);
 
-  return {
+  cachedSkyKey = skyKey;
+  cachedSkyState = {
     hourFloat,
     skyTop,
     skyBottom,
@@ -134,6 +143,7 @@ export function getSkyLightingState(
     nightBlend,
     season
   };
+  return cachedSkyState;
 }
 
 export function tickGameTime(dtSec) {

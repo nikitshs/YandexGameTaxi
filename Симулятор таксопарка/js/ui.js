@@ -195,8 +195,12 @@ import {
 } from './fines.js';
 
 let consoleDirty = true;
+let hudDirty = true;
+let hudDirtyCooldownSec = 0;
 let hudTickerSec = 0;
 let toastTimeoutId = null;
+let toastActive = false;
+let lastHudBannerTopPx = -1;
 let cachedLeaderboard = { loading: false, entries: [] };
 let selectedTireByCar = {};
 let lastConsoleKey = '';
@@ -208,6 +212,16 @@ let moneyClickCount = 0;
 let moneyLastClickTs = 0;
 let cheatKeyBuf = '';
 let lastEcoBannerKey = '';
+let lastEcoBannerSec = -1;
+let lastEcoBannerPct = -1;
+const hudHtmlCache = Object.create(null);
+
+function setHtmlIfChanged(el, cacheKey, html) {
+  if (!el) return;
+  if (hudHtmlCache[cacheKey] === html) return;
+  hudHtmlCache[cacheKey] = html;
+  el.innerHTML = html;
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -231,77 +245,268 @@ function condClass(val) {
   return val >= 65 ? 'good' : val >= 35 ? 'warn' : 'bad';
 }
 
+function syncHudBannerTopOffset() {
+  if (typeof document === 'undefined') return;
+  const pod = document.getElementById('telemetry-pod');
+  const podRect = pod?.getBoundingClientRect();
+  let anchorBottom = podRect ? podRect.bottom : 58;
+  if (typeof window !== 'undefined' && window.innerWidth <= 860) {
+    const feed = document.getElementById('dispatch-feed');
+    const feedRect = feed?.getBoundingClientRect();
+    if (feedRect && feedRect.height > 0) {
+      anchorBottom = Math.max(anchorBottom, feedRect.bottom);
+    }
+  }
+  const nextTop = Math.max(68, Math.ceil(anchorBottom + 10));
+  if (nextTop !== lastHudBannerTopPx) {
+    lastHudBannerTopPx = nextTop;
+    document.documentElement.style.setProperty('--hud-banner-top', `${nextTop}px`);
+  }
+}
+
+export function resolveActiveTopNotificationSlot(
+  state,
+  {
+    toastActive: isToast = false,
+    hasBlockingOverlay = false,
+    wrongCount = 0,
+    hrsLeft = Infinity,
+    nowMs = Date.now()
+  } = {}
+) {
+  if (isToast) return 'toast';
+  if (hasBlockingOverlay) return null;
+  if (state.director?.aggregatorFrozen) return 'aggregator_frozen';
+  if (state.director?.activeIncident) return 'incident';
+  if ((state.raiseDemands || []).length > 0) return 'raise';
+  if (wrongCount > 0 && nowMs >= (state.runtime?.tireWarnSnoozeUntilMs || 0)) {
+    return 'tire_wrong';
+  }
+  if (state.runtime?.eventBanner) return 'economy';
+  if (
+    hrsLeft <= (CONFIG.NOTIFICATIONS?.TIRE_SOON_WARN_HOURS ?? 4.0) &&
+    state.runtime?.dismissedTireSoonSeasonIdx !== state.gameTime?.seasonIndex
+  ) {
+    return 'tire_soon';
+  }
+  return null;
+}
+
+function clearEconomyBannerDom(el) {
+  if (!el) return;
+  if (lastEcoBannerKey !== '' || el.className !== 'economy-event-banner') {
+    lastEcoBannerKey = '';
+    lastEcoBannerSec = -1;
+    lastEcoBannerPct = -1;
+    el.innerHTML = '';
+    el.className = 'economy-event-banner';
+  }
+}
+
 export function showToast(message, kind = 'good') {
   const el = document.getElementById('toast-banner');
   if (!el) return;
   const clean = String(message || '').trim();
+  toastActive = true;
+  renderTopNotifications();
   el.textContent = clean;
   el.className = `toast-banner visible ${kind}`;
   if (toastTimeoutId) clearTimeout(toastTimeoutId);
-  toastTimeoutId = setTimeout(() => el.classList.remove('visible'), 3400);
+  toastTimeoutId = setTimeout(() => {
+    toastActive = false;
+    el.classList.remove('visible');
+    renderTopNotifications();
+  }, CONFIG.NOTIFICATIONS.TOAST_DURATION_MS || 2800);
+}
+
+export function renderTopNotifications() {
+  syncHudBannerTopOffset();
+  const state = getState();
+  const hasBlockingOverlay = Boolean(
+    state.runtime.daySummaryReport ||
+    state.runtime.pendingWaybillId ||
+    state.runtime.activeMiniGame ||
+    state.runtime.namingModalMode ||
+    isFineDocumentOpen()
+  );
+  const wrongCount = countCarsWithWrongSeasonTires();
+  const hrsLeft = getHoursUntilNextTireSeasonChange(state.gameTime);
+  const slot = resolveActiveTopNotificationSlot(state, {
+    toastActive,
+    hasBlockingOverlay,
+    wrongCount,
+    hrsLeft,
+    nowMs: Date.now()
+  });
+  state.runtime.activeTopNotification = slot;
+
+  // 1. Экономический баннер
+  const ecoEl = document.getElementById('economy-event-banner');
+  if (ecoEl) {
+    const banner = slot === 'economy' ? state.runtime.eventBanner : null;
+    if (!banner) {
+      clearEconomyBannerDom(ecoEl);
+    } else {
+      const pct = Math.max(0, Math.min(100, Math.round((banner.remainingRealSec / Math.max(1, banner.totalRealSec || 14)) * 100)));
+      const remSec = Math.max(0, Math.ceil(banner.remainingRealSec));
+      const key = `${banner.id}_${banner.scope}_${getLang()}`;
+
+      if (key === lastEcoBannerKey) {
+        if (remSec !== lastEcoBannerSec) {
+          lastEcoBannerSec = remSec;
+          const secEl = ecoEl.querySelector('.eco-timer-sec');
+          if (secEl) secEl.textContent = `${remSec}${L('с', 's')}`;
+        }
+        if (pct !== lastEcoBannerPct) {
+          lastEcoBannerPct = pct;
+          const barEl = ecoEl.querySelector('.eco-timer-bar');
+          if (barEl) barEl.style.width = `${pct}%`;
+        }
+      } else {
+        lastEcoBannerKey = key;
+        lastEcoBannerSec = remSec;
+        lastEcoBannerPct = pct;
+        const chipsHtml = (banner.chips || [])
+          .map((c) => `<span class="eco-impact-chip ${c.good ? 'good' : 'bad'}">${escapeHtml(c.text)}</span>`)
+          .join('');
+        const scopeLabel =
+          banner.scope === 'world'
+            ? L('МИРОВОЕ СОБЫТИЕ', 'GLOBAL MARKET EVENT')
+            : L('СОБЫТИЕ ЭКОНОМИКИ', 'CITY ECONOMY SHIFT');
+        const goSub = banner.actionTab === 'warehouse' ? 'supply' : 'empire';
+        const goSubTab = banner.actionTab === 'warehouse' ? 'warehouse' : 'pricing';
+        const goLabel = banner.actionTab === 'warehouse' ? L('К складу', 'Warehouse') : L('К тарифам', 'Tariffs');
+
+        ecoEl.className = `economy-event-banner visible scope-${banner.scope} kind-${banner.kind}`;
+        ecoEl.innerHTML = `
+          <div class="eco-banner-card">
+            <div class="eco-banner-head">
+              <div class="eco-banner-title-row">
+                <span class="eco-scope-pill">${banner.icon} ${scopeLabel}</span>
+                <strong>${escapeHtml(L(banner.ru, banner.en))}</strong>
+              </div>
+              <div class="eco-banner-ctrls">
+                <span class="eco-timer-sec">${remSec}${L('с', 's')}</span>
+                <button class="eco-close-btn" data-action="dismiss-economy-banner" aria-label="${L('Закрыть', 'Close')}">×</button>
+              </div>
+            </div>
+            <div class="eco-banner-desc">${escapeHtml(L(banner.descRu, banner.descEn))}</div>
+            <div class="eco-banner-foot">
+              <div class="eco-chips-row">${chipsHtml}</div>
+              <div class="eco-action-row">
+                <span class="eco-tip-text">${escapeHtml(L(banner.actionTipRu, banner.actionTipEn))}</span>
+                <button class="btn ${banner.kind === 'crisis' || banner.kind === 'dumping' ? 'amber' : 'emerald'}" data-action="open-hub" data-hub="${goSub}" data-sub="${goSubTab}">${goLabel}</button>
+              </div>
+            </div>
+            <div class="eco-timer-track"><div class="eco-timer-bar" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }
+    }
+  }
+
+  // 2. Предупреждение по шинам или заморозка агрегатора
+  const tireWarnEl = document.getElementById('tire-warning-banner');
+  if (tireWarnEl) {
+    let tireHtml = '';
+    if (slot === 'aggregator_frozen') {
+      tireHtml = `
+        <div class="tire-alert-card bad">
+          <div>
+            <strong>${svgIcon('alert', 15)} ${L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОПУСКА ИНЦИДЕНТОВ!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!')}</strong>
+            <div class="card-sub">${L('Новые заказы не поступают. Восстановите контроль парка.', 'Orders halted. Restore fleet control.')}</div>
+          </div>
+          <button class="btn amber" data-action="unfreeze-aggregator">${L('Восстановить', 'Restore')} (−${formatRubles(CONFIG.DIRECTOR.UNFREEZE_FINE)})</button>
+        </div>
+      `;
+    } else if (slot === 'tire_wrong') {
+      const grace = state.plotOps?.tireSeasonGraceHours || 0;
+      const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
+      const reqLabel = reqTire === 'winter' ? L('Зимние шипы', 'Winter Studded') : L('Летние', 'Summer');
+      tireHtml = `
+        <div class="tire-alert-card warn">
+          <div>
+            <strong>${svgIcon('tire', 15)} ${L(`СРОЧНО ПЕРЕОБУЙТЕ ${wrongCount} АВТО (${reqLabel})!`, `SWAP TIRES ON ${wrongCount} CAR(S) (${reqLabel})!`)}</strong>
+            <div class="card-sub">${grace > 0 ? L(`Льготное окно: ${grace.toFixed(1)} ч, затем поломки на 5 мин!`, `Grace window: ${grace.toFixed(1)}h before 5m lock!`) : L('Окно истекло! Машины ломаются в рейсе на 5 минут в СТО!', 'Grace expired! Cars break down for 5m in Workshop!')}</div>
+          </div>
+          <div class="tire-alert-actions">
+            <button class="btn amber" data-action="open-hub" data-hub="garage" data-sub="fleet">${L('В гараж', 'Garage')}</button>
+            <button class="eco-close-btn" data-action="snooze-tire-warning" aria-label="${L('Отложить', 'Snooze')}">×</button>
+          </div>
+        </div>
+      `;
+    } else if (slot === 'tire_soon') {
+      const nextS = getCurrentSeasonConfig((state.gameTime.seasonIndex + 1) % 4);
+      const nextTireLbl = nextS.requiredTire === 'winter' ? L('Зимние', 'Winter') : L('Летние', 'Summer');
+      tireHtml = `
+        <div class="tire-alert-card info">
+          <div>
+            <strong>${svgIcon('tire', 15)} ${L(`Через ${Math.ceil(hrsLeft)}ч смена сезона (${nextS.ru})!`, `Season shifts to ${nextS.en} in ${Math.ceil(hrsLeft)}h!`)}</strong>
+            <div class="card-sub">${L(`Закупите ${nextTireLbl} шины на склад заранее.`, `Stock ${nextTireLbl} tires in Warehouse ahead of time.`)}</div>
+          </div>
+          <div class="tire-alert-actions">
+            <button class="btn ghost" data-action="open-hub" data-hub="supply" data-sub="warehouse">${L('Склад', 'Warehouse')}</button>
+            <button class="eco-close-btn" data-action="dismiss-tire-soon" aria-label="${L('Закрыть', 'Close')}">×</button>
+          </div>
+        </div>
+      `;
+    }
+    setHtmlIfChanged(tireWarnEl, 'tireWarn', tireHtml);
+  }
+
+  // 3. Срочный инцидент директора
+  const incEl = document.getElementById('incident-alert-banner');
+  if (incEl) {
+    const inc = slot === 'incident' ? state.director?.activeIncident : null;
+    let incHtml = '';
+    if (inc) {
+      const pct = Math.max(0, Math.min(100, Math.round((inc.remainingSec / Math.max(1, inc.totalSec)) * 100)));
+      const btns = inc.choices
+        .map((c, idx) => `<button class="btn ${idx === 0 ? 'amber' : 'ghost'}" style="flex:1" data-action="resolve-incident" data-idx="${idx}">${escapeHtml(L(c.ru, c.en))}</button>`)
+        .join('');
+      incHtml = `
+        <div class="raise-alert-card incident">
+          <div class="raise-alert-top">
+            <strong>${svgIcon('alert', 16)} ${L('РЕШЕНИЕ ДИРЕКТОРА:', 'DIRECTOR CALL:')} ${escapeHtml(L(inc.ru, inc.en))}</strong>
+            <span class="pill bad">${Math.ceil(inc.remainingSec)}с</span>
+          </div>
+          <div class="raise-alert-sub">${escapeHtml(L(inc.descRu, inc.descEn))} (${L('Пропусков:', 'Missed:')} ${state.director.ignoredCount}/${CONFIG.DIRECTOR.MAX_IGNORED_BEFORE_FREEZE})</div>
+          <div class="stat-bar-track"><div class="stat-bar-fill warn" style="width:${pct}%"></div></div>
+          <div class="btn-row">${btns}</div>
+        </div>
+      `;
+    }
+    setHtmlIfChanged(incEl, 'incident', incHtml);
+  }
+
+  // 4. Требование повышения зарплаты
+  const raiseEl = document.getElementById('raise-alert-banner');
+  if (raiseEl) {
+    const demand = slot === 'raise' ? (state.raiseDemands || [])[0] : null;
+    let raiseHtml = '';
+    if (demand) {
+      const pct = Math.max(0, Math.min(100, Math.round((demand.remainingSec / Math.max(1, demand.totalSec)) * 100)));
+      raiseHtml = `
+        <div class="raise-alert-card">
+          <div class="raise-alert-top">
+            <strong>${svgIcon('alert', 16)} ${escapeHtml(demand.name)} (${escapeHtml(demand.roleTitle)}) ${L('требует прибавку!', 'demands a raise!')}</strong>
+            <span class="pill bad">${Math.ceil(demand.remainingSec)}с</span>
+          </div>
+          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ₽/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
+          <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
+          <div class="btn-row">
+            <button class="btn emerald" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить зарплату', 'Approve Raise')}</button>
+            <button class="btn danger" data-action="reject-raise" data-id="${demand.id}">${L('Отказать', 'Decline')}</button>
+          </div>
+        </div>
+      `;
+    }
+    setHtmlIfChanged(raiseEl, 'raise', raiseHtml);
+  }
 }
 
 export function renderEconomyEventBanner() {
-  const el = document.getElementById('economy-event-banner');
-  if (!el) return;
-  const banner = getState().runtime.eventBanner;
-  if (!banner) {
-    if (lastEcoBannerKey !== '') {
-      lastEcoBannerKey = '';
-      el.innerHTML = '';
-      el.className = 'economy-event-banner';
-    }
-    return;
-  }
-
-  const pct = Math.max(0, Math.min(100, Math.round((banner.remainingRealSec / Math.max(1, banner.totalRealSec || 40)) * 100)));
-  const remSec = Math.max(0, Math.ceil(banner.remainingRealSec));
-  const key = `${banner.id}_${banner.scope}_${getLang()}`;
-
-  if (key === lastEcoBannerKey) {
-    const secEl = el.querySelector('.eco-timer-sec');
-    const barEl = el.querySelector('.eco-timer-bar');
-    if (secEl) secEl.textContent = `${remSec}${L('с', 's')}`;
-    if (barEl) barEl.style.width = `${pct}%`;
-    return;
-  }
-
-  lastEcoBannerKey = key;
-  const chipsHtml = (banner.chips || [])
-    .map((c) => `<span class="eco-impact-chip ${c.good ? 'good' : 'bad'}">${escapeHtml(c.text)}</span>`)
-    .join('');
-  const scopeLabel =
-    banner.scope === 'world'
-      ? L('МИРОВОЕ СОБЫТИЕ', 'GLOBAL MARKET EVENT')
-      : L('СОБЫТИЕ ЭКОНОМИКИ', 'CITY ECONOMY SHIFT');
-  const goSub = banner.actionTab === 'warehouse' ? 'supply' : 'empire';
-  const goSubTab = banner.actionTab === 'warehouse' ? 'warehouse' : 'pricing';
-  const goLabel = banner.actionTab === 'warehouse' ? L('К складу', 'Warehouse') : L('К тарифам', 'Tariffs');
-
-  el.className = `economy-event-banner visible scope-${banner.scope} kind-${banner.kind}`;
-  el.innerHTML = `
-    <div class="eco-banner-card">
-      <div class="eco-banner-head">
-        <div class="eco-banner-title-row">
-          <span class="eco-scope-pill">${banner.icon} ${scopeLabel}</span>
-          <strong>${escapeHtml(L(banner.ru, banner.en))}</strong>
-        </div>
-        <div class="eco-banner-ctrls">
-          <span class="eco-timer-sec">${remSec}${L('с', 's')}</span>
-          <button class="eco-close-btn" data-action="dismiss-economy-banner" aria-label="${L('Закрыть', 'Close')}">×</button>
-        </div>
-      </div>
-      <div class="eco-banner-desc">${escapeHtml(L(banner.descRu, banner.descEn))}</div>
-      <div class="eco-banner-foot">
-        <div class="eco-chips-row">${chipsHtml}</div>
-        <div class="eco-action-row">
-          <span class="eco-tip-text">${escapeHtml(L(banner.actionTipRu, banner.actionTipEn))}</span>
-          <button class="btn ${banner.kind === 'crisis' || banner.kind === 'dumping' ? 'amber' : 'emerald'}" data-action="open-hub" data-hub="${goSub}" data-sub="${goSubTab}">${goLabel}</button>
-        </div>
-      </div>
-      <div class="eco-timer-track"><div class="eco-timer-bar" style="width:${pct}%"></div></div>
-    </div>
-  `;
+  renderTopNotifications();
 }
 
 export function openParkNamingModal(mode = 'starter', cityId = getCurrentCityConfig().id) {
@@ -523,6 +728,8 @@ export function renderWaybillOverlay() {
 // --- РЕНДЕР БОРТОВОГО КОКПИТА ---
 
 export function renderHudAll() {
+  hudDirty = false;
+  hudDirtyCooldownSec = 0;
   const state = getState();
   const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
   const period = getCurrentPeriodConfig(state.gameTime.minuteOfDay);
@@ -555,7 +762,7 @@ export function renderHudAll() {
     const curCity = getCurrentCityConfig();
     const curPark = getCurrentPark();
 
-    pod.innerHTML = `
+    setHtmlIfChanged(pod, 'pod', `
       <div class="checker-strip"></div>
       <div class="telemetry-inner">
         <div class="meter-block meter-money-btn" data-action="money-pill-click" title="${L('Баланс компании', 'Company Balance')}">
@@ -602,10 +809,8 @@ export function renderHudAll() {
           </button>
         </div>
       </div>
-    `;
+    `);
   }
-
-  renderEconomyEventBanner();
 
   // 2. Правая лента рации
   const feed = document.getElementById('dispatch-feed');
@@ -729,7 +934,7 @@ export function renderHudAll() {
       </div>
     `;
 
-    feed.innerHTML = `
+    setHtmlIfChanged(feed, 'feed', `
       <div class="feed-card contract-card ${quest.completed ? 'ready' : ''}" data-action="quest-card-click">
         <div class="contract-head">
           <span>${svgIcon('target', 14)} ${L('КОНТРАКТ РАЗВИТИЯ', 'PARK OBJECTIVE')}</span>
@@ -753,104 +958,11 @@ export function renderHudAll() {
         ${ordersHtml}
         ${autoModeHtml}
       </div>
-    `;
+    `);
   }
 
-  // 2.5 Предупреждение о сезонной смене шин / заморозке агрегатора
-  const tireWarnEl = document.getElementById('tire-warning-banner');
-  if (tireWarnEl) {
-    const wrongCount = countCarsWithWrongSeasonTires();
-    const hrsLeft = getHoursUntilNextTireSeasonChange(state.gameTime);
-    const grace = state.plotOps?.tireSeasonGraceHours || 0;
-    const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
-
-    if (state.director?.aggregatorFrozen) {
-      tireWarnEl.innerHTML = `
-        <div class="tire-alert-card bad">
-          <div>
-            <strong>${svgIcon('alert', 15)} ${L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОПУСКА ИНЦИДЕНТОВ!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!')}</strong>
-            <div class="card-sub">${L('Новые заказы не поступают. Восстановите контроль парка.', 'Orders halted. Restore fleet control.')}</div>
-          </div>
-          <button class="btn amber" data-action="unfreeze-aggregator">${L('Восстановить', 'Restore')} (−${formatRubles(CONFIG.DIRECTOR.UNFREEZE_FINE)})</button>
-        </div>
-      `;
-    } else if (wrongCount > 0) {
-      const reqLabel = reqTire === 'winter' ? L('Зимние шипы', 'Winter Studded') : L('Летние', 'Summer');
-      tireWarnEl.innerHTML = `
-        <div class="tire-alert-card warn">
-          <div>
-            <strong>${svgIcon('tire', 15)} ${L(`СРОЧНО ПЕРЕОБУЙТЕ ${wrongCount} АВТО (${reqLabel})!`, `SWAP TIRES ON ${wrongCount} CAR(S) (${reqLabel})!`)}</strong>
-            <div class="card-sub">${grace > 0 ? L(`Льготное окно: ${grace.toFixed(1)} ч, затем поломки на 5 мин!`, `Grace window: ${grace.toFixed(1)}h before 5m lock!`) : L('Окно истекло! Машины ломаются в рейсе на 5 минут в СТО!', 'Grace expired! Cars break down for 5m in Workshop!')}</div>
-          </div>
-          <button class="btn amber" data-action="open-hub" data-hub="garage" data-sub="fleet">${L('В гараж', 'Garage')}</button>
-        </div>
-      `;
-    } else if (hrsLeft <= 6.2) {
-      const nextS = getCurrentSeasonConfig((state.gameTime.seasonIndex + 1) % 4);
-      const nextTireLbl = nextS.requiredTire === 'winter' ? L('Зимние', 'Winter') : L('Летние', 'Summer');
-      tireWarnEl.innerHTML = `
-        <div class="tire-alert-card info">
-          <div>
-            <strong>${svgIcon('tire', 15)} ${L(`Через ${Math.ceil(hrsLeft)}ч смена сезона (${nextS.ru})!`, `Season shifts to ${nextS.en} in ${Math.ceil(hrsLeft)}h!`)}</strong>
-            <div class="card-sub">${L(`Закупите ${nextTireLbl} шины на склад заранее.`, `Stock ${nextTireLbl} tires in Warehouse ahead of time.`)}</div>
-          </div>
-          <button class="btn ghost" data-action="open-hub" data-hub="supply" data-sub="warehouse">${L('Склад', 'Warehouse')}</button>
-        </div>
-      `;
-    } else {
-      tireWarnEl.innerHTML = '';
-    }
-  }
-
-  // 2.6 Срочный инцидент директора
-  const incEl = document.getElementById('incident-alert-banner');
-  if (incEl) {
-    const inc = state.director?.activeIncident;
-    if (inc) {
-      const pct = Math.max(0, Math.min(100, Math.round((inc.remainingSec / Math.max(1, inc.totalSec)) * 100)));
-      const btns = inc.choices
-        .map((c, idx) => `<button class="btn ${idx === 0 ? 'amber' : 'ghost'}" style="flex:1" data-action="resolve-incident" data-idx="${idx}">${escapeHtml(L(c.ru, c.en))}</button>`)
-        .join('');
-      incEl.innerHTML = `
-        <div class="raise-alert-card incident">
-          <div class="raise-alert-top">
-            <strong>${svgIcon('alert', 16)} ${L('РЕШЕНИЕ ДИРЕКТОРА:', 'DIRECTOR CALL:')} ${escapeHtml(L(inc.ru, inc.en))}</strong>
-            <span class="pill bad">${Math.ceil(inc.remainingSec)}с</span>
-          </div>
-          <div class="raise-alert-sub">${escapeHtml(L(inc.descRu, inc.descEn))} (${L('Пропусков:', 'Missed:')} ${state.director.ignoredCount}/${CONFIG.DIRECTOR.MAX_IGNORED_BEFORE_FREEZE})</div>
-          <div class="stat-bar-track"><div class="stat-bar-fill warn" style="width:${pct}%"></div></div>
-          <div class="btn-row">${btns}</div>
-        </div>
-      `;
-    } else {
-      incEl.innerHTML = '';
-    }
-  }
-
-  // 2.7 Требование повышения зарплаты
-  const raiseEl = document.getElementById('raise-alert-banner');
-  if (raiseEl) {
-    const demand = (state.raiseDemands || [])[0];
-    if (demand) {
-      const pct = Math.max(0, Math.min(100, Math.round((demand.remainingSec / Math.max(1, demand.totalSec)) * 100)));
-      raiseEl.innerHTML = `
-        <div class="raise-alert-card">
-          <div class="raise-alert-top">
-            <strong>${svgIcon('alert', 16)} ${escapeHtml(demand.name)} (${escapeHtml(demand.roleTitle)}) ${L('требует прибавку!', 'demands a raise!')}</strong>
-            <span class="pill bad">${Math.ceil(demand.remainingSec)}с</span>
-          </div>
-          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ₽/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
-          <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
-          <div class="btn-row">
-            <button class="btn emerald" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить зарплату', 'Approve Raise')}</button>
-            <button class="btn danger" data-action="reject-raise" data-id="${demand.id}">${L('Отказать', 'Decline')}</button>
-          </div>
-        </div>
-      `;
-    } else {
-      raiseEl.innerHTML = '';
-    }
-  }
+  // Единый слот верхних уведомлений (максимум 1 баннер одновременно)
+  renderTopNotifications();
 
   // 3. Плашка ручного поста / подмены при отлучке работника
   const alertPill = document.getElementById('bay-alert-pill');
@@ -861,24 +973,24 @@ export function renderHudAll() {
         c.serviceTask?.arrivedAtBay &&
         (c.status === 'awaiting_manual' || ((c.status === 'in_service' || c.status === 'in_repair') && c.serviceTask.pausedWorkerAway))
     );
+    let pillHtml = '';
     if (waitingCar) {
       const iconName = waitingCar.serviceTask.type === 'refuel' ? 'fuel' : waitingCar.serviceTask.type === 'wash' ? 'droplet' : waitingCar.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
-      alertPill.innerHTML = `
+      pillHtml = `
         <button class="bay-alert-btn" data-action="open-bay-minigame" data-car-id="${waitingCar.id}">
           ${svgIcon(iconName, 16)}
           <span>${L('Подменить на посту:', 'Cover bay manually:')} ${escapeHtml(getCarDisplayName(waitingCar))}</span>
         </button>
       `;
-    } else {
-      alertPill.innerHTML = '';
     }
+    setHtmlIfChanged(alertPill, 'bayPill', pillHtml);
   }
 
   // 4. 7 круговых датчиков склада
   const gaugesEl = document.getElementById('instrument-gauges');
   if (gaugesEl) {
     const circumference = 75.4;
-    gaugesEl.innerHTML = Object.values(CONFIG.WAREHOUSE.RESOURCES)
+    const gaugesHtml = Object.values(CONFIG.WAREHOUSE.RESOURCES)
       .map((res) => {
         const cur = Math.round(getResourceStock(res.id));
         const cap = getResourceCapacity(res.id);
@@ -902,6 +1014,7 @@ export function renderHudAll() {
         `;
       })
       .join('');
+    setHtmlIfChanged(gaugesEl, 'gauges', gaugesHtml);
   }
 
   // 5. Нижний док хабов
@@ -912,7 +1025,7 @@ export function renderHudAll() {
     const hasBroken = state.cars.some((c) => c.isBroken);
     const finesCount = (state.fines || []).length;
 
-    dockEl.innerHTML = `
+    setHtmlIfChanged(dockEl, 'dock', `
       <button class="dock-hub-btn ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
         ${svgIcon('taxi', 20)}
         <span>${L('Парк и База', 'Park & Base')}</span>
@@ -944,7 +1057,7 @@ export function renderHudAll() {
         ${svgIcon('empire', 20)}
         <span>${L('Компания', 'Company')}</span>
       </button>
-    `;
+    `);
   }
 }
 
@@ -2829,7 +2942,21 @@ function setupUiEvents() {
       }
       case 'dismiss-economy-banner': {
         dismissEconomyBanner();
-        renderEconomyEventBanner();
+        renderTopNotifications();
+        break;
+      }
+      case 'snooze-tire-warning': {
+        const st = getState();
+        st.runtime.tireWarnSnoozeUntilMs = Date.now() + (CONFIG.NOTIFICATIONS.TIRE_SNOOZE_REAL_SEC || 180) * 1000;
+        st.runtime.lastPopupBannerAtMs = Date.now();
+        renderTopNotifications();
+        break;
+      }
+      case 'dismiss-tire-soon': {
+        const st = getState();
+        st.runtime.dismissedTireSoonSeasonIdx = st.gameTime.seasonIndex;
+        st.runtime.lastPopupBannerAtMs = Date.now();
+        renderTopNotifications();
         break;
       }
       case 'upgrade-branch': {
@@ -2943,7 +3070,12 @@ function setupUiEvents() {
         break;
     }
 
-    if (consoleDirty) renderSideConsole();
+    if (consoleDirty) {
+      renderSideConsole();
+      renderHudAll();
+    } else if (hudDirty) {
+      renderHudAll();
+    }
   });
 
   document.addEventListener('input', (e) => {
@@ -3046,57 +3178,36 @@ export function initUi() {
     renderHudAll();
   });
 
-  subscribe('director_changed', () => {
-    renderHudAll();
+  const markDirty = () => {
+    hudDirty = true;
     consoleDirty = true;
+  };
+  subscribe('director_changed', markDirty);
+  subscribe('staff_changed', markDirty);
+  subscribe('zones_changed', markDirty);
+  subscribe('orders_changed', markDirty);
+  subscribe('fines_changed', markDirty);
+  subscribe('car_arrived_at_bay', markDirty);
+  subscribe('market_changed', markDirty);
+  subscribe('market_event_started', () => {
+    markDirty();
   });
-
-  subscribe('staff_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('zones_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('orders_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('fines_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('car_arrived_at_bay', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('market_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('market_event_started', (ev) => {
-    if (ev) {
-      showToast(`${L('Событие рынка:', 'Market news:')} ${L(ev.ru, ev.en)}`, ev.kind === 'crisis' || ev.kind === 'dumping' ? 'warn' : 'good');
-    }
-    consoleDirty = true;
-    renderHudAll();
-  });
+  subscribe('plot_ops_changed', markDirty);
+  subscribe('raise_demands_changed', markDirty);
+  subscribe('station_broken', markDirty);
+  subscribe('station_repaired', markDirty);
+  subscribe('trips_changed', markDirty);
 
   subscribe('economy_banner_started', () => {
     lastEcoBannerKey = '';
-    renderEconomyEventBanner();
-    renderHudAll();
+    lastEcoBannerSec = -1;
+    lastEcoBannerPct = -1;
+    renderTopNotifications();
+    hudDirty = true;
   });
 
   subscribe('economy_banner_changed', () => {
-    renderEconomyEventBanner();
+    renderTopNotifications();
   });
 
   subscribe('active_city_changed', () => {
@@ -3114,37 +3225,19 @@ export function initUi() {
     renderHudAll();
   });
 
-  subscribe('plot_ops_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('raise_demands_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('station_broken', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('station_repaired', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
-  subscribe('trips_changed', () => {
-    consoleDirty = true;
-    renderHudAll();
-  });
-
   subscribe('season_changed', ({ seasonIndex }) => {
-    const s = getCurrentSeasonConfig(seasonIndex);
-    const reqLbl = s.requiredTire === 'winter' ? L('Зимние шины', 'Winter tires') : L('Летние шины', 'Summer tires');
-    showToast(L(`Новый сезон: ${s.ru}! Требуются ${reqLbl}!`, `New season: ${s.en}! Equip ${reqLbl}!`), 'warn');
+    const st = getState();
+    st.runtime.tireWarnSnoozeUntilMs = 0;
+    st.runtime.dismissedTireSoonSeasonIdx = -1;
+    if (countCarsWithWrongSeasonTires() === 0) {
+      const s = getCurrentSeasonConfig(seasonIndex);
+      const reqLbl = s.requiredTire === 'winter' ? L('Зимние шины', 'Winter tires') : L('Летние шины', 'Summer tires');
+      showToast(L(`Новый сезон: ${s.ru}! Требуются ${reqLbl}!`, `New season: ${s.en}! Equip ${reqLbl}!`), 'warn');
+    }
     renderHudAll();
   });
+
+  window.addEventListener('resize', syncHudBannerTopOffset);
 
   onLangChange(() => {
     renderHudAll();
@@ -3164,20 +3257,41 @@ export function initUi() {
 }
 
 export function tickUi(realDtSec) {
-  if (getState().runtime.eventBanner) {
-    renderEconomyEventBanner();
+  const state = getState();
+  if (
+    state.runtime.eventBanner ||
+    state.director?.activeIncident ||
+    (state.raiseDemands && state.raiseDemands.length > 0)
+  ) {
+    renderTopNotifications();
   }
-  hudTickerSec += realDtSec;
-  if (hudTickerSec < 0.35 && !consoleDirty) return;
 
-  if (hudTickerSec >= 0.35) {
+  const isPaused = Boolean(state.runtime.isPaused);
+  hudDirtyCooldownSec += realDtSec;
+  if (!isPaused) {
+    hudTickerSec += realDtSec;
+  }
+
+  let shouldRenderHud = false;
+  let shouldRenderConsole = consoleDirty;
+
+  if (hudDirty && hudDirtyCooldownSec >= 0.20) {
+    shouldRenderHud = true;
+  } else if (!isPaused && hudTickerSec >= 0.50) {
     hudTickerSec = 0;
+    shouldRenderHud = true;
+    shouldRenderConsole = true;
+  }
+
+  if (shouldRenderHud) {
     renderHudAll();
   }
 
-  const focusedTag = document.activeElement?.tagName;
-  const interactingInput = focusedTag === 'SELECT' || focusedTag === 'INPUT';
-  if (getState().runtime.activeModal && !interactingInput && !pointerDownInConsole) {
-    renderSideConsole();
+  if (shouldRenderConsole && state.runtime.activeModal) {
+    const focusedTag = document.activeElement?.tagName;
+    const interactingInput = focusedTag === 'SELECT' || focusedTag === 'INPUT';
+    if (!interactingInput && !pointerDownInConsole) {
+      renderSideConsole();
+    }
   }
 }
