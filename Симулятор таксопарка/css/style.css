@@ -182,6 +182,36 @@ input:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.taxi-beacon-pin.free,
+.taxi-beacon-pin.nodriver,
+.taxi-beacon-pin.resting {
+  pointer-events: auto;
+  cursor: pointer;
+  border: none;
+  min-height: 32px;
+  padding: 5px 13px;
+}
+
+.taxi-beacon-pin.free {
+  background: var(--emerald-free);
+  color: #042f1e;
+}
+.taxi-beacon-pin.free:hover {
+  filter: brightness(1.08);
+}
+
+.taxi-beacon-pin.nodriver {
+  background: var(--surface-solid);
+  color: var(--amber-bright);
+  border-bottom: 2px solid var(--amber-primary);
+}
+
+.taxi-beacon-pin.resting {
+  background: var(--surface-solid);
+  color: var(--text-secondary);
+  border-bottom: 2px solid rgba(154, 160, 173, 0.5);
+}
+
 .scene-float-text {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -351,7 +381,9 @@ input:focus-visible {
   position: absolute;
   top: 72px;
   right: 14px;
-  width: 276px;
+  width: 296px;
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -426,11 +458,16 @@ input:focus-visible {
 }
 
 /* Рация заказов */
+.radio-feed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .radio-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  gap: 6px;
   font-size: 11px;
   font-weight: 800;
   color: var(--text-secondary);
@@ -456,7 +493,12 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 6px;
+}
+.radio-op-btn {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 .radio-route {
   font-size: 12px;
@@ -787,6 +829,9 @@ input:focus-visible {
   border-radius: 6px;
   font-size: 10.5px;
   font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 .pill.economy { background: rgba(255, 184, 0, 0.18); color: var(--amber-bright); }
 .pill.comfort, .pill.comfort_plus { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
@@ -870,8 +915,7 @@ input:focus-visible {
   width: 100%;
 }
 
-.ui-select,
-.ui-range {
+.ui-select {
   min-height: 38px;
   background: var(--surface-solid);
   color: var(--text-primary);
@@ -880,10 +924,165 @@ input:focus-visible {
   padding: 6px 9px;
   font-size: 12.5px;
 }
-.ui-range {
-  width: 100%;
-  accent-color: var(--amber-primary);
+
+/* Заметные ползунки тарифов и кнопки − / + */
+.range-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
+.stepper-btn {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.range-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.range-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ui-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 184, 0, 0.4);
+  background: linear-gradient(90deg, var(--amber-primary) 0%, var(--amber-primary) var(--pct, 50%), #2c3342 var(--pct, 50%), #2c3342 100%);
+  cursor: pointer;
+  padding: 0;
+}
+.ui-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--amber-primary);
+  border: 3px solid #121316;
+  box-shadow: 0 0 0 2px rgba(255, 184, 0, 0.55), 0 3px 10px rgba(0, 0, 0, 0.65);
+  cursor: grab;
+}
+.ui-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--amber-primary);
+  border: 3px solid #121316;
+  box-shadow: 0 0 0 2px rgba(255, 184, 0, 0.55), 0 3px 10px rgba(0, 0, 0, 0.65);
+  cursor: grab;
+}
+
+/* Промо-блок выплаты за рекламу в Банке */
+@keyframes cashCtaPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 184, 0, 0.45); }
+  50% { box-shadow: 0 0 0 6px rgba(255, 184, 0, 0); }
+}
+.ad-cash-hero {
+  background: linear-gradient(135deg, rgba(255, 184, 0, 0.16), rgba(16, 185, 129, 0.14));
+  border: 1.5px solid var(--amber-primary);
+  border-radius: var(--radius-card);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 8px 24px rgba(255, 184, 0, 0.14);
+}
+.ad-hero-kicker {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: var(--amber-bright);
+  text-transform: uppercase;
+}
+.ad-hero-amount {
+  font-size: 20px;
+  font-weight: 900;
+  color: #6ee7b7;
+  font-variant-numeric: tabular-nums;
+}
+.btn.ad-hero-cta {
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 900;
+  background: linear-gradient(90deg, #ffb800, #ffd14d);
+  border-color: #ffe07d;
+  color: #121316;
+  animation: cashCtaPulse 2.1s ease-in-out infinite;
+}
+.btn.ad-hero-cta:disabled {
+  background: var(--surface-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+  animation: none;
+}
+.tab-dot-badge {
+  background: var(--emerald-free);
+  color: #042f1e;
+  border-radius: 999px;
+  padding: 1px 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+/* Таблица рейтинга игроков */
+.lb-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.lb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--surface-elevated);
+  font-size: 12px;
+}
+.lb-row.me {
+  background: rgba(255, 184, 0, 0.16);
+  border: 1px solid rgba(255, 184, 0, 0.5);
+  font-weight: 800;
+  color: var(--amber-bright);
+}
+.lb-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.lb-name-wrap span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-rank {
+  min-width: 26px;
+  text-align: center;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 900;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+.lb-rank.r1 { background: #ffb800; color: #121316; }
+.lb-rank.r2 { background: #cbd5e1; color: #121316; }
+.lb-rank.r3 { background: #d97706; color: #121316; }
 
 /* Таблица P&L и почасовой график */
 .pnl-list {
@@ -1098,6 +1297,65 @@ input:focus-visible {
   background: var(--emerald-free);
   border-color: #6ee7b7;
   color: #042f1e;
+}
+
+/* Мини-игры поездок (5 режимов по 10с) */
+.mg-ride-stats {
+  margin: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-solid);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.mg-ride-canvas {
+  margin: 0 16px;
+  width: calc(100% - 32px);
+  height: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  touch-action: none;
+  background: #14171f;
+}
+.mg-qte-grid {
+  margin: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.mg-luggage-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.mg-fork-lanes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.mg-lane-card {
+  padding: 10px 6px;
+  border-radius: var(--radius-sm);
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  border: 1.5px solid var(--border-subtle);
+}
+.mg-lane-card.jam {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+.mg-lane-card.clear {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: var(--emerald-free);
+  color: #6ee7b7;
 }
 
 /* Тост-индикатор */

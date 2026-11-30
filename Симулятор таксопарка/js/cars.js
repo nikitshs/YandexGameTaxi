@@ -235,6 +235,7 @@ export function buyNewCar(catalogKey) {
     defectRevealed: true,
     isBroken: false,
     status: 'idle',
+    inCity: false,
     serviceTask: null,
     purchasePrice: item.price,
     dailyUpkeep: classCfg.dailyUpkeep
@@ -294,6 +295,7 @@ export function buyUsedCar(offerId) {
     defectRevealed: hasWorkshopDiagnostic() || offer.defectRevealed,
     isBroken: false,
     status: 'idle',
+    inCity: false,
     serviceTask: null,
     purchasePrice: offer.price,
     dailyUpkeep: classCfg.dailyUpkeep
@@ -395,6 +397,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
 
     updateCar(car.id, (c) => {
       c.status = actualType === 'repair' ? 'in_repair' : 'in_service';
+      c.inCity = false;
       c.serviceTask = {
         type: actualType,
         zoneId,
@@ -409,6 +412,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
     // На посту нет сотрудника — машина встаёт в бокс и ждёт тактильной мини-механики от игрока!
     updateCar(car.id, (c) => {
       c.status = 'awaiting_manual';
+      c.inCity = false;
       c.serviceTask = {
         type: actualType,
         zoneId,
@@ -668,12 +672,38 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
   return brokeNow;
 }
 
+export function doesCarNeedBaseService(car) {
+  if (!car) return false;
+  if (car.isBroken) return true;
+  if (car.fuel < CONFIG.CARS.THRESHOLDS.AUTO_REFUEL_BELOW) return true;
+  if (car.cleanliness < CONFIG.CARS.THRESHOLDS.AUTO_WASH_BELOW) return true;
+  if (Math.min(car.parts.engine, car.parts.suspension, car.tires.condition) < CONFIG.CARS.THRESHOLDS.AUTO_MAINT_BELOW) {
+    return true;
+  }
+  const season = getCurrentSeasonConfig();
+  if (season.id === 'winter' && car.tires.type !== 'winter') return true;
+  if (season.id === 'summer' && car.tires.type === 'winter') return true;
+  return false;
+}
+
 function autoDispatchIdleCarsToBays() {
   const state = getState();
   const season = getCurrentSeasonConfig();
+  const operatorActive = getStaffLevel('dispatcher') >= 1 && state.settings.autoAssignOrders !== false;
 
   for (const car of state.cars) {
     if (car.status !== 'idle') continue;
+
+    if (car.inCity) {
+      const assignedDrv = state.drivers.find((d) => d.assignedCarId === car.id);
+      const keepInCity =
+        operatorActive &&
+        !state.upkeepHalted &&
+        !doesCarNeedBaseService(car) &&
+        Boolean(assignedDrv && assignedDrv.status === 'working' && assignedDrv.currentStamina > 0.25);
+      if (keepInCity) continue;
+      car.inCity = false;
+    }
 
     // 1. Поломка — сразу на пост СТО
     if (car.isBroken) {

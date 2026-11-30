@@ -12,6 +12,32 @@ import { L, formatNumber } from './i18n.js';
 import { hasResearch } from './tycoon.js';
 import { playSfx } from './audio.js';
 
+let buildSoundAcc = 0;
+
+function completeZoneConstruction(z, state = getState()) {
+  const cfg = getZoneConfig(z.id);
+  z.level = z.targetLevel;
+  z.isConstructing = false;
+  z.buildRemainingSec = 0;
+
+  if (z.id === 'workshop' && z.level >= 2) {
+    for (const car of state.cars) {
+      car.defectRevealed = true;
+    }
+  }
+
+  playSfx('service_done');
+  if (cfg) {
+    pushFloatingFeedback({
+      text: `${cfg.icon} ${L(cfg.ru, cfg.en)} — ${L('Ур.', 'Lvl')} ${z.level}!`,
+      subtext: L('Строительство завершено', 'Construction complete'),
+      color: '#4ade80'
+    });
+  }
+  emitEvent('zone_completed', { zoneId: z.id, level: z.level });
+  emitEvent('zones_changed', { zoneId: z.id });
+}
+
 export function getZoneConfig(zoneId) {
   return CONFIG.ZONES[zoneId] || null;
 }
@@ -119,7 +145,7 @@ export function startZoneUpgrade(zoneId) {
   z.buildTotalSec = durationSec;
   z.investedCost = (z.investedCost || 0) + check.cost;
 
-  playSfx('click');
+  playSfx('build_work');
   pushFloatingFeedback({
     text: `🏗️ ${L(cfg.ru, cfg.en)} → ${L('Ур.', 'Lvl')} ${check.nextLevel}`,
     subtext: `${durationSec} ${L('сек', 's')}`,
@@ -130,22 +156,22 @@ export function startZoneUpgrade(zoneId) {
 }
 
 export function hasAnyActiveConstruction() {
-  return Object.values(getState().zones).some((z) => z.isConstructing && z.buildRemainingSec > 1);
+  return Object.values(getState().zones).some((z) => z.isConstructing && z.buildRemainingSec > 0);
 }
 
 export function applyAdSpeedupToConstructions() {
+  const state = getState();
   let count = 0;
-  for (const z of Object.values(getState().zones)) {
-    if (z.isConstructing && z.buildRemainingSec > 0) {
-      z.buildRemainingSec = Math.max(0.5, z.buildRemainingSec * 0.45);
+  for (const z of Object.values(state.zones)) {
+    if (z.isConstructing) {
+      completeZoneConstruction(z, state);
       count += 1;
     }
   }
   if (count > 0) {
-    emitEvent('zones_changed', { speedup: true });
     pushFloatingFeedback({
-      text: L('⚡ Стройка ускорена!', '⚡ Construction sped up!'),
-      color: '#fbbf24'
+      text: L('🏗️ Стройка завершена мгновенно!', '🏗️ Construction finished instantly!'),
+      color: '#4ade80'
     });
   }
   return count;
@@ -217,30 +243,24 @@ export function tickBuildings(dtSec, dtGameHours) {
   const state = getState();
 
   // 1. Завершение строек и апгрейдов зон 3D-территории
+  let anyConstructing = false;
   for (const z of Object.values(state.zones)) {
     if (!z.isConstructing) continue;
+    anyConstructing = true;
     z.buildRemainingSec -= dtSec;
     if (z.buildRemainingSec <= 0) {
-      const cfg = getZoneConfig(z.id);
-      z.level = z.targetLevel;
-      z.isConstructing = false;
-      z.buildRemainingSec = 0;
-
-      if (z.id === 'workshop' && z.level >= 2) {
-        for (const car of state.cars) {
-          car.defectRevealed = true;
-        }
-      }
-
-      playSfx('service_done');
-      pushFloatingFeedback({
-        text: `${cfg.icon} ${L(cfg.ru, cfg.en)} — ${L('Ур.', 'Lvl')} ${z.level}!`,
-        subtext: L('Строительство завершено', 'Construction complete'),
-        color: '#4ade80'
-      });
-      emitEvent('zone_completed', { zoneId: z.id, level: z.level });
-      emitEvent('zones_changed', { zoneId: z.id });
+      completeZoneConstruction(z, state);
     }
+  }
+
+  if (anyConstructing) {
+    buildSoundAcc += dtSec;
+    if (buildSoundAcc >= 2.4) {
+      buildSoundAcc = 0;
+      playSfx('build_work');
+    }
+  } else {
+    buildSoundAcc = 0;
   }
 
   // 2. Почасовая зарплата персонала базы

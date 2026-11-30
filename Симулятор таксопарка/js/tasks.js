@@ -16,7 +16,7 @@ import {
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
 import { calculateParkValuation, formatRubles } from './economy.js';
-import { getZoneLevel, getBaseStaffHiredCount } from './buildings.js';
+import { getZoneLevel, getBaseStaffHiredCount, getStaffLevel } from './buildings.js';
 import { fillAllWarehouseToMax } from './warehouse.js';
 import { getMarketingBonuses, getNetworkSummary } from './tycoon.js';
 import { isElectricCar, findBestCarForInstantAdRepair, applyInstantAdRepair } from './cars.js';
@@ -54,8 +54,8 @@ function readQuestMetric(metric) {
       return state.cars.filter((c) => isElectricCar(c)).length;
     case 'research_count':
       return Object.keys(state.research).length;
-    case 'has_auto_dispatch':
-      return state.research.auto_dispatch ? 1 : 0;
+    case 'has_operator':
+      return getStaffLevel('dispatcher') >= 1 ? 1 : 0;
     case 'branches_total_levels':
       return getNetworkSummary().totalLevels;
     default:

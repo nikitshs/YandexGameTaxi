@@ -14,6 +14,7 @@ import {
   setOrderSpawnTimer,
   addActiveTrip,
   removeActiveTrip,
+  setActiveMiniGame,
   tickAggregatorTimers,
   adjustMoney,
   pushPassengerRating,
@@ -33,7 +34,8 @@ import {
   checkCarReadyForTrip,
   isElectricCar,
   evaluateTireSeasonFit,
-  applyTripStepWearToCar
+  applyTripStepWearToCar,
+  doesCarNeedBaseService
 } from './cars.js';
 import { getDriverAssignedToCar, isDriverTired, getDriverSpeedFactor } from './drivers.js';
 import { getZoneLevel, getStaffLevel } from './buildings.js';
@@ -49,6 +51,21 @@ import { checkAllAchievements } from './tasks.js';
 import { playSfx } from './audio.js';
 
 let autoAssignAccumulatorSec = 0;
+let rideModeBag = [];
+
+function pickNextRideMiniGameMode(lastMode) {
+  if (rideModeBag.length === 0) {
+    rideModeBag = ['slalom', 'trunk', 'traffic', 'parking', 'navigator'];
+    for (let i = rideModeBag.length - 1; i > 0; i -= 1) {
+      const j = randomInt(0, i);
+      [rideModeBag[i], rideModeBag[j]] = [rideModeBag[j], rideModeBag[i]];
+    }
+    if (rideModeBag[0] === lastMode) {
+      [rideModeBag[0], rideModeBag[rideModeBag.length - 1]] = [rideModeBag[rideModeBag.length - 1], rideModeBag[0]];
+    }
+  }
+  return rideModeBag.shift();
+}
 
 function randomRange(min, max) {
   return min + Math.random() * (max - min);
@@ -82,11 +99,17 @@ export function isVipUnlocked() {
 }
 
 export function isAutoDispatchUnlocked() {
-  return hasResearch('auto_dispatch');
+  return getStaffLevel('dispatcher') >= 1;
 }
 
 export function isAutoDispatchActive() {
   return isAutoDispatchUnlocked() && getState().settings.autoAssignOrders !== false;
+}
+
+export function estimateOrderDurationSec(distanceKm, speedFactor = 1.14) {
+  const baseSec = CONFIG.ORDERS.BASE_TRIP_SEC || 4.0;
+  const raw = (baseSec + distanceKm * CONFIG.ORDERS.REAL_SEC_PER_KM) / Math.max(0.5, speedFactor);
+  return Math.max(8.0, Math.round(raw * 10) / 10);
 }
 
 export function canCarTakeOrderClass(car, order) {
@@ -315,9 +338,13 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   removeOrder(orderId);
 
   const speedFactor = getDriverSpeedFactor(driver) * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
-  const durationSec = Math.max(3.5, Math.round(((order.distanceKm * CONFIG.ORDERS.REAL_SEC_PER_KM) / speedFactor) * 10) / 10);
+  const isManualRide = Boolean(driver.isPlayer);
+  const durationSec = isManualRide ? 10.0 : estimateOrderDurationSec(order.distanceKm, speedFactor);
 
-  updateCar(car.id, { status: 'on_trip' });
+  updateCar(car.id, (c) => {
+    c.status = 'on_trip';
+    if (isManualRide) c.inCity = false;
+  });
 
   const trip = {
     id: generateId('trip'),
@@ -333,6 +360,9 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
       speed: driver.speed,
       wasTiredAtStart: isDriverTired(driver)
     },
+    isManualRide,
+    manualMistakes: 0,
+    manualBonusMult: isManualRide ? 1.5 : 1.0,
     elapsedSec: 0,
     durationSec,
     kmDrivenSoFar: 0,
@@ -341,10 +371,60 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
 
   addActiveTrip(trip);
   if (manualClick) playSfx('click');
+
+  if (isManualRide) {
+    const rideMode = pickNextRideMiniGameMode(state.runtime.lastRideMiniGameMode);
+    state.runtime.lastRideMiniGameMode = rideMode;
+    setActiveMiniGame({
+      kind: 'ride',
+      rideMode,
+      tripId: trip.id,
+      carId: car.id,
+      order
+    });
+    return { ok: true, trip, startedMiniGame: true };
+  }
+
   return { ok: true, trip };
 }
 
-export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown }) {
+export function completeManualRide(tripId, { mistakes = 0 } = {}) {
+  const state = getState();
+  const trip = state.activeTrips.find((t) => t.id === tripId);
+  if (!trip) return false;
+  const car = getCarById(trip.carId);
+
+  if (state.runtime.activeMiniGame?.tripId === tripId) {
+    setActiveMiniGame(null);
+  }
+
+  if (car) {
+    const dtGameHours = Math.max(0.05, trip.order.distanceKm * 0.045 * (1 + mistakes * 0.12));
+    const brokeNow = applyTripStepWearToCar(car, trip.order.distanceKm, trip.driverSnapshot.skill, dtGameHours);
+    if (brokeNow) trip.brokeDown = true;
+  }
+
+  trip.manualMistakes = Math.max(0, Number(mistakes) || 0);
+  trip.manualBonusMult = trip.manualMistakes >= 2 ? 1.2 : 1.5;
+  finalizeTrip(trip);
+  return true;
+}
+
+export function cancelManualRide(tripId) {
+  const state = getState();
+  const trip = removeActiveTrip(tripId);
+  if (!trip) return false;
+  updateCar(trip.carId, { status: 'idle', inCity: false });
+  if (state.orders.length < getMaxOrderQueueSize() && trip.order) {
+    addOrder(trip.order, { silent: true });
+  }
+  if (state.runtime.activeMiniGame?.tripId === tripId) {
+    setActiveMiniGame(null);
+  }
+  return true;
+}
+
+export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown, manualMistakes = 0 }) {
   const r = CONFIG.ORDERS.RATING;
   let score = r.BASE_SCORE;
   const reasons = [];
@@ -390,6 +470,10 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown 
     score -= r.PENALTY_NIGHT_UNPLEASANT;
     reasons.push(L('ночной пассажир', 'grumpy passenger'));
   }
+  if (manualMistakes > 0) {
+    score -= Math.min(2.0, manualMistakes * 0.45);
+    reasons.push(L('ошибки в пути', 'driving errors'));
+  }
 
   score += randomRange(-r.NOISE_AMPLITUDE, r.NOISE_AMPLITUDE);
 
@@ -400,10 +484,11 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown 
 
 function finalizeTrip(trip) {
   removeActiveTrip(trip.id);
+  const state = getState();
   const car = getCarById(trip.carId);
   if (!car) return;
 
-  const liveDriver = getState().drivers.find((d) => d.id === trip.driverId);
+  const liveDriver = state.drivers.find((d) => d.id === trip.driverId);
   if (liveDriver && isDriverTired(liveDriver)) {
     trip.driverSnapshot.wasTiredAtStart = true;
   }
@@ -412,13 +497,14 @@ function finalizeTrip(trip) {
     car,
     driverSnapshot: trip.driverSnapshot,
     order: trip.order,
-    brokeDown: trip.brokeDown
+    brokeDown: trip.brokeDown,
+    manualMistakes: trip.manualMistakes || 0
   });
 
   pushPassengerRating(score);
 
   if (trip.brokeDown) {
-    updateCar(car.id, { isBroken: true, status: 'idle' });
+    updateCar(car.id, { isBroken: true, status: 'idle', inCity: false });
     incrementDailyTripCounters({ broken: true });
     playSfx('breakdown');
     pushFloatingFeedback({
@@ -429,11 +515,19 @@ function finalizeTrip(trip) {
     return;
   }
 
-  updateCar(car.id, { status: 'idle' });
+  const stayInCityWithOperator =
+    !trip.driverSnapshot.isPlayer &&
+    isAutoDispatchActive() &&
+    !state.upkeepHalted &&
+    !doesCarNeedBaseService(car) &&
+    Boolean(liveDriver && liveDriver.assignedCarId === car.id && liveDriver.status === 'working' && liveDriver.currentStamina > 0.25);
+
+  updateCar(car.id, { status: 'idle', inCity: stayInCityWithOperator });
 
   const totalMult = getTotalRevenueMultiplier();
   const parkTake = getParkTakeRateForTrip(trip.driverSnapshot.isPlayer);
-  const payout = Math.max(40, Math.round(trip.order.fare * parkTake * totalMult));
+  const manualMult = trip.isManualRide ? (trip.manualBonusMult || 1.5) : 1.0;
+  const payout = Math.max(40, Math.round(trip.order.fare * parkTake * totalMult * manualMult));
 
   adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });
 
@@ -446,11 +540,12 @@ function finalizeTrip(trip) {
 
   checkAllAchievements();
   playSfx('cash');
+  const bonusLabel = trip.isManualRide ? ` (×${manualMult.toFixed(1)})` : '';
   pushFloatingFeedback({
-    text: `+${formatRubles(payout)} • ${score.toFixed(1)}★`,
+    text: `+${formatRubles(payout)}${bonusLabel} • ${score.toFixed(1)}★`,
     subtext: reasons.length > 0 ? reasons[0] : getCarDisplayName(car),
     color: score >= 4.5 ? '#4ade80' : score >= 3.5 ? '#fbbf24' : '#f87171',
-    worldPos: { x: 2.5, y: 0, z: 7.5 }
+    worldPos: stayInCityWithOperator ? null : { x: 2.5, y: 0, z: 7.5 }
   });
 }
 
@@ -460,7 +555,8 @@ function tryAutoDispatchOrders() {
 
   const sortedOrders = [...state.orders].sort((a, b) => b.fare - a.fare);
   for (const order of sortedOrders) {
-    const crew = findEligibleCrewForOrder(order, { allowPlayer: true });
+    // Оператор раздаёт заказы только наёмным водителям, не перебивая владельца за рулём
+    const crew = findEligibleCrewForOrder(order, { allowPlayer: false });
     if (crew) {
       acceptOrderById(order.id, { manualClick: false });
     }
@@ -502,6 +598,7 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
 
   for (let i = state.activeTrips.length - 1; i >= 0; i -= 1) {
     const trip = state.activeTrips[i];
+    if (trip.isManualRide) continue;
     const car = getCarById(trip.carId);
     if (!car) {
       removeActiveTrip(trip.id);

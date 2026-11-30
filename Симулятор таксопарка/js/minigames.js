@@ -13,17 +13,22 @@ import {
 import { L } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { completeCarBayService } from './cars.js';
+import { completeManualRide, cancelManualRide } from './orders.js';
 import { playSfx } from './audio.js';
 
 let rootEl = null;
 let session = null;
 
 function closeMiniGameModal() {
+  const prev = session;
   session = null;
   setActiveMiniGame(null);
   if (rootEl) {
     rootEl.style.display = 'none';
     rootEl.innerHTML = '';
+  }
+  if (prev && prev.kind === 'ride' && !prev.finished && prev.tripId) {
+    cancelManualRide(prev.tripId);
   }
 }
 
@@ -86,6 +91,8 @@ function startSessionFromState(mg) {
       finished: false
     };
     renderWashMiniGameShell();
+  } else if (mg.kind === 'ride') {
+    startRideMiniGame(mg, car);
   } else {
     session = {
       kind: 'repair',
@@ -447,11 +454,45 @@ export function initMiniGames() {
     if (e.target.closest('[data-mg-action="close"]')) {
       playSfx('click');
       closeMiniGameModal();
+      return;
+    }
+    const actEl = e.target.closest('[data-ride-act]');
+    if (actEl && session?.kind === 'ride' && !session.finished) {
+      handleRideAction(actEl.getAttribute('data-ride-act'), actEl.getAttribute('data-val'));
     }
   });
 
   window.addEventListener('keydown', (e) => {
     if (!session || session.finished) return;
+    if (session.kind === 'ride') {
+      if (e.code === 'Escape') {
+        closeMiniGameModal();
+        return;
+      }
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        if (session.rideMode === 'slalom') session.targetX = Math.max(46, session.targetX - 46);
+        else if (session.rideMode === 'navigator' && !e.repeat) handleRideAction('fork', '0');
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        if (session.rideMode === 'slalom') session.targetX = Math.min(334, session.targetX + 46);
+        else if (session.rideMode === 'navigator' && !e.repeat) handleRideAction('fork', '2');
+      } else if ((e.code === 'ArrowUp' || e.code === 'KeyW') && session.rideMode === 'navigator' && !e.repeat) {
+        e.preventDefault();
+        handleRideAction('fork', '1');
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        if (session.rideMode === 'traffic') session.gasHeld = true;
+        else if (session.rideMode === 'parking') session.gasHeld = true;
+        else if (session.rideMode === 'trunk' && !e.repeat) triggerCurrentTrunkStep();
+      } else if ((e.code === 'ArrowDown' || e.code === 'ShiftLeft') && session.rideMode === 'parking') {
+        e.preventDefault();
+        session.brakeHeld = true;
+        session.gasHeld = false;
+      }
+      return;
+    }
+
     if (e.code === 'Space') {
       e.preventDefault();
       if (session.kind === 'refuel' && !session.holding) {
@@ -470,7 +511,11 @@ export function initMiniGames() {
 
   window.addEventListener('keyup', (e) => {
     if (!session || session.finished) return;
-    if (e.code === 'Space' && session.kind === 'refuel') {
+    if (session.kind === 'ride' && e.code === 'Space') {
+      session.gasHeld = false;
+    } else if (session.kind === 'ride' && (e.code === 'ArrowDown' || e.code === 'ShiftLeft')) {
+      session.brakeHeld = false;
+    } else if (e.code === 'Space' && session.kind === 'refuel') {
       e.preventDefault();
       releaseRefuelNozzle();
     }
@@ -479,10 +524,520 @@ export function initMiniGames() {
   subscribe('minigame_changed', startSessionFromState);
 }
 
+// --- 5 МИНИ-ИГР ПО 10 СЕКУНД ДЛЯ РУЧНОЙ ПОЕЗДКИ ВЛАДЕЛЬЦА (ВЫПЛАТА ×1.5) ---
+
+function rideStatsBarHtml(remSec, mistakes) {
+  const mult = mistakes >= 2 ? '×1.2' : '×1.5';
+  return `
+    <div class="mg-ride-stats">
+      <span id="mg-ride-timer">${L('В пути:', 'Time:')} <b>${Math.max(0, remSec).toFixed(1)}s</b></span>
+      <span id="mg-ride-mistakes">${L('Ошибки:', 'Errors:')} <b>${mistakes}</b></span>
+      <span id="mg-ride-mult" class="pill ${mistakes >= 2 ? 'warn' : 'good'}">${L('Бонус', 'Bonus')} ${mult}</span>
+    </div>
+  `;
+}
+
+function updateRideStatsDom() {
+  if (!rootEl || !session || session.kind !== 'ride') return;
+  const rem = Math.max(0, session.duration - session.elapsed);
+  const tEl = rootEl.querySelector('#mg-ride-timer b');
+  const mEl = rootEl.querySelector('#mg-ride-mistakes b');
+  const xEl = rootEl.querySelector('#mg-ride-mult');
+  if (tEl) tEl.textContent = `${rem.toFixed(1)}s`;
+  if (mEl) mEl.textContent = String(session.mistakes);
+  if (xEl) {
+    const mult = session.mistakes >= 2 ? '×1.2' : '×1.5';
+    xEl.textContent = `${L('Бонус', 'Bonus')} ${mult}`;
+    xEl.className = `pill ${session.mistakes >= 2 ? 'warn' : 'good'}`;
+  }
+}
+
+function finishRideSession() {
+  if (!session || session.kind !== 'ride' || session.finished) return;
+  session.finished = true;
+  completeManualRide(session.tripId, { mistakes: session.mistakes });
+}
+
+function startRideMiniGame(mg, car) {
+  const carName = getCarDisplayName(car);
+  const route = mg.order ? `${mg.order.from} → ${mg.order.to}` : carName;
+  const mode = mg.rideMode || 'slalom';
+
+  if (mode === 'slalom') {
+    session = {
+      kind: 'ride', rideMode: 'slalom', tripId: mg.tripId, carId: car.id, carName, route,
+      elapsed: 0, duration: 10.0, mistakes: 0, finished: false,
+      carX: 190, targetX: 190, spawnAcc: 0, hitInvuln: 0, obstacles: []
+    };
+    renderRideShell(L('Объезд препятствий', 'Obstacle Slalom'), `
+      <canvas id="mg-ride-canvas" class="mg-ride-canvas" width="380" height="205"></canvas>
+      <div class="mg-hint">${L('Двигайте мышкой, пальцем или ← / → чтобы объезжать конусы и ямы', 'Move mouse, touch or ← / → to dodge cones & potholes')}</div>
+    `);
+    const cvs = rootEl.querySelector('#mg-ride-canvas');
+    const moveCar = (e) => {
+      if (!session || session.finished) return;
+      const r = cvs.getBoundingClientRect();
+      session.targetX = Math.max(46, Math.min(334, ((e.clientX - r.left) / Math.max(1, r.width)) * 380));
+    };
+    cvs?.addEventListener('pointerdown', (e) => { e.preventDefault(); moveCar(e); });
+    cvs?.addEventListener('pointermove', moveCar);
+  } else if (mode === 'trunk') {
+    session = {
+      kind: 'ride', rideMode: 'trunk', tripId: mg.tripId, carId: car.id, carName, route,
+      elapsed: 0, duration: 10.0, mistakes: 0, finished: false,
+      step: 0, bagsLoaded: [false, false, false]
+    };
+    renderTrunkQteBody();
+  } else if (mode === 'traffic') {
+    session = {
+      kind: 'ride', rideMode: 'traffic', tripId: mg.tripId, carId: car.id, carName, route,
+      elapsed: 0, duration: 12.0, mistakes: 0, finished: false,
+      pos: 20, speed: 0, gasHeld: false, flashRed: 0,
+      lights: [
+        { x: 245, phase: 0.4, crossed: false },
+        { x: 515, phase: 2.3, crossed: false },
+        { x: 785, phase: 1.2, crossed: false }
+      ]
+    };
+    renderRideShell(L('Зелёная волна (Светофоры)', 'Traffic Light Wave'), `
+      <canvas id="mg-ride-canvas" class="mg-ride-canvas" width="380" height="190"></canvas>
+      <div class="mg-hint">${L('Удерживайте ГАЗ на зелёный и притормаживайте перед красным светом', 'Hold GAS on green and stop before red lights')}</div>
+      <button class="mg-hold-btn" id="mg-gas-btn">${svgIcon('taxi', 16)} <span>${L('УДЕРЖИВАТЬ ГАЗ (ПРОБЕЛ)', 'HOLD GAS (SPACE)')}</span></button>
+    `);
+    bindHoldButton('#mg-gas-btn', 'gasHeld');
+  } else if (mode === 'parking') {
+    session = {
+      kind: 'ride', rideMode: 'parking', tripId: mg.tripId, carId: car.id, carName, route,
+      elapsed: 0, duration: 12.0, mistakes: 0, finished: false,
+      stopIndex: 0, carX: 28, speed: 0, targetX: 265, gasHeld: false, brakeHeld: false, msg: ''
+    };
+    renderRideShell(L('Точная подача к подъезду', 'Precision Curb Stop'), `
+      <canvas id="mg-ride-canvas" class="mg-ride-canvas" width="380" height="190"></canvas>
+      <div class="mg-hint" id="mg-park-hint">${L('Остановка 1/2 (Посадка): разгонитесь и остановитесь в жёлтой зоне!', 'Stop 1/2 (Pickup): roll forward & brake inside the yellow zone!')}</div>
+      <div class="btn-row" style="margin:0 16px;">
+        <button class="mg-hold-btn" style="flex:1;margin:0;" id="mg-gas-btn"><span>${L('ГАЗ', 'GAS')}</span></button>
+        <button class="btn danger" style="min-height:46px;flex:1;" id="mg-brake-btn"><span>${L('ТОРМОЗ', 'BRAKE')}</span></button>
+      </div>
+    `);
+    bindHoldButton('#mg-gas-btn', 'gasHeld');
+    bindHoldButton('#mg-brake-btn', 'brakeHeld');
+  } else {
+    // navigator
+    session = {
+      kind: 'ride', rideMode: 'navigator', tripId: mg.tripId, carId: car.id, carName, route,
+      elapsed: 0, duration: 10.0, mistakes: 0, finished: false,
+      forkIdx: 0, totalForks: 4, forkElapsed: 0, forkLimit: 2.5,
+      clearLane: Math.floor(Math.random() * 3)
+    };
+    renderNavigatorForkBody();
+  }
+}
+
+function bindHoldButton(selector, prop) {
+  const btn = rootEl?.querySelector(selector);
+  if (!btn) return;
+  const down = (e) => {
+    e.preventDefault();
+    if (!session || session.finished) return;
+    session[prop] = true;
+    if (prop === 'brakeHeld') session.gasHeld = false;
+    btn.classList.add('active');
+  };
+  const up = (e) => {
+    e.preventDefault();
+    if (session) session[prop] = false;
+    btn.classList.remove('active');
+  };
+  btn.addEventListener('pointerdown', down);
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointerleave', up);
+  btn.addEventListener('pointercancel', up);
+}
+
+function renderRideShell(title, innerBodyHtml) {
+  if (!rootEl || !session) return;
+  rootEl.style.display = 'flex';
+  rootEl.innerHTML = `
+    <div class="mg-card">
+      <div class="checker-strip"></div>
+      <div class="mg-header">
+        <div>
+          <div class="mg-kicker">${L('ВЫПОЛНЕНИЕ ЗАКАЗА ВРУЧНУЮ • ВЫПЛАТА ×1.5', 'MANUAL RIDE • ×1.5 PAYOUT')}</div>
+          <h3>${svgIcon('taxi', 18)} <span>${title}</span></h3>
+          <div class="card-sub">${session.route}</div>
+        </div>
+        <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Отменить', 'Cancel')}">${svgIcon('close', 16)}</button>
+      </div>
+      ${rideStatsBarHtml(session.duration - session.elapsed, session.mistakes)}
+      ${innerBodyHtml}
+    </div>
+  `;
+}
+
+function renderTrunkQteBody() {
+  if (!session) return;
+  const labels = [
+    L('1. Откройте багажник такси', '1. Open the taxi trunk'),
+    L('2. Уложите все 3 чемодана пассажира', '2. Load all 3 luggage bags'),
+    L('3. Закройте багажник до щелчка', '3. Close the trunk latch'),
+    L('4. Откройте дверь и посадите пассажира', '4. Open door & seat the passenger')
+  ];
+  const s = session.step;
+  renderRideShell(L('Багаж и посадка клиента', 'Luggage & Boarding'), `
+    <div class="mg-qte-grid">
+      <div class="mg-node-label">${labels[s] || ''}</div>
+      <button class="btn ${s === 0 ? 'amber' : 'ghost'} full" data-ride-act="trunk-open">
+        ${s > 0 ? L('Багажник открыт', 'Trunk Open') : L('ОТКРЫТЬ БАГАЖНИК', 'OPEN TRUNK')}
+      </button>
+      <div class="mg-luggage-row">
+        ${[0, 1, 2].map((i) => {
+          const done = session.bagsLoaded[i];
+          return `<button class="btn ${done ? 'emerald' : s === 1 ? 'amber' : 'ghost'}" ${done ? 'disabled' : ''} data-ride-act="bag" data-val="${i}">${done ? 'OK' : `${L('Багаж', 'Bag')} #${i + 1}`}</button>`;
+        }).join('')}
+      </div>
+      <button class="btn ${s === 2 ? 'amber' : 'ghost'} full" data-ride-act="trunk-close">
+        ${s > 2 ? L('Багажник закрыт', 'Trunk Closed') : L('ЗАКРЫТЬ БАГАЖНИК', 'CLOSE TRUNK')}
+      </button>
+      <button class="btn ${s === 3 ? 'amber' : 'ghost'} full" data-ride-act="door-board">
+        ${L('ОТКРЫТЬ ДВЕРЬ И ПОЕХАТЬ!', 'OPEN DOOR & GO!')}
+      </button>
+    </div>
+  `);
+}
+
+function triggerCurrentTrunkStep() {
+  if (!session || session.rideMode !== 'trunk') return;
+  if (session.step === 0) handleRideAction('trunk-open');
+  else if (session.step === 1) {
+    const nextBag = session.bagsLoaded.findIndex((b) => !b);
+    if (nextBag >= 0) handleRideAction('bag', String(nextBag));
+  } else if (session.step === 2) handleRideAction('trunk-close');
+  else handleRideAction('door-board');
+}
+
+function renderNavigatorForkBody() {
+  if (!session) return;
+  const laneNames = [L('Налево', 'Left'), L('Прямо', 'Straight'), L('Направо', 'Right')];
+  const arrows = ['←', '↑', '→'];
+  const lanesHtml = [0, 1, 2]
+    .map((idx) => {
+      const isClear = idx === session.clearLane;
+      return `
+        <div class="mg-lane-card ${isClear ? 'clear' : 'jam'}">
+          <div>${arrows[idx]} ${laneNames[idx]}</div>
+          <small>${isClear ? L('Свободно', 'Clear') : L('Пробка', 'Jam')}</small>
+        </div>
+      `;
+    })
+    .join('');
+
+  renderRideShell(L('Развилки навигатора', 'GPS Route Forks'), `
+    <div class="mg-qte-grid">
+      <div class="mg-node-label">${L('Развилка', 'Fork')} ${session.forkIdx + 1} / ${session.totalForks}</div>
+      <div class="mg-fork-lanes">${lanesHtml}</div>
+      <div class="mg-fork-lanes">
+        ${[0, 1, 2].map((idx) => `<button class="btn ${idx === session.clearLane ? 'emerald' : 'amber'}" data-ride-act="fork" data-val="${idx}">${arrows[idx]} ${laneNames[idx]}</button>`).join('')}
+      </div>
+      <div class="mg-hint">${L('Выберите зелёный объезд (← / ↑ / →) быстрее чем за 2.5 с!', 'Pick the green lane (← / ↑ / →) before 2.5s!')}</div>
+    </div>
+  `);
+}
+
+function handleRideAction(act, val) {
+  if (!session || session.kind !== 'ride' || session.finished) return;
+
+  if (session.rideMode === 'trunk') {
+    if (act === 'trunk-open') {
+      if (session.step === 0) { session.step = 1; playSfx('click'); renderTrunkQteBody(); }
+      else { session.mistakes += 1; playSfx('warning'); updateRideStatsDom(); }
+    } else if (act === 'bag') {
+      const idx = Number(val);
+      if (session.step === 1 && !session.bagsLoaded[idx]) {
+        session.bagsLoaded[idx] = true;
+        playSfx('click');
+        if (session.bagsLoaded.every(Boolean)) session.step = 2;
+        renderTrunkQteBody();
+      } else {
+        session.mistakes += 1;
+        playSfx('warning');
+        updateRideStatsDom();
+      }
+    } else if (act === 'trunk-close') {
+      if (session.step === 2) { session.step = 3; playSfx('wrench'); renderTrunkQteBody(); }
+      else { session.mistakes += 1; playSfx('warning'); updateRideStatsDom(); }
+    } else if (act === 'door-board') {
+      if (session.step === 3) {
+        playSfx('service_done');
+        finishRideSession();
+      } else {
+        session.mistakes += 1;
+        playSfx('warning');
+        updateRideStatsDom();
+      }
+    }
+    return;
+  }
+
+  if (session.rideMode === 'navigator' && act === 'fork') {
+    const picked = Number(val);
+    if (picked !== session.clearLane) {
+      session.mistakes += 1;
+      playSfx('warning');
+    } else {
+      playSfx('click');
+    }
+    session.forkIdx += 1;
+    session.forkElapsed = 0;
+    if (session.forkIdx >= session.totalForks) {
+      finishRideSession();
+    } else {
+      session.clearLane = Math.floor(Math.random() * 3);
+      renderNavigatorForkBody();
+    }
+  }
+}
+
+function tickRideMiniGame(realDtSec) {
+  if (!session || session.kind !== 'ride' || session.finished) return;
+  session.elapsed += realDtSec;
+  updateRideStatsDom();
+
+  if (session.rideMode === 'slalom') {
+    const cvs = rootEl?.querySelector('#mg-ride-canvas');
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width;
+    const H = cvs.height;
+
+    session.carX += (session.targetX - session.carX) * Math.min(1, realDtSec * 12);
+    if (session.hitInvuln > 0) session.hitInvuln -= realDtSec;
+
+    session.spawnAcc += realDtSec;
+    if (session.spawnAcc >= 0.72) {
+      session.spawnAcc = 0;
+      const laneCenters = [76, 152, 228, 304];
+      const lx = laneCenters[Math.floor(Math.random() * laneCenters.length)] + (Math.random() - 0.5) * 18;
+      session.obstacles.push({ x: lx, y: -22, r: 14, kind: Math.random() < 0.55 ? 'cone' : 'hole' });
+    }
+
+    for (let i = session.obstacles.length - 1; i >= 0; i -= 1) {
+      const ob = session.obstacles[i];
+      ob.y += 195 * realDtSec;
+      if (session.hitInvuln <= 0 && Math.hypot(ob.x - session.carX, ob.y - 166) < ob.r + 14) {
+        session.mistakes += 1;
+        session.hitInvuln = 0.75;
+        playSfx('warning');
+        session.obstacles.splice(i, 1);
+        continue;
+      }
+      if (ob.y > H + 26) session.obstacles.splice(i, 1);
+    }
+
+    ctx.fillStyle = '#181c24';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#ffb800';
+    ctx.fillRect(22, 0, 5, H);
+    ctx.fillRect(W - 27, 0, 5, H);
+    const dashOffset = (session.elapsed * 220) % 36;
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    for (let lx = 114; lx < W - 40; lx += 76) {
+      for (let dy = -36 + dashOffset; dy < H; dy += 36) ctx.fillRect(lx, dy, 3, 18);
+    }
+
+    for (const ob of session.obstacles) {
+      ctx.fillStyle = ob.kind === 'cone' ? '#f97316' : '#0b0d11';
+      ctx.beginPath();
+      ctx.arc(ob.x, ob.y, ob.r, 0, Math.PI * 2);
+      ctx.fill();
+      if (ob.kind === 'cone') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ob.x - 5, ob.y - 2, 10, 4);
+      }
+    }
+
+    const flash = session.hitInvuln > 0 && Math.floor(session.hitInvuln * 16) % 2 === 0;
+    ctx.fillStyle = flash ? '#ef4444' : '#ffb800';
+    ctx.beginPath();
+    ctx.roundRect(session.carX - 15, 146, 30, 42, 7);
+    ctx.fill();
+    ctx.fillStyle = '#121316';
+    ctx.fillRect(session.carX - 10, 155, 20, 12);
+
+    if (session.elapsed >= session.duration) finishRideSession();
+    return;
+  }
+
+  if (session.rideMode === 'trunk') {
+    if (session.elapsed >= session.duration) {
+      session.mistakes += 1;
+      finishRideSession();
+    }
+    return;
+  }
+
+  if (session.rideMode === 'navigator') {
+    session.forkElapsed += realDtSec;
+    if (session.forkElapsed >= session.forkLimit) {
+      session.mistakes += 1;
+      playSfx('warning');
+      session.forkIdx += 1;
+      session.forkElapsed = 0;
+      if (session.forkIdx >= session.totalForks) {
+        finishRideSession();
+      } else {
+        session.clearLane = Math.floor(Math.random() * 3);
+        renderNavigatorForkBody();
+      }
+    }
+    return;
+  }
+
+  if (session.rideMode === 'traffic') {
+    const cvs = rootEl?.querySelector('#mg-ride-canvas');
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width;
+    const H = cvs.height;
+
+    const targetSpeed = session.gasHeld ? 128 : 0;
+    session.speed += (targetSpeed - session.speed) * Math.min(1, realDtSec * 8);
+    session.pos += session.speed * realDtSec;
+    if (session.flashRed > 0) session.flashRed -= realDtSec;
+
+    const getLightState = (lt) => {
+      const cyc = (session.elapsed + lt.phase) % 4.0;
+      if (cyc < 2.1) return 'green';
+      if (cyc < 2.6) return 'yellow';
+      return 'red';
+    };
+
+    for (const lt of session.lights) {
+      if (!lt.crossed && session.pos >= lt.x) {
+        lt.crossed = true;
+        if (getLightState(lt) === 'red') {
+          session.mistakes += 1;
+          session.flashRed = 0.65;
+          playSfx('warning');
+        } else {
+          playSfx('click');
+        }
+      }
+    }
+
+    const camX = Math.max(0, session.pos - 85);
+    ctx.fillStyle = session.flashRed > 0 ? '#3f151a' : '#181c24';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#282d38';
+    ctx.fillRect(0, 108, W, 54);
+
+    for (const lt of session.lights) {
+      const sx = lt.x - camX;
+      if (sx < -40 || sx > W + 40) continue;
+      const st = getLightState(lt);
+      ctx.fillStyle = '#ffffff';
+      for (let z = 112; z <= 154; z += 12) ctx.fillRect(sx - 4, z, 18, 6);
+      ctx.fillStyle = '#111318';
+      ctx.fillRect(sx + 2, 34, 22, 62);
+      ctx.fillStyle = st === 'red' ? '#ef4444' : '#3a1d20';
+      ctx.beginPath(); ctx.arc(sx + 13, 47, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = st === 'yellow' ? '#ffb800' : '#3a3017';
+      ctx.beginPath(); ctx.arc(sx + 13, 65, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = st === 'green' ? '#10b981' : '#123326';
+      ctx.beginPath(); ctx.arc(sx + 13, 83, 6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    const carDrawX = session.pos - camX;
+    ctx.fillStyle = '#ffb800';
+    ctx.beginPath();
+    ctx.roundRect(carDrawX - 24, 122, 48, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = '#121316';
+    ctx.fillRect(carDrawX - 10, 114, 22, 10);
+
+    if (session.pos >= 865 || session.elapsed >= session.duration) {
+      finishRideSession();
+    }
+    return;
+  }
+
+  if (session.rideMode === 'parking') {
+    const cvs = rootEl?.querySelector('#mg-ride-canvas');
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width;
+    const H = cvs.height;
+
+    if (session.gasHeld) {
+      session.speed = Math.min(135, session.speed + 165 * realDtSec);
+    } else if (session.brakeHeld) {
+      session.speed = Math.max(0, session.speed - 280 * realDtSec);
+    } else {
+      session.speed = Math.max(0, session.speed - 75 * realDtSec);
+    }
+    session.carX += session.speed * realDtSec;
+
+    const advanceStop = (isError) => {
+      if (isError) {
+        session.mistakes += 1;
+        playSfx('warning');
+      } else {
+        playSfx('service_done');
+      }
+      session.stopIndex += 1;
+      if (session.stopIndex >= 2) {
+        finishRideSession();
+        return true;
+      }
+      session.carX = 28;
+      session.speed = 0;
+      session.gasHeld = false;
+      session.brakeHeld = false;
+      session.targetX = 235 + Math.random() * 65;
+      const hint = rootEl?.querySelector('#mg-park-hint');
+      if (hint) hint.textContent = L('Остановка 2/2 (Высадка): затормозите в жёлтой зоне!', 'Stop 2/2 (Drop-off): brake inside the yellow zone!');
+      return false;
+    };
+
+    if (session.carX > session.targetX + 56) {
+      if (advanceStop(true)) return;
+    } else if (session.brakeHeld && session.speed <= 2 && session.carX > 55) {
+      const ok = Math.abs(session.carX - session.targetX) <= 36;
+      if (advanceStop(!ok)) return;
+    }
+
+    ctx.fillStyle = '#181c24';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#282d38';
+    ctx.fillRect(0, 104, W, 62);
+    ctx.fillStyle = 'rgba(255, 184, 0, 0.28)';
+    ctx.fillRect(session.targetX - 36, 106, 72, 58);
+    ctx.strokeStyle = '#ffb800';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(session.targetX - 36, 106, 72, 58);
+
+    // Фигурка пассажира у бордюра
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(session.targetX - 6, 78, 12, 20);
+    ctx.fillStyle = '#fed7aa';
+    ctx.beginPath(); ctx.arc(session.targetX, 71, 6, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#ffb800';
+    ctx.beginPath();
+    ctx.roundRect(session.carX - 24, 124, 48, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = '#121316';
+    ctx.fillRect(session.carX - 10, 116, 22, 10);
+
+    if (session.elapsed >= session.duration) finishRideSession();
+  }
+}
+
 export function tickMiniGames(realDtSec) {
   if (!session || session.finished) return;
 
-  if (session.kind === 'refuel') {
+  if (session.kind === 'ride') {
+    tickRideMiniGame(realDtSec);
+  } else if (session.kind === 'refuel') {
     if (session.holding) {
       const flowSpeed = Math.max(10, session.target * 0.52);
       session.pumped = Math.min(session.maxLimit, session.pumped + flowSpeed * realDtSec);

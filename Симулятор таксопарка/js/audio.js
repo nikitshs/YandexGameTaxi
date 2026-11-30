@@ -112,6 +112,14 @@ export function playSfx(kind) {
         { freq: 490, endFreq: 650, duration: 0.06, type: 'triangle', volume: 0.2, delay: 0.055 }
       ]);
       break;
+    case 'build_work':
+      playToneSequence([
+        { freq: 185, endFreq: 115, duration: 0.05, type: 'triangle', volume: 0.13, delay: 0 },
+        { freq: 215, endFreq: 125, duration: 0.05, type: 'triangle', volume: 0.12, delay: 0.18 },
+        { freq: 195, endFreq: 118, duration: 0.06, type: 'triangle', volume: 0.13, delay: 0.36 },
+        { freq: 145, endFreq: 170, duration: 0.14, type: 'sawtooth', volume: 0.08, delay: 0.45 }
+      ]);
+      break;
     case 'horn':
       playToneSequence([
         { freq: 220, duration: 0.11, type: 'sawtooth', volume: 0.18, delay: 0 },

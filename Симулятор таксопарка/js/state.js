@@ -74,6 +74,7 @@ export function createStarterCar() {
     defectRevealed: true,
     isBroken: false,
     status: 'idle', // idle | awaiting_manual | in_service | in_repair | on_trip
+    inCity: false,
     serviceTask: null,
     purchasePrice: initCar.purchasePrice,
     dailyUpkeep: classCfg.dailyUpkeep
@@ -237,7 +238,8 @@ function createInitialStateObject(preserved = {}) {
       },
       activeModal: null, // null | 'build' | 'report' | 'pricing' | 'supply' | 'research' | 'staff' | 'marketing' | 'bank' | 'network' | 'rating' | 'orders'
       modalSubTab: {},
-      activeMiniGame: null, // { carId, kind: 'refuel' | 'wash' | 'repair', ... }
+      activeMiniGame: null, // { carId, kind: 'refuel' | 'wash' | 'repair' | 'ride', ... }
+      lastRideMiniGameMode: '',
       floatingFeedbacks: [],
       lastInterstitialTimestamp: 0,
       auth: {
@@ -299,6 +301,9 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
       };
 
   state = createInitialStateObject(preserved);
+  if (Array.isArray(state.cars)) {
+    for (const c of state.cars) c.inCity = Boolean(c.inCity);
+  }
   setLang(state.settings.lang || 'ru');
   emitEvent('state_reset', state);
   emitEvent('state_changed', { reason: 'reset' });
@@ -382,6 +387,9 @@ export function hydrateStateFromSave(loadedData) {
     }
   };
 
+  if (Array.isArray(state.cars)) {
+    for (const c of state.cars) c.inCity = Boolean(c.inCity);
+  }
   setLang(state.settings.lang || 'ru');
   emitEvent('state_hydrated', state);
   emitEvent('state_changed', { reason: 'hydrate' });

@@ -92,9 +92,9 @@ export const CONFIG = Object.freeze({
       tires: { id: 'tires', icon: '🛞', ru: 'Шины', en: 'Tire Sets', unitRu: 'кмп', unitEn: 'sets', baseCap: 12, start: 3, unitCost: 3800, contractorCost: 8900, color: '#64748b', perChange: 1 }
     }),
     BATCHES: Object.freeze([
-      { id: 'small', ru: 'Малая партия (25%)', en: 'Small Batch (25%)', fillRatio: 0.25, discount: 0.0, deliverySec: 7 },
-      { id: 'medium', ru: 'Опт (55%, −8%)', en: 'Bulk (55%, −8%)', fillRatio: 0.55, discount: 0.08, deliverySec: 10 },
-      { id: 'full', ru: 'До полного (−15%)', en: 'Fill Tank (−15%)', fillRatio: 1.0, discount: 0.15, deliverySec: 13 }
+      { id: 'small', ru: 'Малая партия (25%)', en: 'Small Batch (25%)', fillRatio: 0.25, discount: 0.0, deliverySec: 16 },
+      { id: 'medium', ru: 'Опт (55%, −8%)', en: 'Bulk (55%, −8%)', fillRatio: 0.55, discount: 0.08, deliverySec: 22 },
+      { id: 'full', ru: 'До полного (−15%)', en: 'Fill Tank (−15%)', fillRatio: 1.0, discount: 0.15, deliverySec: 28 }
     ])
   }),
 
@@ -259,12 +259,12 @@ export const CONFIG = Object.freeze({
       id: 'dispatcher',
       icon: '🎧',
       ru: 'Оператор эфира',
-      en: 'Radio Specialist',
-      descRu: 'Повышает чек заказов (+6/+12/+18%), удерживает клиентов на линии дольше и ускоряет ИИ-автовыбор.',
-      descEn: 'Boosts order fares (+6/+12/+18%), extends call TTL, and speeds up AI Auto-Dispatch.',
-      costs: [16000, 38000, 78000],
-      hourlyWage: 15,
-      dispatchIntervalSec: [1.6, 1.1, 0.65, 0.35],
+      en: 'Radio Operator',
+      descRu: 'Автоматически раздаёт заказы водителям и держит их в городе между рейсами до ТО/отдыха (+6/+12/+18% к чеку).',
+      descEn: 'Auto-assigns orders to drivers & chains city rides until service/rest (+6/+12/+18% fares).',
+      costs: [50000, 120000, 240000],
+      hourlyWage: 95,
+      dispatchIntervalSec: [1.5, 1.0, 0.6, 0.35],
       ttlBonusSec: [0, 20, 40, 60],
       fareBonus: [0, 0.06, 0.12, 0.18]
     }
@@ -349,14 +349,15 @@ export const CONFIG = Object.freeze({
     ORDER_TTL_SEC: 90,
     SPAWN_INTERVAL_MIN_SEC: 3.6,
     SPAWN_INTERVAL_MAX_SEC: 8.2,
-    REAL_SEC_PER_KM: 1.55,
+    BASE_TRIP_SEC: 4.0,
+    REAL_SEC_PER_KM: 2.6,
     BASE_UNPLEASANT_CHANCE: 0.05,
     CLASSES: Object.freeze({
-      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', boardingFare: 340, baseFarePerKm: 115, minKm: 3, maxKm: 9, weight: 0.44 },
-      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', boardingFare: 540, baseFarePerKm: 175, minKm: 5, maxKm: 14, weight: 0.24 },
-      comfort_plus: { id: 'comfort_plus', ru: 'Комфорт+', en: 'Comfort+', boardingFare: 660, baseFarePerKm: 215, minKm: 6, maxKm: 16, weight: 0.11 },
-      electro: { id: 'electro', ru: 'Эко EV', en: 'Green EV', boardingFare: 640, baseFarePerKm: 210, minKm: 5, maxKm: 15, weight: 0.10 },
-      business: { id: 'business', ru: 'Бизнес', en: 'Business', boardingFare: 1150, baseFarePerKm: 310, minKm: 8, maxKm: 22, weight: 0.11 }
+      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', boardingFare: 420, baseFarePerKm: 135, minKm: 3, maxKm: 9, weight: 0.44 },
+      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', boardingFare: 650, baseFarePerKm: 205, minKm: 5, maxKm: 14, weight: 0.24 },
+      comfort_plus: { id: 'comfort_plus', ru: 'Комфорт+', en: 'Comfort+', boardingFare: 790, baseFarePerKm: 250, minKm: 6, maxKm: 16, weight: 0.11 },
+      electro: { id: 'electro', ru: 'Эко EV', en: 'Green EV', boardingFare: 760, baseFarePerKm: 245, minKm: 5, maxKm: 15, weight: 0.10 },
+      business: { id: 'business', ru: 'Бизнес', en: 'Business', boardingFare: 1350, baseFarePerKm: 360, minKm: 8, maxKm: 22, weight: 0.11 }
     }),
     STREETS_FROM_RU: Object.freeze(['ул. Ленина, 14', 'пр. Мира, 42', 'ЖД Вокзал', 'ТЦ «Галерея»', 'ул. Садовая, 8', 'БЦ «Высота»', 'Аэропорт', 'ул. Гагарина, 55', 'Парк Горького', 'м. Центральная']),
     STREETS_TO_RU: Object.freeze(['ул. Советская, 71', 'ЖК «Рассвет»', 'Технопарк', 'ул. Кирова, 27', 'ТРЦ «Мегаполис»', 'Аэропорт', 'Отель «Гранд»', 'ул. Чехова, 11', 'Стадион «Арена»', 'просп. Победы, 88']),
@@ -401,7 +402,6 @@ export const CONFIG = Object.freeze({
     { id: 'synthetic_oil', icon: '⚙️', ru: 'Синтетические масла', en: 'Synthetic Lubricants', descRu: '−25% износ двигателя и подвески', descEn: '−25% engine and suspension wear', cost: 72000 },
     { id: 'fast_nozzles', icon: '⚡', ru: 'Скоростные посты ×1.6', en: 'High-Flow Bays 1.6x', descRu: 'Все посты базы работают на 60% быстрее', descEn: 'All base service bays run 60% faster', cost: 92000 },
     { id: 'driver_academy', icon: '🎓', ru: 'Академия сервиса 5★', en: '5★ Driver Academy', descRu: '+0.20★ к оценке каждой поездки', descEn: '+0.20★ passenger score on every trip', cost: 115000 },
-    { id: 'auto_dispatch', icon: '🤖', ru: 'ИИ-Автовыбор заказов', en: 'AI Auto-Dispatch', descRu: 'Автоматически подбирает и отдаёт самые выгодные заказы свободным такси', descEn: 'Automatically selects and assigns top-paying orders to ready taxis', cost: 175000 },
     { id: 'vip_contracts', icon: '💎', ru: 'Корпоративные VIP-договоры', en: 'Corporate VIP Contracts', descRu: '+15% к выручке всех поездок и больше VIP', descEn: '+15% trip payouts and higher VIP rate', cost: 185000 },
     { id: 'auto_logistics', icon: '🚛', ru: 'Авто-логистика склада', en: 'Auto-Restock Logistics', descRu: 'Склад сам заказывает оптовую доставку при остатке <20%', descEn: 'Warehouse auto-orders bulk supply below 20%', cost: 215000 }
   ]),
@@ -464,7 +464,7 @@ export const CONFIG = Object.freeze({
     { id: 'q13_canopy2', metric: 'zone_parking_canopy', target: 2, reward: 30000, ru: 'Расширить «Навес парковки» до Ур. 2 (6 мест)', en: 'Expand Parking Canopy to Lvl 2 (6 bays)' },
     { id: 'q14_cafe1', metric: 'zone_driver_cafe', target: 1, reward: 35000, ru: 'Выкупить участок «Кафе и отдых» для водителей', en: 'Unlock the Driver Cafe plot' },
     { id: 'q15_staff3', metric: 'base_staff_count', target: 3, reward: 38000, ru: 'Автоматизировать 3 поста сотрудниками базы', en: 'Hire 3 base station specialists' },
-    { id: 'q16_autodispatch', metric: 'has_auto_dispatch', target: 1, reward: 45000, ru: 'Внедрить «ИИ-Автовыбор заказов» в Технологиях', en: 'Unlock AI Auto-Dispatch in R&D Tech' },
+    { id: 'q16_operator', metric: 'has_operator', target: 1, reward: 45000, ru: 'Нанять «Оператора эфира» («Штат и R&D → Авто-посты»)', en: 'Hire Radio Operator in Staff & Tech' },
     { id: 'q17_cars5', metric: 'cars_count', target: 5, reward: 55000, ru: 'Расширить автопарк до 5 автомобилей', en: 'Expand your fleet to 5 cars' },
     { id: 'q18_promo1', metric: 'zone_promo_plaza', target: 1, reward: 48000, ru: 'Построить участок «Стела и зазывалы» у трассы', en: 'Build the Roadside Promo Totem' },
     { id: 'q19_ev1', metric: 'ev_cars_count', target: 1, reward: 75000, ru: 'Купить первый электромобиль «Электро EV»', en: 'Buy your first Electro EV taxi' },

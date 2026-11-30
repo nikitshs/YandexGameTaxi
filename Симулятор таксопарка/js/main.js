@@ -113,7 +113,7 @@ function gameLoop(nowMs) {
       accumulatorMs = 0;
     }
 
-    tickFloatingFeedbacks(realDtSec);
+    tickFloatingFeedbacks(realDtSec * speedMult);
     autosaveTimerSec += realDtSec;
     if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
       autosaveTimerSec = 0;
