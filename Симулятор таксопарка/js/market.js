@@ -12,13 +12,13 @@ import {
   removeDriver,
   applyDirectRatingPenalty,
   pushFloatingFeedback,
+  isBackgroundSim,
+  getParkRt,
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
 import { getCafeBonuses } from './buildings.js';
 import { playSfx } from './audio.js';
-
-let raiseCheckAccSec = 0;
 
 function randomRange(min, max) {
   return min + Math.random() * (max - min);
@@ -30,7 +30,8 @@ export function getMarketResourceMultiplier(resId) {
   const m = getState().market;
   const drift = m?.priceMultipliers?.[resId] ?? 1.0;
   const evMult = m?.activeEvent?.resourceMults?.[resId] ?? 1.0;
-  return clamp(drift * evMult, 0.45, 2.3);
+  const localMult = m?.localEvent?.resourceMults?.[resId] ?? 1.0;
+  return clamp(drift * evMult * localMult, 0.42, 2.5);
 }
 
 export function getMarketResourceUnitCost(resId) {
@@ -44,7 +45,8 @@ export function getCompetitorFareMultiplier() {
   const fuelPassThrough = 1 + (getMarketResourceMultiplier('fuel') - 1) * 0.45;
   const drift = m?.competitorDrift ?? 1.0;
   const evMult = m?.activeEvent?.competitorMult ?? 1.0;
-  return clamp(fuelPassThrough * drift * evMult, 0.72, 1.62);
+  const localMult = m?.localEvent?.competitorMult ?? 1.0;
+  return clamp(fuelPassThrough * drift * evMult * localMult, 0.70, 1.72);
 }
 
 export function getCompetitorOffsetPercent() {
@@ -54,9 +56,13 @@ export function getCompetitorOffsetPercent() {
 export function getActiveEventDemandMultiplier(orderClass = null) {
   const state = getState();
   const ev = state.market?.activeEvent;
-  let mult = ev?.demandMult ?? 1.0;
+  const localEv = state.market?.localEvent;
+  let mult = (ev?.demandMult ?? 1.0) * (localEv?.demandMult ?? 1.0);
   if (orderClass && ev?.classDemandMult?.[orderClass]) {
     mult *= ev.classDemandMult[orderClass];
+  }
+  if (orderClass && localEv?.classDemandMult?.[orderClass]) {
+    mult *= localEv.classDemandMult[orderClass];
   }
   const promoFocus = state.plotOps?.promoFocus || 'balanced';
   if (
@@ -68,6 +74,136 @@ export function getActiveEventDemandMultiplier(orderClass = null) {
     mult *= 1.18;
   }
   return mult;
+}
+
+function buildEconomyBannerPayload(ev, scope = 'world') {
+  const chips = [];
+  const resNames = {
+    fuel: ['⛽ ГСМ', '⛽ Fuel'],
+    energy: ['⚡ EV', '⚡ Power'],
+    parts: ['🔧 Запчасти', '🔧 Parts'],
+    tires: ['🛞 Шины', '🛞 Tires'],
+    oil: ['🛢️ Масло', '🛢️ Oil'],
+    chem: ['🧽 Химия', '🧽 Wash'],
+    provisions: ['☕ Кафе', '☕ Food']
+  };
+  for (const [resId, val] of Object.entries(ev.resourceMults || {})) {
+    const pct = Math.round((val - 1) * 100);
+    if (pct === 0) continue;
+    const lbl = L(resNames[resId]?.[0] || resId, resNames[resId]?.[1] || resId);
+    chips.push({
+      text: `${lbl} ${pct > 0 ? `+${pct}%` : `${pct}%`}`,
+      good: pct < 0
+    });
+  }
+  if (ev.competitorMult && Math.round((ev.competitorMult - 1) * 100) !== 0) {
+    const pct = Math.round((ev.competitorMult - 1) * 100);
+    chips.push({
+      text: `${L('🚕 Конкуренты', '🚕 Rivals')} ${pct > 0 ? `+${pct}%` : `${pct}%`}`,
+      good: pct > 0
+    });
+  }
+  if (ev.demandMult && Math.round((ev.demandMult - 1) * 100) !== 0) {
+    const pct = Math.round((ev.demandMult - 1) * 100);
+    chips.push({
+      text: `${L('📈 Спрос', '📈 Demand')} ${pct > 0 ? `+${pct}%` : `${pct}%`}`,
+      good: pct > 0
+    });
+  }
+
+  let actionTab = 'pricing';
+  let actionTipRu = 'Проверьте тарифы во вкладке «Компания → Тарифы».';
+  let actionTipEn = 'Check tariffs in Company → Pricing.';
+  if (ev.kind === 'deal' && Object.keys(ev.resourceMults || {}).length > 0) {
+    actionTab = 'warehouse';
+    actionTipRu = 'Скидка на ресурсы — выгодно пополнить Склад сейчас!';
+    actionTipEn = 'Discount window — great time to stock Warehouse now!';
+  } else if (ev.kind === 'crisis' && (ev.resourceMults?.fuel || 1) > 1.15) {
+    actionTab = 'pricing';
+    actionTipRu = 'Расходы выросли — поднимите тариф, чтобы не ездить в минус!';
+    actionTipEn = 'Costs rose — raise your tariff to keep trip margin!';
+  } else if (ev.kind === 'dumping') {
+    actionTab = 'pricing';
+    actionTipRu = 'Конкуренты демпингуют — снизьте тариф, иначе поток заказов просядет.';
+    actionTipEn = 'Rivals cut rates — lower tariffs to hold demand.';
+  } else if (ev.kind === 'boom') {
+    actionTab = 'pricing';
+    actionTipRu = 'Высокий спрос — можно смело приподнять тариф за км!';
+    actionTipEn = 'Strong demand — raise tariff per km for extra margin!';
+  }
+
+  const durSec = CONFIG.MARKET.EVENT_BANNER_DURATION_SEC || 40;
+  return {
+    id: ev.id,
+    scope,
+    kind: ev.kind,
+    icon: ev.icon || (scope === 'world' ? '🌍' : '📊'),
+    ru: ev.ru,
+    en: ev.en,
+    descRu: ev.descRu,
+    descEn: ev.descEn,
+    chips: chips.slice(0, 4),
+    actionTab,
+    actionTipRu,
+    actionTipEn,
+    remainingRealSec: durSec,
+    totalRealSec: durSec
+  };
+}
+
+export function dismissEconomyBanner() {
+  const state = getState();
+  if (!state.runtime.eventBanner) return;
+  state.runtime.eventBanner = null;
+  emitEvent('economy_banner_changed', null);
+}
+
+export function tickEconomyBanner(realDtSec) {
+  if (realDtSec <= 0) return;
+  const state = getState();
+  const banner = state.runtime.eventBanner;
+  if (!banner) return;
+  banner.remainingRealSec = Math.max(0, banner.remainingRealSec - realDtSec);
+  if (banner.remainingRealSec <= 0) {
+    state.runtime.eventBanner = null;
+    emitEvent('economy_banner_changed', null);
+  }
+}
+
+export function triggerLocalEconomyEvent(eventId = null) {
+  const state = getState();
+  const poolCfg = CONFIG.MARKET.LOCAL_EVENTS || [];
+  if (poolCfg.length === 0) return null;
+  const prevId = state.market.localEvent?.id || state.market.recentLog?.[0]?.id;
+  let chosen = eventId ? poolCfg.find((e) => e.id === eventId) : null;
+  if (!chosen) {
+    const pool = poolCfg.filter((e) => e.id !== prevId);
+    chosen = pool[Math.floor(Math.random() * pool.length)] || poolCfg[0];
+  }
+
+  state.market.localEvent = {
+    ...chosen,
+    remainingHours: chosen.durationHours
+  };
+  state.market.recentLog = [
+    {
+      id: chosen.id,
+      ru: chosen.ru,
+      en: chosen.en,
+      descRu: chosen.descRu,
+      descEn: chosen.descEn,
+      kind: chosen.kind,
+      day: state.gameTime.day
+    },
+    ...(state.market.recentLog || []).slice(0, 5)
+  ];
+
+  const banner = buildEconomyBannerPayload(chosen, 'local');
+  state.runtime.eventBanner = banner;
+  playSfx(chosen.kind === 'crisis' || chosen.kind === 'dumping' ? 'warning' : 'order_new');
+  emitEvent('economy_banner_started', banner);
+  emitEvent('market_changed', state.market);
+  return state.market.localEvent;
 }
 
 export function triggerWorldMarketEvent(eventId = null) {
@@ -95,10 +231,12 @@ export function triggerWorldMarketEvent(eventId = null) {
       kind: chosen.kind,
       day: state.gameTime.day
     },
-    ...(state.market.recentLog || []).slice(0, 4)
+    ...(state.market.recentLog || []).slice(0, 5)
   ];
 
   const isNegative = chosen.kind === 'crisis' || chosen.kind === 'dumping';
+  const banner = buildEconomyBannerPayload(chosen, 'world');
+  state.runtime.eventBanner = banner;
   playSfx(isNegative ? 'warning' : 'order_new');
   pushFloatingFeedback({
     text: L(chosen.ru, chosen.en),
@@ -106,6 +244,7 @@ export function triggerWorldMarketEvent(eventId = null) {
     color: isNegative ? '#fbbf24' : '#38bdf8'
   });
 
+  emitEvent('economy_banner_started', banner);
   emitEvent('market_event_started', state.market.activeEvent);
   emitEvent('market_changed', state.market);
   return state.market.activeEvent;
@@ -133,6 +272,7 @@ export function buildWorldEconomySnapshot() {
 
   return {
     activeEvent: m.activeEvent ? { ...m.activeEvent } : null,
+    localEvent: m.localEvent ? { ...m.localEvent } : null,
     competitorPct: getCompetitorOffsetPercent(),
     resources,
     outlookRu: m.dailyOutlookRu || 'Рынок стабилен.',
@@ -189,6 +329,25 @@ export function tickMarket(dtGameHours) {
         text: L(`Рынок стабилизировался после: ${ended.ru}`, `Market settled after: ${ended.en}`),
         color: '#94a3b8'
       });
+    }
+  }
+
+  if (m.localEvent) {
+    m.localEvent.remainingHours -= dtGameHours;
+    if (m.localEvent.remainingHours <= 0) {
+      m.localEvent = null;
+      changed = true;
+    }
+  }
+
+  m.nextLocalEventHours = (m.nextLocalEventHours ?? 3.0) - dtGameHours;
+  if (m.nextLocalEventHours <= 0) {
+    m.nextLocalEventHours = randomRange(
+      CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MIN_H || 5,
+      CONFIG.MARKET.LOCAL_EVENT_COOLDOWN_MAX_H || 9
+    );
+    if (!m.localEvent) {
+      triggerLocalEconomyEvent();
     }
   }
 
@@ -594,6 +753,8 @@ export function rejectRaiseDemand(demandId, { timedOut = false } = {}) {
 export function tickRaiseDemands(dtSec) {
   if (dtSec <= 0) return;
   const state = getState();
+  const rt = getParkRt();
+  const isBg = isBackgroundSim();
 
   for (let i = state.raiseDemands.length - 1; i >= 0; i -= 1) {
     const d = state.raiseDemands[i];
@@ -604,7 +765,7 @@ export function tickRaiseDemands(dtSec) {
   }
 
   if (state.raiseDemands.length >= CONFIG.RAISE_DEMANDS.MAX_ACTIVE) {
-    raiseCheckAccSec = 0;
+    rt.raiseAcc = 0;
     return;
   }
 
@@ -613,9 +774,10 @@ export function tickRaiseDemands(dtSec) {
     (state.lifetimeStats.totalTripsCompleted || 0) >= CONFIG.RAISE_DEMANDS.MIN_TRIPS;
   if (!eligibleTime) return;
 
-  raiseCheckAccSec += dtSec;
-  if (raiseCheckAccSec < CONFIG.RAISE_DEMANDS.CHECK_INTERVAL_SEC) return;
-  raiseCheckAccSec = 0;
+  rt.raiseAcc = (rt.raiseAcc || 0) + dtSec;
+  const interval = CONFIG.RAISE_DEMANDS.CHECK_INTERVAL_SEC * (isBg ? 2.5 : 1.0);
+  if (rt.raiseAcc < interval) return;
+  rt.raiseAcc = 0;
 
   const commPressure = (state.pricing?.parkCommission || 22) > 26 ? 0.14 : 0.04;
   const cafeReduction = hasCafeSupplies() ? 1 - CONFIG.PLOT_OPS.CAFE_RAISE_REDUCTION : 1.0;

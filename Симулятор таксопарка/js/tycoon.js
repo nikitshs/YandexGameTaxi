@@ -7,6 +7,7 @@ import {
   clamp,
   adjustMoney,
   pushFloatingFeedback,
+  syncStateToPark,
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
@@ -273,31 +274,37 @@ export function upgradeBranch(branchId) {
 
 export function getNetworkSummary() {
   const state = getState();
-  let hourlyIncome = 0;
-  let revenueBonus = 0;
-  let totalLevels = 0;
+  if (state.parks?.[state.activeCityId]) {
+    syncStateToPark(state.parks[state.activeCityId]);
+  }
+  const parks = Object.values(state.parks || {});
+  const unlockedCount = parks.length;
+  let totalCars = 0;
+  let totalDrivers = 0;
   let totalInvested = 0;
 
-  for (const cfg of CONFIG.BRANCHES) {
-    const lvl = state.branches[cfg.id] || 0;
-    if (lvl <= 0) continue;
-    totalLevels += lvl;
-    hourlyIncome += lvl * cfg.hourlyIncomePerLvl;
-    revenueBonus += lvl * cfg.globalMultPerLvl;
-    totalInvested += cfg.unlockCost + (lvl - 1) * cfg.upgradeBase;
+  for (const p of parks) {
+    totalCars += Array.isArray(p?.cars) ? p.cars.length : 0;
+    totalDrivers += Array.isArray(p?.drivers) ? p.drivers.length : 0;
+    const cfg = CONFIG.CITIES.find((c) => c.id === p?.id);
+    if (cfg?.unlockCost) totalInvested += cfg.unlockCost;
   }
 
-  return { hourlyIncome, revenueBonus, totalLevels, totalInvested };
+  const extraCities = Math.max(0, unlockedCount - 1);
+  const revenueBonus = extraCities * (CONFIG.NETWORK_SIM?.CITY_SYNERGY_BONUS_PER_CITY || 0.06);
+
+  return {
+    unlockedCount,
+    totalCities: CONFIG.CITIES.length,
+    totalCars,
+    totalDrivers,
+    hourlyIncome: 0,
+    revenueBonus,
+    totalLevels: extraCities,
+    totalInvested
+  };
 }
 
-export function tickBranches(dtGameHours) {
-  const net = getNetworkSummary();
-  if (net.hourlyIncome <= 0 || dtGameHours <= 0) return;
-
-  branchIncomeAcc += net.hourlyIncome * dtGameHours;
-  if (branchIncomeAcc >= 25) {
-    const payout = Math.floor(branchIncomeAcc);
-    branchIncomeAcc -= payout;
-    adjustMoney(payout, 'branch_income');
-  }
+export function tickBranches() {
+  // Реальная живая симуляция каждого открытого города идёт напрямую в main.js
 }

@@ -12,7 +12,9 @@ import {
   removeFine,
   applyDirectRatingPenalty,
   pushFloatingFeedback,
-  generateLicensePlate
+  generateLicensePlate,
+  getCityPriceScale,
+  isBackgroundSim
 } from './state.js';
 import { L, getLang } from './i18n.js';
 import { svgIcon } from './icons.js';
@@ -124,11 +126,15 @@ function buildRandomUin() {
 
 export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }) {
   if (!driver || driver.isPlayer || !car || !order) return null;
-  const chance = calculateDriverFineChance(driver.rating, wasTired);
+  let chance = calculateDriverFineChance(driver.rating, wasTired);
+  if (isBackgroundSim()) {
+    chance *= CONFIG.NETWORK_SIM.BG_FINE_MULT;
+  }
   if (Math.random() >= chance) return null;
 
   const state = getState();
   const viol = pickWeightedViolation(driver.rating || 3.5);
+  const scaledFineAmount = Math.round((viol.amount * getCityPriceScale()) / 100) * 100;
   const seriesLetters = ['ФА', 'АВ', 'МС', 'ЕК', 'СК'];
   const series = seriesLetters[Math.floor(Math.random() * seriesLetters.length)];
   const docNum = String(100000 + Math.floor(Math.random() * 899999));
@@ -153,10 +159,10 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
     articleEn: viol.articleEn,
     descRu: viol.descRu,
     descEn: viol.descEn,
-    baseAmount: viol.amount,
+    baseAmount: scaledFineAmount,
     penaltyAmount: 0,
     overdueDays: 0,
-    amount: viol.amount
+    amount: scaledFineAmount
   };
 
   addFine(fine);
@@ -167,7 +173,8 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
   pushFloatingFeedback({
     text: L(`Штраф ГИБДД: ${formatRubles(fine.amount)}`, `Traffic Fine: ${formatRubles(fine.amount)}`),
     subtext: `${driver.name} • ${L(viol.articleRu, viol.articleEn)}`,
-    color: '#ef4444'
+    color: '#ef4444',
+    critical: viol.severity >= 3
   });
   return fine;
 }

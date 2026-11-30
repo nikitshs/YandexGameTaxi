@@ -2306,3 +2306,359 @@ input:focus-visible {
   gap: 12px;
 }
 
+
+
+/* --- ГОРОДА, КАРТА СЕТИ, 40-СЕК ПЛАШКА ЭКОНОМИКИ, ПЛАШКИ ЦЕН И НАЗВАНИЕ ПАРКОВ --- */
+.meter-money-btn {
+  cursor: pointer;
+  user-select: none;
+}
+.dev-cheat-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.25);
+  border: 1px solid #c084fc;
+  color: #e9d5ff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.hud-park-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px 6px 2px 8px;
+}
+.hud-park-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.hud-park-btn small {
+  color: var(--amber-bright);
+  font-size: 11px;
+}
+.hud-park-edit,
+.icon-mini-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.hud-park-edit:hover,
+.icon-mini-btn:hover {
+  background: rgba(255, 184, 0, 0.22);
+  color: #fde68a;
+}
+
+.economy-event-banner {
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 44;
+  width: min(560px, calc(100vw - 24px));
+  pointer-events: none;
+  display: none;
+}
+.economy-event-banner.visible {
+  display: block;
+  pointer-events: auto;
+}
+.eco-banner-card {
+  background: rgba(16, 19, 27, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid #38bdf8;
+  border-radius: 12px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  padding: 9px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.economy-event-banner.scope-world .eco-banner-card {
+  border-color: #ffb800;
+}
+.economy-event-banner.kind-crisis .eco-banner-card,
+.economy-event-banner.kind-dumping .eco-banner-card {
+  border-color: #f97316;
+}
+.economy-event-banner.kind-deal .eco-banner-card,
+.economy-event-banner.kind-boom .eco-banner-card {
+  border-color: #10b981;
+}
+.eco-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.eco-banner-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.eco-scope-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+.economy-event-banner.scope-world .eco-scope-pill {
+  background: rgba(255, 184, 0, 0.22);
+  color: #fde68a;
+}
+.eco-banner-ctrls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.eco-timer-sec {
+  font-size: 11px;
+  font-weight: 800;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.eco-close-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.eco-close-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #ffffff;
+}
+.eco-banner-desc {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+.eco-banner-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+.eco-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.eco-impact-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.eco-impact-chip.good {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+.eco-impact-chip.bad {
+  background: rgba(249, 115, 22, 0.20);
+  color: #fdba74;
+}
+.eco-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eco-tip-text {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.eco-timer-track {
+  position: relative;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+.eco-timer-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #ffb800);
+  transition: width 0.25s linear;
+}
+
+.price-verdict-pill {
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.price-verdict-pill.low {
+  background: rgba(245, 158, 11, 0.94);
+  color: #111827;
+}
+.price-verdict-pill.high {
+  background: rgba(239, 68, 68, 0.95);
+  color: #ffffff;
+}
+
+.network-map-stage {
+  position: relative;
+  height: 195px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: radial-gradient(circle at 82% 24%, rgba(56, 189, 248, 0.18), transparent 46%),
+              radial-gradient(circle at 18% 76%, rgba(16, 185, 129, 0.15), transparent 44%),
+              #10151f;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.network-map-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.map-road-line {
+  stroke: rgba(148, 163, 184, 0.35);
+  stroke-width: 1.4;
+  stroke-dasharray: 2.5 2.5;
+}
+.map-road-line.opened {
+  stroke: #ffb800;
+  stroke-dasharray: none;
+  stroke-width: 1.8;
+}
+.map-city-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 20, 30, 0.92);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  z-index: 2;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.map-city-pin.unlocked {
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+.map-city-pin.active-city {
+  border-color: #10b981;
+  background: rgba(6, 78, 59, 0.95);
+  color: #ecfdf5;
+}
+.map-city-pin.selected {
+  transform: translate(-50%, -50%) scale(1.07);
+  box-shadow: 0 0 0 2px rgba(255, 184, 0, 0.55);
+}
+.pin-tier {
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.map-alert-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.park-name-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(9, 12, 18, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.park-name-card {
+  width: min(420px, 100%);
+  background: var(--surface-solid);
+  border: 1.5px solid var(--amber-primary);
+  border-radius: var(--radius-pod);
+  box-shadow: var(--shadow-pod);
+  padding: 18px 20px 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.park-name-card h2 {
+  margin: 2px 0;
+  font-size: 18px;
+}
+.park-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 184, 0, 0.45);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 700;
+  outline: none;
+}
+.park-name-input:focus {
+  border-color: #ffb800;
+  box-shadow: 0 0 0 3px rgba(255, 184, 0, 0.18);
+}
+
+@media (max-width: 720px) {
+  .economy-event-banner {
+    top: 108px;
+  }
+  .eco-tip-text {
+    display: none;
+  }
+}

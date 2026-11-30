@@ -9,6 +9,10 @@ import {
   adjustMoney,
   pushFloatingFeedback,
   setActiveMiniGame,
+  getCityPriceScale,
+  getCityFareScale,
+  isBackgroundSim,
+  getParkRt,
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
@@ -18,8 +22,12 @@ import { getMarketResourceUnitCost } from './market.js';
 import { playSfx } from './audio.js';
 
 let buildSoundAcc = 0;
-let roadsideTrafficAcc = 0;
-let lastObservedShiftKey = null;
+
+function roundCityCost(rawCost) {
+  if (!rawCost) return 0;
+  const scaled = rawCost * getCityPriceScale();
+  return scaled >= 5000 ? Math.round(scaled / 500) * 500 : Math.round(scaled / 100) * 100;
+}
 
 function randomRange(min, max) {
   return min + Math.random() * (max - min);
@@ -42,10 +50,11 @@ export function canBuyLandSector(sectorId) {
   if (state.landSectors?.[sectorId]) {
     return { ok: false, reason: L('Участок уже выкуплен', 'Already owned') };
   }
-  if (state.money < cfg.cost) {
-    return { ok: false, cost: cfg.cost, reason: L(`Нужно ${formatNumber(cfg.cost)} ₽`, `Need ${formatNumber(cfg.cost)} ₽`) };
+  const cost = roundCityCost(cfg.cost);
+  if (state.money < cost) {
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
   }
-  return { ok: true, cost: cfg.cost, reason: '' };
+  return { ok: true, cost, reason: '' };
 }
 
 export function buyLandSector(sectorId) {
@@ -105,7 +114,7 @@ export function canBuildInSlot(slotId, zoneId) {
   if (z.level > 0 || z.isConstructing) {
     return { ok: false, reason: L('Это здание уже построено на базе', 'Building already built on base') };
   }
-  const cost = zCfg.costs[0] || 0;
+  const cost = roundCityCost(zCfg.costs[0] || 0);
   if (state.money < cost) {
     return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
   }
@@ -241,7 +250,7 @@ export function getAcademyBonuses() {
   return {
     level: lvl,
     fineReduction: cfg.fineReduction[lvl] || 0,
-    trainCost: cfg.trainCost[lvl] || 6500
+    trainCost: roundCityCost(cfg.trainCost[lvl] || 6500)
   };
 }
 
@@ -306,7 +315,8 @@ export function recordStationUseAndMaybeBreak(zoneId) {
     pushFloatingFeedback({
       text: `${L('Поломка поста:', 'Station breakdown:')} ${cfg ? L(cfg.ru, cfg.en) : zoneId}!`,
       subtext: L('Почините станцию в мини-игре', 'Repair station via mini-game'),
-      color: '#ef4444'
+      color: '#ef4444',
+      critical: true
     });
     emitEvent('station_broken', { zoneId });
     emitEvent('zones_changed', { zoneId });
@@ -357,7 +367,7 @@ export function getNextZoneUpgradeCost(zoneId) {
   const cfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
   if (!cfg || !z || z.level >= cfg.maxLevel) return 0;
-  return cfg.costs[z.level] || 0;
+  return roundCityCost(cfg.costs[z.level] || 0);
 }
 
 export function getNextZoneBuildDuration(zoneId) {
@@ -517,7 +527,7 @@ export function getStaffShiftHourlyWage(roleId, shiftKey) {
   if (!cfg) return 0;
   const lvl = Math.max(1, slot?.level || 1);
   const nightMult = shiftKey === 'night' ? 1.15 : 1.0;
-  return Math.round(cfg.hourlyWage * (1 + (lvl - 1) * 0.18) * nightMult * (slot?.salaryBonusMult || 1.0));
+  return Math.round(cfg.hourlyWage * getCityPriceScale() * (1 + (lvl - 1) * 0.18) * nightMult * (slot?.salaryBonusMult || 1.0));
 }
 
 export function getStaffUpgradeCost(roleId, shiftKey = 'day') {
@@ -525,7 +535,7 @@ export function getStaffUpgradeCost(roleId, shiftKey = 'day') {
   const slot = getShiftWorker(roleId, shiftKey);
   const lvl = slot?.level || 0;
   if (!cfg || lvl >= 5) return 0;
-  return cfg.costs[lvl] || 0;
+  return roundCityCost(cfg.costs[lvl] || 0);
 }
 
 export function canUpgradeStaffShift(roleId, shiftKey = 'day') {
@@ -585,13 +595,14 @@ export function upgradeStaffRole(roleId) {
 }
 
 export function calculateZonesValuation() {
+  const priceScale = getCityPriceScale();
   let total = 0;
   for (const z of Object.values(getState().zones)) {
     total += Math.round((z.investedCost || 0) * CONFIG.ECONOMY.ZONE_VALUATION_FACTOR);
   }
   for (const [sectorId, owned] of Object.entries(getState().landSectors || {})) {
     if (owned && CONFIG.LAND_SECTORS[sectorId]) {
-      total += Math.round(CONFIG.LAND_SECTORS[sectorId].cost * 0.9);
+      total += Math.round(CONFIG.LAND_SECTORS[sectorId].cost * priceScale * 0.9);
     }
   }
   return total;
@@ -616,13 +627,16 @@ function triggerWorkerBreak(roleId, shiftSlot, breakKind, durationSec) {
 function tickRoadsideBusinesses(dtSec, dtGameHours) {
   if (dtGameHours <= 0) return;
   const state = getState();
-  roadsideTrafficAcc += dtSec;
-  if (roadsideTrafficAcc < 3.0) return;
+  const rt = getParkRt();
+  rt.roadsideAcc = (rt.roadsideAcc || 0) + dtSec;
+  if (rt.roadsideAcc < 3.0) return;
 
-  const stepHours = dtGameHours * (roadsideTrafficAcc / Math.max(0.05, dtSec));
-  roadsideTrafficAcc = 0;
+  const stepHours = dtGameHours * (rt.roadsideAcc / Math.max(0.05, dtSec));
+  rt.roadsideAcc = 0;
 
   const reserveRatio = (state.plotOps?.roadsideReservePct ?? 30) / 100;
+  const bgRevMult = isBackgroundSim() ? CONFIG.NETWORK_SIM.BG_REVENUE_MULT : 1.0;
+  const fareScale = getCityFareScale() * bgRevMult;
 
   // 1. Клиентская АЗС/EV у трассы
   const rFuel = getZoneState('roadside_fuel');
@@ -640,7 +654,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
         const res = tryConsumeWarehouseResource(resId, qty);
         if (res.consumed > 0.5) {
           const baseUnit = getMarketResourceUnitCost(resId);
-          const revenue = Math.round(res.consumed * baseUnit * (cfg.markupMult[rFuel.level] || 1.42));
+          const revenue = Math.round(res.consumed * baseUnit * (cfg.markupMult[rFuel.level] || 1.42) * fareScale);
           adjustMoney(revenue, 'roadside_income', { zoneId: 'roadside_fuel', resId });
           rFuel.totalServed = (rFuel.totalServed || 0) + 1;
           rFuel.todayRevenue = (rFuel.todayRevenue || 0) + revenue;
@@ -670,7 +684,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
         const res = tryConsumeWarehouseResource('provisions', qty);
         if (res.consumed >= 1) {
           const baseUnit = getMarketResourceUnitCost('provisions');
-          const revenue = Math.round(res.consumed * baseUnit * (cfg.markupMult[rMarket.level] || 1.9));
+          const revenue = Math.round(res.consumed * baseUnit * (cfg.markupMult[rMarket.level] || 1.9) * fareScale);
           adjustMoney(revenue, 'roadside_income', { zoneId: 'roadside_market' });
           rMarket.totalServed = (rMarket.totalServed || 0) + 1;
           rMarket.todayRevenue = (rMarket.todayRevenue || 0) + revenue;
@@ -689,6 +703,9 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
 
 export function tickBuildings(dtSec, dtGameHours) {
   const state = getState();
+  const rt = getParkRt();
+  const isBg = isBackgroundSim();
+  const breakGapMult = isBg ? 1 / CONFIG.NETWORK_SIM.BG_BREAK_MULT : 1.0;
 
   // 1. Завершение строек и апгрейдов
   let anyConstructing = false;
@@ -701,20 +718,20 @@ export function tickBuildings(dtSec, dtGameHours) {
     }
   }
 
-  if (anyConstructing) {
+  if (anyConstructing && !isBg) {
     buildSoundAcc += dtSec;
     if (buildSoundAcc >= 2.4) {
       buildSoundAcc = 0;
       playSfx('build_work');
     }
-  } else {
+  } else if (!isBg) {
     buildSoundAcc = 0;
   }
 
   // 2. Смены, события отлучек (обед/перекур/туалет/пересменка) и ЗП текущей активной смены
   const currentShiftKey = getCurrentShiftKey();
-  const shiftJustChanged = lastObservedShiftKey !== null && lastObservedShiftKey !== currentShiftKey;
-  lastObservedShiftKey = currentShiftKey;
+  const shiftJustChanged = rt.lastShiftKey !== null && rt.lastShiftKey !== currentShiftKey;
+  rt.lastShiftKey = currentShiftKey;
 
   const hourFloat = (state.gameTime.minuteOfDay / 60) % 24;
   const cafeBonuses = getCafeBonuses();
@@ -741,25 +758,27 @@ export function tickBuildings(dtSec, dtGameHours) {
       if (activeSlot.breakRemainingSec <= 0) {
         activeSlot.breakKind = null;
         activeSlot.breakRemainingSec = 0;
-        activeSlot.nextBreakInSec = randomRange(42, 75);
+        activeSlot.nextBreakInSec = randomRange(42, 75) * breakGapMult;
         emitEvent('staff_changed', { roleId, returned: true });
       }
       continue;
     }
 
-    // Проверка на обед в середине смены (день ~13:00-14:30, ночь ~01:00-02:30)
+    // Проверка на обед в середине смены (день ~13:00-14:30, ночь ~01:00-02:30; в свёрнутом парке реже)
     const inLunchWindow =
       currentShiftKey === 'day' ? hourFloat >= 13.0 && hourFloat <= 14.5 : hourFloat >= 1.0 && hourFloat <= 2.5;
     if (inLunchWindow && !activeSlot.lunchTakenToday) {
       activeSlot.lunchTakenToday = true;
-      const bCfg = CONFIG.STAFF_SHIFTS.BREAKS.lunch;
-      const baseDur = randomRange(bCfg.minSec, bCfg.maxSec);
-      triggerWorkerBreak(roleId, activeSlot, 'lunch', Math.max(20, Math.round(baseDur * cafeBonuses.lunchMultiplier)));
-      continue;
+      if (!isBg || Math.random() < CONFIG.NETWORK_SIM.BG_BREAK_MULT) {
+        const bCfg = CONFIG.STAFF_SHIFTS.BREAKS.lunch;
+        const baseDur = randomRange(bCfg.minSec, bCfg.maxSec);
+        triggerWorkerBreak(roleId, activeSlot, 'lunch', Math.max(20, Math.round(baseDur * cafeBonuses.lunchMultiplier)));
+        continue;
+      }
     }
 
-    // Регулярные короткие отлучки (перекур / туалет)
-    activeSlot.nextBreakInSec = (activeSlot.nextBreakInSec ?? 55) - dtSec;
+    // Регулярные короткие отлучки (перекур / туалет) — на 60% реже в свёрнутом городе
+    activeSlot.nextBreakInSec = (activeSlot.nextBreakInSec ?? 55 * breakGapMult) - dtSec;
     if (activeSlot.nextBreakInSec <= 0) {
       const kind = Math.random() < 0.55 ? 'smoke' : 'restroom';
       const bCfg = CONFIG.STAFF_SHIFTS.BREAKS[kind];

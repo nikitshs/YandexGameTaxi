@@ -4,7 +4,68 @@
 
 import * as THREE from './vendor/three.module.min.js';
 import { CONFIG } from './config.js';
+import { clamp, getCurrentCityConfig, getCityPriceScale } from './state.js';
 import { L } from './i18n.js';
+
+export const BASE_CORE_POSITIONS = Object.freeze({
+  parking_canopy: { x: 0.0, z: -0.3 },
+  fuel_station: { x: -19.5, z: -6.0 },
+  car_wash: { x: 19.5, z: 1.0 },
+  workshop: { x: 18.5, z: -10.5 }
+});
+
+export function getCoreDelta(zoneId, cityCfg = getCurrentCityConfig()) {
+  const base = BASE_CORE_POSITIONS[zoneId];
+  const target = cityCfg?.layout?.core?.[zoneId];
+  if (!base || !target) return { dx: 0, dz: 0 };
+  return { dx: target.x - base.x, dz: target.z - base.z };
+}
+
+export function getVisualTierPalette(cityTier = 1, level = 1) {
+  const quality = clamp((cityTier - 1) * 0.22 + (level - 1) * 0.28, 0, 1);
+  if (quality <= 0.30) {
+    return {
+      quality,
+      isWorn: true,
+      isHiTech: false,
+      wall: '#5a5651',
+      wallDark: '#3f3d39',
+      trim: '#4a4742',
+      roof: '#4b453f',
+      accent: '#b88628',
+      rust: '#8b4a26',
+      glass: '#2c4d60'
+    };
+  }
+  if (quality <= 0.65) {
+    return {
+      quality,
+      isWorn: false,
+      isHiTech: false,
+      wall: '#1b2029',
+      wallDark: '#161a22',
+      trim: '#2d3340',
+      roof: '#181b22',
+      accent: '#ffb800',
+      rust: '#64748b',
+      glass: '#38bdf8'
+    };
+  }
+  return {
+    quality,
+    isWorn: false,
+    isHiTech: true,
+    wall: '#101622',
+    wallDark: '#0b1019',
+    trim: '#cbd5e1',
+    roof: '#151d2d',
+    accent: '#38bdf8',
+    rust: '#94a3b8',
+    glass: '#67e8f9'
+  };
+}
+
+let activeBuildPalette = null;
 
 const matCache = new Map();
 
@@ -132,23 +193,37 @@ export function addStaffWorkerFigure(parent, x, z, accentHex, yaw = 0) {
   return g;
 }
 
-// Вспомогательный архитектурный блок с цоколем, пилястрами, остеклением и парапетом крыши
+// Вспомогательный архитектурный блок с цоколем, пилястрами, остеклением и визуальным износом/уровнем города
 function addArchitecturalBlock(grp, w, h, d, bodyHex, accentHex, glassHex, x, y, z, { windowsFront = true, windowsSide = false } = {}) {
-  addBox(grp, w + 0.3, 0.24, d + 0.3, '#2d3340', x, y, z); // цоколь
-  const body = addBox(grp, w, h, d, bodyHex, x, y + 0.24, z);
-  addBox(grp, w + 0.22, 0.22, d + 0.22, '#111318', x, y + 0.24 + h, z); // парапет
-  addBox(grp, w + 0.26, 0.09, d + 0.26, accentHex, x, y + 0.46 + h, z); // световая полоса
+  const pal = activeBuildPalette;
+  const effWall = pal?.isWorn ? pal.wall : pal?.isHiTech ? pal.wall : bodyHex;
+  const effTrim = pal?.isWorn ? pal.wallDark : pal?.isHiTech ? pal.trim : '#2d3340';
+  const effRoof = pal?.isWorn ? pal.roof : '#111318';
+  const effAccent = pal?.isWorn ? pal.accent : accentHex;
+  const effGlass = pal?.isWorn ? pal.glass : glassHex;
+
+  addBox(grp, w + 0.3, 0.24, d + 0.3, effTrim, x, y, z); // цоколь
+  const body = addBox(grp, w, h, d, effWall, x, y + 0.24, z);
+  addBox(grp, w + 0.22, 0.22, d + 0.22, effRoof, x, y + 0.24 + h, z); // парапет
+  addBox(grp, w + 0.26, 0.09, d + 0.26, effAccent, x, y + 0.46 + h, z); // световая/акцентная полоса
+
+  // Потёртости/ржавчина на старых дешёвых зданиях и стеклянно-хромовый декор на хай-теке
+  if (pal?.isWorn && w >= 2.0) {
+    addBox(grp, w * 0.36, 0.26, 0.05, pal.rust, x - w * 0.22, y + 0.36, z + d * 0.5 + 0.02, { castShadow: false });
+    addBox(grp, w * 0.28, 0.08, d * 0.34, pal.rust, x + w * 0.2, y + 0.46 + h, z - d * 0.12, { castShadow: false });
+  } else if (pal?.isHiTech && w >= 2.4) {
+    addBox(grp, w + 0.28, 0.07, d + 0.28, '#38bdf8', x, y + 0.52 + h, z, { castShadow: false });
+  }
 
   // Вертикальные пилястры по углам
   const px = w * 0.5 - 0.12;
   const pz = d * 0.5 - 0.12;
   for (const [cx, cz] of [[-px, -pz], [px, -pz], [-px, pz], [px, pz]]) {
-    addBox(grp, 0.26, h + 0.12, 0.26, '#262b36', x + cx, y + 0.2, z + cz);
+    addBox(grp, 0.26, h + 0.12, 0.26, effTrim, x + cx, y + 0.2, z + cz);
   }
 
   if (windowsFront && w >= 2.6 && h >= 1.8) {
-    addBox(grp, w - 0.9, h * 0.56, 0.12, glassHex, x, y + 0.24 + h * 0.22, z + d * 0.5 - 0.01);
-    // Оконные переплёты
+    addBox(grp, w - 0.9, h * 0.56, 0.12, effGlass, x, y + 0.24 + h * 0.22, z + d * 0.5 - 0.01);
     const mullions = Math.max(1, Math.floor((w - 1.2) / 1.4));
     for (let m = 1; m <= mullions; m += 1) {
       const mx = x - (w - 1.0) * 0.5 + (m / (mullions + 1)) * (w - 1.0);
@@ -156,8 +231,8 @@ function addArchitecturalBlock(grp, w, h, d, bodyHex, accentHex, glassHex, x, y,
     }
   }
   if (windowsSide && d >= 2.6 && h >= 1.8) {
-    addBox(grp, 0.12, h * 0.52, d - 1.0, glassHex, x - w * 0.5 + 0.01, y + 0.24 + h * 0.24, z);
-    addBox(grp, 0.12, h * 0.52, d - 1.0, glassHex, x + w * 0.5 - 0.01, y + 0.24 + h * 0.24, z);
+    addBox(grp, 0.12, h * 0.52, d - 1.0, effGlass, x - w * 0.5 + 0.01, y + 0.24 + h * 0.24, z);
+    addBox(grp, 0.12, h * 0.52, d - 1.0, effGlass, x + w * 0.5 - 0.01, y + 0.24 + h * 0.24, z);
   }
   return body;
 }
@@ -176,17 +251,20 @@ function registerPickBox(grp, pickTargets, meta, w, h, d, cx = 0, cz = 0) {
 // --- Отрисовка некупленных секторов земли и пустых слотов ---
 export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx) {
   const { cx, cz, w, d } = sectorCfg.bounds;
+  const cityCfg = getCurrentCityConfig();
+  const priceScale = getCityPriceScale();
+  const scaledCost = Math.round((sectorCfg.cost * priceScale) / 500) * 500;
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
 
   if (owned) {
-    // Благоустроенная заасфальтированная площадка сектора
-    addBox(g, w, 0.07, d, '#2a303a', 0, 0, 0, { castShadow: false });
-    addBox(g, w - 0.6, 0.08, d - 0.6, '#21262e', 0, 0, 0, { castShadow: false });
+    const padHex = cityCfg.tier <= 2 ? '#3b3f47' : '#2a303a';
+    const innerHex = cityCfg.tier <= 2 ? '#2c3037' : '#21262e';
+    addBox(g, w, 0.07, d, padHex, 0, 0, 0, { castShadow: false });
+    addBox(g, w - 0.6, 0.08, d - 0.6, innerHex, 0, 0, 0, { castShadow: false });
   } else {
-    // Ограждённый участок с лентой и щитом «ЗЕМЛЯ НА ПРОДАЖУ»
     addBox(g, w, 0.06, d, '#3b4248', 0, 0, 0, { castShadow: false });
-    addGroundPlane(g, w - 0.8, d - 0.8, '#4a5546', 0, 0.07, 0);
+    addGroundPlane(g, w - 0.8, d - 0.8, cityCfg.tier <= 2 ? '#546148' : '#3d4652', 0, 0.07, 0);
 
     const hw = w * 0.5 - 0.2;
     const hd = d * 0.5 - 0.2;
@@ -205,7 +283,7 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
     addBox(g, 0.16, 2.2, 0.16, '#1e222b', 1.4, 0.06, 0);
     addSignBoard(
       g,
-      `${L('УЧАСТОК', 'LAND')} · ${Math.round(sectorCfg.cost / 1000)}K ₽`,
+      `${L('УЧАСТОК', 'LAND')} · ${Math.round(scaledCost / 1000)}K ₽`,
       3.8,
       0.72,
       '#14161b',
@@ -224,7 +302,7 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
         kind: 'sector',
         sectorId: sectorCfg.id,
         title: L(sectorCfg.ru, sectorCfg.en),
-        sub: L(`Выкуп земли: ${Math.round(sectorCfg.cost / 1000)} 000 ₽`, `Buy land: ${sectorCfg.cost} ₽`),
+        sub: L(`Выкуп земли: ${scaledCost.toLocaleString('ru-RU')} ₽`, `Buy land: ${scaledCost} ₽`),
         bounds: { cx, cz, w, d }
       },
       w,
@@ -283,6 +361,8 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
 // --- ИНДИВИДУАЛЬНАЯ 3D-АРХИТЕКТУРА ВСЕХ 16 ЗДАНИЙ ---
 
 export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorkerAvail, pickTargets, ctx) {
+  const cityCfg = getCurrentCityConfig();
+  activeBuildPalette = getVisualTierPalette(cityCfg.tier || 1, level);
   const g = new THREE.Group();
   g.position.set(slotCfg.x, 0, slotCfg.z);
   g.rotation.y = slotCfg.yaw || 0;
@@ -294,7 +374,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   let d = 5.4;
 
   // Бетонная отмостка основания для всех зданий
-  addBox(g, 6.8, 0.1, 5.6, '#262b34', 0, 0, 0, { castShadow: false });
+  addBox(g, 6.8, 0.1, 5.6, activeBuildPalette.isWorn ? '#3b3a36' : '#262b34', 0, 0, 0, { castShadow: false });
 
   switch (zoneId) {
     case 'dispatch_hub': {
@@ -567,14 +647,19 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   );
 
   parent.add(g);
+  activeBuildPalette = null;
 }
 
-// --- 4 СТАРТОВЫХ ЗДАНИЯ БАЗЫ (переработаны из ларьков в полноценную архитектуру) ---
+// --- 4 СТАРТОВЫХ ЗДАНИЯ БАЗЫ (учитывают городскую планировку и визуальный износ/класс города) ---
 export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets, ctx) {
   const { isFuelerAvail, isWasherAvail, isMechAvail } = activeCheckers;
+  const cityCfg = getCurrentCityConfig();
+  const tier = cityCfg.tier || 1;
 
-  // 1. ПАРКОВОЧНЫЙ ТЕРМИНАЛ (X = -8..+8, Z = -2..+2)
+  // 1. ПАРКОВОЧНЫЙ ТЕРМИНАЛ
+  const dCanopy = getCoreDelta('parking_canopy', cityCfg);
   const canopyLvl = Math.max(1, state.zones.parking_canopy?.level || 1);
+  const palCanopy = getVisualTierPalette(tier, canopyLvl);
   const baysCount = CONFIG.ZONES.parking_canopy.baysByLevel[canopyLvl] || 3;
   const frontSpanW = canopyLvl === 1 ? 9.6 : canopyLvl <= 3 ? 17.8 : 23.0;
   const frontCenterX = canopyLvl === 1 ? -4.0 : 0.0;
@@ -586,20 +671,25 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
         : [-11.0, -5.5, 0.0, 5.5, 11.0];
 
   const canopyGrp = new THREE.Group();
+  canopyGrp.position.set(dCanopy.dx, 0, dCanopy.dz);
   for (const px of frontPillarXs) {
-    addBox(canopyGrp, 0.34, 3.55, 0.34, '#2d3340', px, 0.08, -2.4);
-    addBox(canopyGrp, 0.42, 0.55, 0.42, '#ffb800', px, 0.1, -2.4);
-    addBox(canopyGrp, 0.24, 0.28, 4.4, '#2d3340', px, 3.4, -0.35);
+    addBox(canopyGrp, 0.34, 3.55, 0.34, palCanopy.trim, px, 0.08, -2.4);
+    addBox(canopyGrp, 0.42, 0.55, 0.42, palCanopy.isWorn ? palCanopy.rust : '#ffb800', px, 0.1, -2.4);
+    addBox(canopyGrp, 0.24, 0.28, 4.4, palCanopy.trim, px, 3.4, -0.35);
   }
-  addBox(canopyGrp, frontSpanW, 0.44, 4.7, '#181b22', frontCenterX, 3.58, -0.3);
-  addBox(canopyGrp, frontSpanW + 0.18, 0.16, 4.8, '#ffb800', frontCenterX, 4.02, -0.3);
+  addBox(canopyGrp, frontSpanW, 0.44, 4.7, palCanopy.roof, frontCenterX, 3.58, -0.3);
+  addBox(canopyGrp, frontSpanW + 0.18, 0.16, 4.8, palCanopy.isWorn ? palCanopy.rust : palCanopy.accent, frontCenterX, 4.02, -0.3);
+  if (palCanopy.isWorn) {
+    addBox(canopyGrp, 2.4, 0.06, 1.8, palCanopy.rust, frontCenterX - 1.6, 4.18, -0.4, { castShadow: false });
+    addBox(canopyGrp, 1.6, 0.06, 1.2, '#474440', frontCenterX + 1.8, 4.18, 0.2, { castShadow: false });
+  }
   addSignBoard(
     canopyGrp,
     `${L('ТЕРМИНАЛ ТАКСИ', 'TAXI TERMINAL')} · ${baysCount} ${L('МЕСТ', 'BAYS')}`,
     Math.min(12.5, Math.max(6.2, frontSpanW * 0.72)),
     0.68,
     '#14161b',
-    '#ffb800',
+    palCanopy.isWorn ? '#e5b84b' : '#ffb800',
     frontCenterX,
     4.08,
     2.12,
@@ -610,16 +700,14 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (canopyLvl >= 3) {
     const backSpanW = 17.8;
     for (const px of [-8.4, -2.8, 2.8, 8.4]) {
-      addBox(canopyGrp, 0.32, 3.55, 0.32, '#2d3340', px, 0.08, -7.8);
-      addBox(canopyGrp, 0.22, 0.26, 4.2, '#2d3340', px, 3.4, -5.8);
+      addBox(canopyGrp, 0.32, 3.55, 0.32, palCanopy.trim, px, 0.08, -7.8);
+      addBox(canopyGrp, 0.22, 0.26, 4.2, palCanopy.trim, px, 3.4, -5.8);
     }
-    addBox(canopyGrp, backSpanW, 0.4, 4.5, '#181b22', 0, 3.58, -5.8);
+    addBox(canopyGrp, backSpanW, 0.4, 4.5, palCanopy.roof, 0, 3.58, -5.8);
     addBox(canopyGrp, backSpanW + 0.14, 0.14, 4.6, '#10b981', 0, 3.98, -5.8);
-    // Стеклянный переходной мостик на Ур.3+
-    addBox(canopyGrp, 3.2, 1.4, 4.4, '#38bdf8', 0, 4.15, -3.0);
+    addBox(canopyGrp, 3.2, 1.4, 4.4, palCanopy.glass, 0, 4.15, -3.0);
   }
   if (canopyLvl >= 4) {
-    // Солнечные панели по кровле на Ур.4
     for (let sx = -9; sx <= 9; sx += 3.0) {
       addBox(canopyGrp, 2.4, 0.12, 3.6, '#0284c7', sx, 4.24, -0.3);
     }
@@ -632,7 +720,12 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       zoneId: 'parking_canopy',
       title: L(CONFIG.ZONES.parking_canopy.ru, CONFIG.ZONES.parking_canopy.en),
       sub: `${L('Ур.', 'Lvl')} ${canopyLvl}/4 · ${state.cars.length}/${baysCount} ${L('мест', 'bays')}`,
-      bounds: { cx: frontCenterX, cz: canopyLvl >= 3 ? -3.0 : -0.3, w: frontSpanW, d: canopyLvl >= 3 ? 10.5 : 5.2 }
+      bounds: {
+        cx: frontCenterX + dCanopy.dx,
+        cz: (canopyLvl >= 3 ? -3.0 : -0.3) + dCanopy.dz,
+        w: frontSpanW,
+        d: canopyLvl >= 3 ? 10.5 : 5.2
+      }
     },
     frontSpanW,
     4.6,
@@ -642,11 +735,13 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   );
   parent.add(canopyGrp);
 
-  // 2. СВОЯ АЗС И EV-ХАБ (X = -19.5, Z = -6.0)
+  // 2. СВОЯ АЗС И EV-ХАБ
+  const dFuel = getCoreDelta('fuel_station', cityCfg);
   const fuelLvl = Math.max(1, state.zones.fuel_station?.level || 1);
+  activeBuildPalette = getVisualTierPalette(tier, fuelLvl);
   const fuelGrp = new THREE.Group();
-  addBox(fuelGrp, 10.2, 0.08, 12.2, '#1c2028', -19.5, 0.06, -6.0, { castShadow: false });
-  // Операторский павильон (на Ур.2+ вырастает в полноценный витражный зал)
+  fuelGrp.position.set(dFuel.dx, 0, dFuel.dz);
+  addBox(fuelGrp, 10.2, 0.08, 12.2, activeBuildPalette.isWorn ? '#363430' : '#1c2028', -19.5, 0.06, -6.0, { castShadow: false });
   addArchitecturalBlock(
     fuelGrp,
     fuelLvl >= 2 ? 3.4 : 2.2,
@@ -664,14 +759,17 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   const pumpSpots = [[-19.8, -3.6]];
   if (fuelLvl >= 2) pumpSpots.push([-16.4, -3.6]);
   for (const [px, pz] of pumpSpots) {
-    addBox(fuelGrp, 1.0, 0.18, 2.5, '#3a414e', px, 0.1, pz);
-    addBox(fuelGrp, 0.58, 1.65, 0.78, '#181b22', px, 0.28, pz);
-    addBox(fuelGrp, 0.62, 0.44, 0.82, '#ffb800', px, 1.48, pz);
+    addBox(fuelGrp, 1.0, 0.18, 2.5, activeBuildPalette.trim, px, 0.1, pz);
+    addBox(fuelGrp, 0.58, 1.65, 0.78, activeBuildPalette.wallDark, px, 0.28, pz);
+    addBox(fuelGrp, 0.62, 0.44, 0.82, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', px, 1.48, pz);
   }
 
   const tankCount = fuelLvl === 1 ? 1 : fuelLvl === 2 ? 3 : 4;
   for (let t = 0; t < tankCount; t += 1) {
-    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 2.8, 14), getLambertMat('#2d3340'));
+    const cyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.68, 2.8, 14),
+      getLambertMat(activeBuildPalette.isWorn ? '#7c4a2d' : '#2d3340')
+    );
     cyl.rotation.z = Math.PI / 2;
     cyl.position.set(-20.4 + (t % 2) * 3.3, 0.84, -9.8 - Math.floor(t / 2) * 1.65);
     cyl.castShadow = true;
@@ -680,19 +778,19 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
 
   if (fuelLvl >= 2) {
     for (const [cx, cz] of [[-22.0, -3.6], [-14.8, -3.6], [-22.0, -6.4], [-14.8, -6.4]]) {
-      addBox(fuelGrp, 0.28, 3.7, 0.28, '#2d3340', cx, 0.1, cz);
+      addBox(fuelGrp, 0.28, 3.7, 0.28, activeBuildPalette.trim, cx, 0.1, cz);
     }
-    addBox(fuelGrp, 9.4, 0.44, 6.2, '#181b22', -18.4, 3.75, -4.9);
+    addBox(fuelGrp, 9.4, 0.44, 6.2, activeBuildPalette.roof, -18.4, 3.75, -4.9);
     addBox(fuelGrp, 9.5, 0.14, 6.3, '#10b981', -18.4, 4.19, -4.9);
     addSignBoard(fuelGrp, L('АЗС И ЗАРЯД EV', 'TAXI FUEL & EV'), 7.2, 0.68, '#14161b', '#10b981', -18.4, 4.24, -1.75, 0, ctx);
   } else {
-    addBox(fuelGrp, 0.2, 2.9, 0.2, '#2d3340', -20.8, 0.1, -1.6);
+    addBox(fuelGrp, 0.2, 2.9, 0.2, activeBuildPalette.trim, -20.8, 0.1, -1.6);
     addSignBoard(fuelGrp, L('АЗС И EV', 'FUEL & EV'), 3.6, 0.6, '#14161b', '#10b981', -19.2, 3.0, -1.55, 0, ctx);
   }
   if (fuelLvl >= 3) {
     addGroundPlane(fuelGrp, 2.4, 3.2, '#065f46', -19.8, 0.13, -7.8);
     addBox(fuelGrp, 0.6, 1.85, 0.5, '#10b981', -21.4, 0.12, -7.8);
-    addBox(fuelGrp, 0.9, 5.2, 0.55, '#14161b', -14.8, 0.1, -1.2); // стела EV
+    addBox(fuelGrp, 0.9, 5.2, 0.55, '#14161b', -14.8, 0.1, -1.2);
   }
   if (state.zones.fuel_station?.isBroken) {
     addBox(fuelGrp, 0.7, 0.8, 0.7, '#ef4444', -18.0, 0.12, -0.6);
@@ -707,7 +805,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       zoneId: 'fuel_station',
       title: L(CONFIG.ZONES.fuel_station.ru, CONFIG.ZONES.fuel_station.en),
       sub: `${L('Ур.', 'Lvl')} ${fuelLvl}/3`,
-      bounds: { cx: -19.5, cz: -6.0, w: 10.4, d: 12.4 }
+      bounds: { cx: -19.5 + dFuel.dx, cz: -6.0 + dFuel.dz, w: 10.4, d: 12.4 }
     },
     10.2,
     4.6,
@@ -717,29 +815,29 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   );
   parent.add(fuelGrp);
 
-  // 3. ДЕТЕЙЛИНГ-АВТОМОЙКА (X = 19.5, Z = 1.0)
+  // 3. ДЕТЕЙЛИНГ-АВТОМОЙКА
+  const dWash = getCoreDelta('car_wash', cityCfg);
   const washLvl = Math.max(1, state.zones.car_wash?.level || 1);
+  activeBuildPalette = getVisualTierPalette(tier, washLvl);
   const washGrp = new THREE.Group();
-  addBox(washGrp, 9.2, 0.08, 8.0, '#1c232d', 19.5, 0.06, 1.0, { castShadow: false });
+  washGrp.position.set(dWash.dx, 0, dWash.dz);
+  addBox(washGrp, 9.2, 0.08, 8.0, activeBuildPalette.isWorn ? '#363430' : '#1c232d', 19.5, 0.06, 1.0, { castShadow: false });
 
   if (washLvl === 1) {
-    addBox(washGrp, 0.28, 3.1, 0.28, '#181b22', 16.4, 0.1, 1.0);
-    addBox(washGrp, 0.28, 3.1, 0.28, '#181b22', 19.8, 0.1, 1.0);
-    addBox(washGrp, 3.8, 0.34, 0.42, '#38bdf8', 18.1, 3.15, 1.0);
-    // Пристройка компрессорной и брызгозащитный экран
+    addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 16.4, 0.1, 1.0);
+    addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 19.8, 0.1, 1.0);
+    addBox(washGrp, 3.8, 0.34, 0.42, activeBuildPalette.glass, 18.1, 3.15, 1.0);
     addArchitecturalBlock(washGrp, 2.2, 2.4, 3.2, '#1e2430', '#38bdf8', '#93c5fd', 21.8, 0.1, 1.0, { windowsFront: true });
     addSignBoard(washGrp, L('АВТОМОЙКА', 'CAR WASH'), 3.8, 0.62, '#14161b', '#38bdf8', 18.1, 3.75, 1.18, 0, ctx);
   } else {
     const tunW = washLvl >= 3 ? 7.6 : 4.4;
     const tunX = washLvl >= 3 ? 19.8 : 18.1;
-    addBox(washGrp, 0.34, 3.4, 6.2, '#181b22', tunX - tunW * 0.5, 0.1, 1.0);
-    addBox(washGrp, 0.34, 3.4, 6.2, '#181b22', tunX + tunW * 0.5, 0.1, 1.0);
-    // Стеклянные панорамные вставки по бокам туннеля
-    addBox(washGrp, 0.16, 2.1, 4.4, '#38bdf8', tunX - tunW * 0.5 - 0.1, 0.7, 1.0);
-    addBox(washGrp, 0.16, 2.1, 4.4, '#38bdf8', tunX + tunW * 0.5 + 0.1, 0.7, 1.0);
-    addBox(washGrp, tunW + 0.6, 0.52, 6.4, '#1e2430', tunX, 3.45, 1.0);
+    addBox(washGrp, 0.34, 3.4, 6.2, activeBuildPalette.wall, tunX - tunW * 0.5, 0.1, 1.0);
+    addBox(washGrp, 0.34, 3.4, 6.2, activeBuildPalette.wall, tunX + tunW * 0.5, 0.1, 1.0);
+    addBox(washGrp, 0.16, 2.1, 4.4, activeBuildPalette.glass, tunX - tunW * 0.5 - 0.1, 0.7, 1.0);
+    addBox(washGrp, 0.16, 2.1, 4.4, activeBuildPalette.glass, tunX + tunW * 0.5 + 0.1, 0.7, 1.0);
+    addBox(washGrp, tunW + 0.6, 0.52, 6.4, activeBuildPalette.roof, tunX, 3.45, 1.0);
     addBox(washGrp, tunW + 0.68, 0.16, 6.48, '#38bdf8', tunX, 3.97, 1.0);
-    // Щётки внутри туннеля
     const brush = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 2.4, 10), getLambertMat('#0ea5e9'));
     brush.position.set(tunX - 0.9, 1.4, 1.0);
     washGrp.add(brush);
@@ -758,7 +856,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       zoneId: 'car_wash',
       title: L(CONFIG.ZONES.car_wash.ru, CONFIG.ZONES.car_wash.en),
       sub: `${L('Ур.', 'Lvl')} ${washLvl}/3`,
-      bounds: { cx: 19.5, cz: 1.0, w: 9.4, d: 8.2 }
+      bounds: { cx: 19.5 + dWash.dx, cz: 1.0 + dWash.dz, w: 9.4, d: 8.2 }
     },
     9.2,
     4.5,
@@ -768,16 +866,18 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   );
   parent.add(washGrp);
 
-  // 4. ТЕХЦЕНТР СТО (X = 18.5, Z = -10.5)
+  // 4. ТЕХЦЕНТР СТО
+  const dWs = getCoreDelta('workshop', cityCfg);
   const wsLvl = Math.max(1, state.zones.workshop?.level || 1);
+  activeBuildPalette = getVisualTierPalette(tier, wsLvl);
   const wsGrp = new THREE.Group();
-  addBox(wsGrp, 10.2, 0.08, 8.2, '#1d2129', 18.5, 0.06, -10.5, { castShadow: false });
+  wsGrp.position.set(dWs.dx, 0, dWs.dz);
+  addBox(wsGrp, 10.2, 0.08, 8.2, activeBuildPalette.isWorn ? '#363430' : '#1d2129', 18.5, 0.06, -10.5, { castShadow: false });
 
   if (wsLvl === 1) {
-    // Эстакада + кран-балка + мастерская-контейнер с инструментом
-    addBox(wsGrp, 0.28, 2.9, 0.28, '#ffb800', 15.6, 0.1, -10.5);
-    addBox(wsGrp, 0.28, 2.9, 0.28, '#ffb800', 18.8, 0.1, -10.5);
-    addBox(wsGrp, 3.6, 0.28, 0.34, '#181b22', 17.2, 2.95, -10.5);
+    addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 15.6, 0.1, -10.5);
+    addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 18.8, 0.1, -10.5);
+    addBox(wsGrp, 3.6, 0.28, 0.34, activeBuildPalette.roof, 17.2, 2.95, -10.5);
     addArchitecturalBlock(wsGrp, 3.0, 2.5, 3.6, '#262b36', '#ffb800', '#38bdf8', 21.4, 0.1, -11.0, { windowsFront: true });
     addSignBoard(wsGrp, L('ПОСТ СТО', 'WORKSHOP BAY'), 4.2, 0.62, '#14161b', '#ffb800', 17.2, 3.45, -10.3, 0, ctx);
   } else {
@@ -785,7 +885,6 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     addBox(wsGrp, 2.8, 2.5, 0.16, '#0b0d11', 16.5, 0.12, -8.18);
     addBox(wsGrp, 2.8, 2.5, 0.16, '#0b0d11', 20.4, 0.12, -8.18);
     if (wsLvl >= 3) {
-      // Второй корпус диагностики и агрегатного цеха
       addArchitecturalBlock(wsGrp, 4.4, 2.1, 4.2, '#1f2430', '#ffb800', '#38bdf8', 18.5, 3.74, -11.6, { windowsFront: true });
     }
     addSignBoard(wsGrp, L('ТЕХЦЕНТР СТО', 'FLEET TECH CENTER'), 7.4, 0.68, '#14161b', '#ffb800', 18.5, wsLvl >= 3 ? 6.25 : 4.0, -8.0, 0, ctx);
@@ -803,7 +902,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       zoneId: 'workshop',
       title: L(CONFIG.ZONES.workshop.ru, CONFIG.ZONES.workshop.en),
       sub: `${L('Ур.', 'Lvl')} ${wsLvl}/3`,
-      bounds: { cx: 18.5, cz: -10.5, w: 10.4, d: 8.4 }
+      bounds: { cx: 18.5 + dWs.dx, cz: -10.5 + dWs.dz, w: 10.4, d: 8.4 }
     },
     10.2,
     5.5,
@@ -812,4 +911,5 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     -10.5
   );
   parent.add(wsGrp);
+  activeBuildPalette = null;
 }

@@ -11,6 +11,7 @@ import {
   resetStateForNewGame,
   adjustMoney,
   pushFloatingFeedback,
+  forEachUnlockedPark,
   emitEvent,
   subscribe
 } from './state.js';
@@ -33,6 +34,7 @@ import { playSfx } from './audio.js';
 
 function readQuestMetric(metric) {
   const state = getState();
+  let total = 0;
   switch (metric) {
     case 'manual_or_auto_refuels':
       return state.lifetimeStats.refuelsDone || 0;
@@ -41,30 +43,39 @@ function readQuestMetric(metric) {
     case 'trips_completed':
       return state.lifetimeStats.totalTripsCompleted || 0;
     case 'drivers_hired_count':
-      return state.drivers.length;
+      forEachUnlockedPark(() => { total += state.drivers.length; });
+      return total;
     case 'supply_orders_placed':
       return state.lifetimeStats.supplyOrdersPlaced || 0;
     case 'marketing_total_levels':
       return getMarketingBonuses().totalLevels;
     case 'base_staff_count':
-      return getBaseStaffHiredCount();
+      forEachUnlockedPark(() => { total += getBaseStaffHiredCount(); });
+      return total;
     case 'land_sectors_owned':
-      return getOwnedLandSectorsCount();
+      forEachUnlockedPark(() => { total += getOwnedLandSectorsCount(); });
+      return total;
     case 'built_buildings_count':
-      return getBuiltBuildingsCount();
+      forEachUnlockedPark(() => { total += getBuiltBuildingsCount(); });
+      return total;
     case 'cars_count':
-      return state.cars.length;
+      forEachUnlockedPark(() => { total += state.cars.length; });
+      return total;
     case 'ev_cars_count':
-      return state.cars.filter((c) => isElectricCar(c)).length;
+      forEachUnlockedPark(() => { total += state.cars.filter((c) => isElectricCar(c)).length; });
+      return total;
     case 'research_count':
       return Object.keys(state.research).length;
     case 'has_operator':
-      return getStaffLevel('dispatcher', { activeOnly: false }) >= 1 ? 1 : 0;
+      forEachUnlockedPark(() => { total = Math.max(total, getStaffLevel('dispatcher', { activeOnly: false }) >= 1 ? 1 : 0); });
+      return total;
     case 'branches_total_levels':
       return getNetworkSummary().totalLevels;
     default:
       if (metric.startsWith('zone_')) {
-        return getZoneLevel(metric.replace('zone_', ''));
+        const zId = metric.replace('zone_', '');
+        forEachUnlockedPark(() => { total = Math.max(total, getZoneLevel(zId)); });
+        return total;
       }
       return 0;
   }
@@ -192,19 +203,20 @@ export function checkAllAchievements() {
   const trips = state.lifetimeStats.totalTripsCompleted || 0;
   const val = calculateParkValuation();
 
+  const net = getNetworkSummary();
   if (trips >= 1) tryGrantAchievement('first_trip');
   if (trips >= 100) tryGrantAchievement('trips_100');
   if ((state.lifetimeStats.manualServicesDone || 0) >= 3) tryGrantAchievement('tactile_pro');
-  if (state.drivers.length >= 1) tryGrantAchievement('first_driver');
+  if (net.totalDrivers >= 1) tryGrantAchievement('first_driver');
   if (getDistinctStaffRolesHiredCount() >= 4) tryGrantAchievement('automated_base');
-  if (state.cars.length >= 4) tryGrantAchievement('fleet_4');
-  if (state.cars.length >= 10) tryGrantAchievement('fleet_10');
+  if (net.totalCars >= 4) tryGrantAchievement('fleet_4');
+  if (net.totalCars >= 10) tryGrantAchievement('fleet_10');
   if (state.cars.some((c) => isElectricCar(c))) tryGrantAchievement('ev_pioneer');
   if (state.cars.some((c) => c.class === 'comfort')) tryGrantAchievement('comfort_owner');
   if (state.cars.some((c) => c.class === 'business')) tryGrantAchievement('business_owner');
 
   if (getOwnedLandSectorsCount() >= Object.keys(CONFIG.LAND_SECTORS).length) tryGrantAchievement('all_plots');
-  if (getNetworkSummary().totalLevels >= 1) tryGrantAchievement('branch_owner');
+  if (net.totalLevels >= 1) tryGrantAchievement('branch_owner');
   if (trips >= 15 && state.parkRating >= 4.8) tryGrantAchievement('vip_unlocked');
   if (state.money >= 1000000 || val >= 1000000) tryGrantAchievement('millionaire');
 }

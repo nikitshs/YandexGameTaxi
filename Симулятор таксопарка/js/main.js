@@ -8,7 +8,9 @@ import {
   getState,
   setPauseReason,
   recordDirectorActivity,
-  tickFloatingFeedbacks
+  tickFloatingFeedbacks,
+  forEachUnlockedPark,
+  toggleInfiniteMoneyCheat
 } from './state.js';
 import { tickGameTime } from './time.js';
 import { initAudio, syncAudioMuteState } from './audio.js';
@@ -20,7 +22,7 @@ import { tickCars, ensureUsedMarketPopulated } from './cars.js';
 import { tickDrivers, ensureDriverCandidatesPopulated } from './drivers.js';
 import { initTasksAndProgression } from './tasks.js';
 import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
-import { tickMarket, tickPlotOps, tickRaiseDemands, tickDirectorControl } from './market.js';
+import { tickMarket, tickPlotOps, tickRaiseDemands, tickDirectorControl, tickEconomyBanner } from './market.js';
 import { initYandexSdk, notifyLoadingReady } from './sdk.js';
 import { loadInitialGameSave, saveGame } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
@@ -85,14 +87,19 @@ function setupLifecycleAndVisibilityHandlers() {
 function stepFixedSimulation(dtSec, realStepSec) {
   const { dtGameHours, crossedMidnights } = tickGameTime(dtSec);
   tickMarket(dtGameHours);
-  tickPlotOps(dtGameHours);
-  tickBuildings(dtSec, dtGameHours);
-  tickWarehouse(dtSec, dtGameHours);
   tickBranches(dtGameHours);
-  tickCars(dtSec, realStepSec);
-  tickDrivers(dtSec, dtGameHours);
-  tickRaiseDemands(dtSec);
-  tickOrdersAndTrips(dtSec, dtGameHours);
+
+  // Живая одновременная симуляция всех открытых таксопарков в сети
+  forEachUnlockedPark(() => {
+    tickPlotOps(dtGameHours);
+    tickBuildings(dtSec, dtGameHours);
+    tickWarehouse(dtSec, dtGameHours);
+    tickCars(dtSec, realStepSec);
+    tickDrivers(dtSec, dtGameHours);
+    tickRaiseDemands(dtSec);
+    tickOrdersAndTrips(dtSec, dtGameHours);
+  });
+
   return { dtGameHours, crossedMidnights };
 }
 
@@ -138,6 +145,7 @@ function gameLoop(nowMs) {
       tickDirectorControl(realDtSec, totalGameHoursThisFrame);
     }
 
+    tickEconomyBanner(realDtSec);
     tickFloatingFeedbacks(realDtSec * speedMult);
     autosaveTimerSec += realDtSec;
     if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
@@ -160,17 +168,26 @@ async function bootstrapGame() {
   initAudio();
   initEconomy();
 
+  if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
+    window.cheatMoney = () => {
+      const enabled = toggleInfiniteMoneyCheat();
+      showToast(enabled ? 'DEV ∞ ₽ ON' : 'DEV ∞ ₽ OFF', enabled ? 'good' : 'warn');
+      return enabled;
+    };
+  }
+
   await initYandexSdk();
   const saveRes = await loadInitialGameSave();
 
-  ensureUsedMarketPopulated();
-  ensureDriverCandidatesPopulated();
+  forEachUnlockedPark(() => {
+    ensureUsedMarketPopulated();
+    ensureDriverCandidatesPopulated();
+    if (getState().orders.length === 0) {
+      spawnSingleOrder({ silent: true });
+      getState().orderSpawnTimerSec = 1.8;
+    }
+  });
   initTasksAndProgression();
-
-  if (getState().orders.length === 0) {
-    spawnSingleOrder({ silent: true });
-    getState().orderSpawnTimerSec = 1.8;
-  }
 
   initRenderer(document.getElementById('territory-canvas'));
   initMiniGames();

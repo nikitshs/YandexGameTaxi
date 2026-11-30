@@ -9,7 +9,7 @@ let unlocked = false;
 
 function canPlaySound() {
   const state = getState();
-  return Boolean(state.settings.soundEnabled && !state.runtime.isPaused);
+  return Boolean(state.settings.soundEnabled && !state.runtime.isPaused && !state.runtime.isBackgroundSim);
 }
 
 function ensureAudioContext() {

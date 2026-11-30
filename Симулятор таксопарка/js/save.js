@@ -4,6 +4,7 @@
 import { CONFIG } from './config.js';
 import {
   getState,
+  syncStateToPark,
   hydrateStateFromSave,
   setLoginStreakState,
   setAuthRuntimeState,
@@ -47,39 +48,44 @@ function diffCalendarDays(prevDateStr, currentDateStr) {
   return Math.round((utcCurr - utcPrev) / 86400000);
 }
 
+function serializeParkClean(park) {
+  if (!park) return null;
+  const copy = { ...park };
+  delete copy._rt;
+  return copy;
+}
+
 export function serializeState(state = getState()) {
+  if (state.parks?.[state.activeCityId]) {
+    syncStateToPark(state.parks[state.activeCityId]);
+  }
+  const cleanParks = {};
+  for (const [cityId, park] of Object.entries(state.parks || {})) {
+    cleanParks[cityId] = serializeParkClean(park);
+  }
+  const persistMoney = state.runtime?.infiniteMoney
+    ? (state.runtime.savedBalanceBeforeCheat ?? 18000)
+    : state.money;
+
   return deepCloneJson({
     version: CONFIG.SAVE_VERSION,
     savedAtTimestamp: getServerTimestamp(),
-    money: state.money,
+    money: persistMoney,
     parkRating: state.parkRating,
     lastRatings: state.lastRatings,
-    cars: state.cars,
-    drivers: state.drivers,
-    landSectors: state.landSectors,
-    buildSlots: state.buildSlots,
-    zones: state.zones,
-    warehouse: state.warehouse,
-    staff: state.staff,
-    pricing: state.pricing,
+    activeCityId: state.activeCityId,
+    hasNamedStarterPark: Boolean(state.hasNamedStarterPark),
+    parks: cleanParks,
     research: state.research,
     marketing: state.marketing,
     bank: state.bank,
     branches: state.branches,
-    fines: state.fines,
     market: state.market,
-    plotOps: state.plotOps,
     director: state.director,
-    raiseDemands: state.raiseDemands,
-    orders: state.orders,
-    activeTrips: state.activeTrips,
     gameTime: state.gameTime,
     dailyStats: state.dailyStats,
     statsHistory: state.statsHistory,
     lifetimeStats: state.lifetimeStats,
-    playerDriver: state.playerDriver,
-    usedCarMarket: state.usedCarMarket,
-    driverCandidates: state.driverCandidates,
     quest: state.quest,
     achievements: state.achievements,
     loginStreak: state.loginStreak,
@@ -93,28 +99,57 @@ export function serializeState(state = getState()) {
     },
     settings: state.settings,
     unpaidUpkeepDays: state.unpaidUpkeepDays,
-    upkeepHalted: state.upkeepHalted,
-    aggregatorBlockRemainingSec: state.aggregatorBlockRemainingSec,
-    aggregatorCooldownRemainingSec: state.aggregatorCooldownRemainingSec,
-    orderSpawnTimerSec: state.orderSpawnTimerSec
+    upkeepHalted: state.upkeepHalted
   });
 }
 
 export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const ver = Number(raw.version) || 1;
-  // Чистый старт для v3: старые сохранения v1/v2 не загружаем из-за полной переработки экономики и карты
-  if (ver < CONFIG.SAVE_VERSION) {
+  if (ver < 3) {
     return null;
   }
 
   const migrated = { ...raw };
-  if (!Array.isArray(migrated.cars) || migrated.cars.length === 0) return null;
-  if (!Array.isArray(migrated.drivers)) migrated.drivers = [];
-  if (!Array.isArray(migrated.fines)) migrated.fines = [];
+  // Миграция v3 -> v4 (перенос одиночного таксопарка в сеть городов)
+  if (ver === 3 || !migrated.parks || typeof migrated.parks !== 'object') {
+    if (!Array.isArray(migrated.cars) || migrated.cars.length === 0) return null;
+    const starterId = CONFIG.CITIES[0].id;
+    migrated.activeCityId = starterId;
+    migrated.hasNamedStarterPark = true;
+    migrated.parks = {
+      [starterId]: {
+        id: starterId,
+        name: CONFIG.CITIES[0].defaultNameRu,
+        unlockedAtDay: 1,
+        cars: migrated.cars,
+        drivers: Array.isArray(migrated.drivers) ? migrated.drivers : [],
+        landSectors: migrated.landSectors || {},
+        buildSlots: migrated.buildSlots || {},
+        zones: migrated.zones || {},
+        warehouse: migrated.warehouse || {},
+        staff: migrated.staff || {},
+        pricing: migrated.pricing || { classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 }, parkCommission: 22 },
+        orders: Array.isArray(migrated.orders) ? migrated.orders : [],
+        activeTrips: Array.isArray(migrated.activeTrips) ? migrated.activeTrips : [],
+        fines: Array.isArray(migrated.fines) ? migrated.fines : [],
+        plotOps: migrated.plotOps || {},
+        playerDriver: migrated.playerDriver || {},
+        usedCarMarket: migrated.usedCarMarket || { offers: [], nextRefreshTotalHours: 0 },
+        driverCandidates: migrated.driverCandidates || { list: [], nextRefreshTotalHours: 0 },
+        raiseDemands: Array.isArray(migrated.raiseDemands) ? migrated.raiseDemands : [],
+        orderSpawnTimerSec: Number(migrated.orderSpawnTimerSec) || 2.2,
+        aggregatorBlockRemainingSec: Number(migrated.aggregatorBlockRemainingSec) || 0,
+        aggregatorCooldownRemainingSec: Number(migrated.aggregatorCooldownRemainingSec) || 0
+      }
+    };
+  }
+
+  const starterId = CONFIG.CITIES[0].id;
+  if (!migrated.parks[starterId] || !Array.isArray(migrated.parks[starterId].cars) || migrated.parks[starterId].cars.length === 0) {
+    return null;
+  }
   migrated.bank = { depositBalance: Math.max(0, Number(migrated.bank?.depositBalance) || 0) };
-  if (!Array.isArray(migrated.orders)) migrated.orders = [];
-  if (!Array.isArray(migrated.activeTrips)) migrated.activeTrips = [];
   migrated.version = CONFIG.SAVE_VERSION;
   return migrated;
 }
@@ -123,10 +158,18 @@ function evaluateSaveProgressScore(saveObj) {
   if (!saveObj) return -1;
   const prestige = (Number(saveObj.prestigePoints) || 0) * 100000000;
   const trips = (Number(saveObj.lifetimeStats?.totalTripsCompleted) || 0) * 600;
-  const carsScore = (Array.isArray(saveObj.cars) ? saveObj.cars.length : 0) * 6000;
+  let totalCars = 0;
+  if (saveObj.parks && typeof saveObj.parks === 'object') {
+    for (const p of Object.values(saveObj.parks)) {
+      if (Array.isArray(p?.cars)) totalCars += p.cars.length;
+    }
+  } else if (Array.isArray(saveObj.cars)) {
+    totalCars = saveObj.cars.length;
+  }
+  const parksBonus = saveObj.parks ? Math.max(0, Object.keys(saveObj.parks).length - 1) * 40000 : 0;
   const questScore = (Number(saveObj.quest?.index) || 0) * 4000;
   const dayScore = (Number(saveObj.gameTime?.day) || 1) * 200;
-  return prestige + trips + carsScore + questScore + dayScore;
+  return prestige + trips + totalCars * 6000 + parksBonus + questScore + dayScore;
 }
 
 function chooseBestSave(localSave, cloudSave) {

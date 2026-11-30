@@ -12,6 +12,8 @@ import {
   setPauseReason,
   setDaySummaryReport,
   pushFloatingFeedback,
+  forEachUnlockedPark,
+  getCityPriceScale,
   subscribe
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
@@ -55,10 +57,15 @@ export function getTotalRevenueMultiplier(nowTimestamp = Date.now()) {
 export function calculateParkValuation() {
   const state = getState();
   let carsSum = 0;
-  for (const c of state.cars) carsSum += calculateCarValuation(c);
+  let zonesSum = 0;
+  let stockSum = 0;
 
-  const zonesSum = calculateZonesValuation();
-  const stockSum = calculateWarehouseValuation();
+  forEachUnlockedPark(() => {
+    for (const c of state.cars) carsSum += calculateCarValuation(c);
+    zonesSum += calculateZonesValuation();
+    stockSum += calculateWarehouseValuation();
+  });
+
   const netSum = Math.round(getNetworkSummary().totalInvested * 0.85);
   const deposit = state.bank.depositBalance || 0;
 
@@ -66,9 +73,15 @@ export function calculateParkValuation() {
 }
 
 export function calculateDailyUpkeepTotal() {
-  const hq = getParkHqBonuses();
-  const base = getState().cars.reduce((s, c) => s + (c.dailyUpkeep || 0), 0);
-  return Math.round(base * (1 - (hq.upkeepDiscount || 0)));
+  const state = getState();
+  let total = 0;
+  forEachUnlockedPark(() => {
+    const hq = getParkHqBonuses();
+    const scale = getCityPriceScale();
+    const base = state.cars.reduce((s, c) => s + (c.dailyUpkeep || 0) * scale, 0);
+    total += Math.round(base * (1 - (hq.upkeepDiscount || 0)));
+  });
+  return total;
 }
 
 export function getDailyPnLSummary(stats = getState().dailyStats) {
@@ -140,14 +153,33 @@ export function processMidnightUpkeepAndRollover(newDay) {
       applyDirectRatingPenalty(CONFIG.ECONOMY.UNPAID_UPKEEP_RATING_PENALTY);
       pushFloatingFeedback({
         text: L('Долг по содержанию автопарка!', 'Unpaid daily fleet upkeep!'),
-        color: '#ef4444'
+        color: '#ef4444',
+        critical: true
       });
     }
   } else {
     setUnpaidUpkeepState(0, false);
   }
 
-  const penaltySummary = processMidnightFinePenalties(newDay);
+  let penaltySummary = {
+    newPenaltiesAccrued: 0,
+    bailiffCount: 0,
+    bailiffCollected: 0,
+    remainingFinesCount: 0,
+    remainingFinesTotal: 0
+  };
+  let wrongTiresCount = 0;
+  let roadsideClientsToday = 0;
+  forEachUnlockedPark(() => {
+    const pSum = processMidnightFinePenalties(newDay);
+    penaltySummary.newPenaltiesAccrued += pSum.newPenaltiesAccrued || 0;
+    penaltySummary.bailiffCount += pSum.bailiffCount || 0;
+    penaltySummary.bailiffCollected += pSum.bailiffCollected || 0;
+    penaltySummary.remainingFinesCount += pSum.remainingFinesCount || 0;
+    penaltySummary.remainingFinesTotal += pSum.remainingFinesTotal || 0;
+    wrongTiresCount += countCarsWithWrongSeasonTires();
+    roadsideClientsToday += state.plotOps?.roadsideClientsToday || 0;
+  });
   processMidnightBankRollover();
 
   // Собираем финальный P&L завершённого дня до архивации
@@ -160,7 +192,6 @@ export function processMidnightUpkeepAndRollover(newDay) {
   // Обновляем мировую экономику и прогноз для нового дня
   const worldEconomy = rollMidnightMarketHeadline(newDay);
   const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
-  const wrongTiresCount = countCarsWithWrongSeasonTires();
   const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
 
   const report = {
@@ -181,7 +212,7 @@ export function processMidnightUpkeepAndRollover(newDay) {
       wrongTiresCount,
       graceHours: Math.round((state.plotOps?.tireSeasonGraceHours || 0) * 10) / 10
     },
-    roadsideClientsToday: state.plotOps?.roadsideClientsToday || 0
+    roadsideClientsToday
   };
 
   setPauseReason('dayReport', true);

@@ -34,7 +34,8 @@
     <aside id="side-console" class="side-console" aria-label="Консоль управления таксопарком"></aside>
     <aside id="dispatch-feed" class="dispatch-feed" aria-label="Рация эфира и цель парка"></aside>
 
-    <!-- Срочные предупреждения: инциденты директора, шины, повышение ЗП -->
+    <!-- Срочные предупреждения: экономика (40с), инциденты директора, шины, повышение ЗП -->
+    <div id="economy-event-banner" class="economy-event-banner" role="status" aria-live="polite"></div>
     <div id="tire-warning-banner" class="tire-warning-banner" role="alert"></div>
     <div id="incident-alert-banner" class="incident-alert-banner" role="alert" aria-live="assertive"></div>
     <div id="raise-alert-banner" class="raise-alert-banner" role="alert" aria-live="assertive"></div>
@@ -58,6 +59,9 @@
 
   <!-- Официальный бланк постановления о штрафе ГИБДД с полем рукописной подписи -->
   <div id="fine-doc-overlay" class="fine-doc-overlay" style="display:none;"></div>
+
+  <!-- Оверлей ввода/переименования названия таксопарка -->
+  <div id="park-name-overlay" class="park-name-overlay" style="display:none;"></div>
 
   <!-- Уведомления статуса -->
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>

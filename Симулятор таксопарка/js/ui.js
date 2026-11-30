@@ -7,6 +7,17 @@ import { CONFIG } from './config.js';
 import {
   getState,
   getCarDisplayName,
+  getCurrentCityConfig,
+  getCurrentPark,
+  getCityFareScale,
+  getCityPriceScale,
+  getTotalNetworkCarsCount,
+  switchActiveCity,
+  renameCityPark,
+  canUnlockCityPark,
+  unlockCityPark,
+  toggleInfiniteMoneyCheat,
+  syncStateToPark,
   subscribe,
   setSimSpeed,
   setPauseReason,
@@ -59,6 +70,7 @@ import {
   getStaffShiftHourlyWage,
   canUpgradeStaffShift,
   upgradeStaffShift,
+  getAcademyBonuses,
   getZoneConsumableMultiplier,
   isStationBroken,
   openStationRepairMiniGame
@@ -99,6 +111,7 @@ import {
   getMarketResourceUnitCost,
   getCompetitorOffsetPercent,
   buildWorldEconomySnapshot,
+  dismissEconomyBanner,
   setRoadsideReservePct,
   toggleSeasonalTireOrder,
   setPromoPlazaFocus,
@@ -191,6 +204,10 @@ let lastConsoleHeadHtml = '';
 let lastConsoleTabsHtml = '';
 let lastConsoleBodyHtml = '';
 let pointerDownInConsole = false;
+let moneyClickCount = 0;
+let moneyLastClickTs = 0;
+let cheatKeyBuf = '';
+let lastEcoBannerKey = '';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -222,6 +239,119 @@ export function showToast(message, kind = 'good') {
   el.className = `toast-banner visible ${kind}`;
   if (toastTimeoutId) clearTimeout(toastTimeoutId);
   toastTimeoutId = setTimeout(() => el.classList.remove('visible'), 3400);
+}
+
+export function renderEconomyEventBanner() {
+  const el = document.getElementById('economy-event-banner');
+  if (!el) return;
+  const banner = getState().runtime.eventBanner;
+  if (!banner) {
+    if (lastEcoBannerKey !== '') {
+      lastEcoBannerKey = '';
+      el.innerHTML = '';
+      el.className = 'economy-event-banner';
+    }
+    return;
+  }
+
+  const pct = Math.max(0, Math.min(100, Math.round((banner.remainingRealSec / Math.max(1, banner.totalRealSec || 40)) * 100)));
+  const remSec = Math.max(0, Math.ceil(banner.remainingRealSec));
+  const key = `${banner.id}_${banner.scope}_${getLang()}`;
+
+  if (key === lastEcoBannerKey) {
+    const secEl = el.querySelector('.eco-timer-sec');
+    const barEl = el.querySelector('.eco-timer-bar');
+    if (secEl) secEl.textContent = `${remSec}${L('с', 's')}`;
+    if (barEl) barEl.style.width = `${pct}%`;
+    return;
+  }
+
+  lastEcoBannerKey = key;
+  const chipsHtml = (banner.chips || [])
+    .map((c) => `<span class="eco-impact-chip ${c.good ? 'good' : 'bad'}">${escapeHtml(c.text)}</span>`)
+    .join('');
+  const scopeLabel =
+    banner.scope === 'world'
+      ? L('МИРОВОЕ СОБЫТИЕ', 'GLOBAL MARKET EVENT')
+      : L('СОБЫТИЕ ЭКОНОМИКИ', 'CITY ECONOMY SHIFT');
+  const goSub = banner.actionTab === 'warehouse' ? 'supply' : 'empire';
+  const goSubTab = banner.actionTab === 'warehouse' ? 'warehouse' : 'pricing';
+  const goLabel = banner.actionTab === 'warehouse' ? L('К складу', 'Warehouse') : L('К тарифам', 'Tariffs');
+
+  el.className = `economy-event-banner visible scope-${banner.scope} kind-${banner.kind}`;
+  el.innerHTML = `
+    <div class="eco-banner-card">
+      <div class="eco-banner-head">
+        <div class="eco-banner-title-row">
+          <span class="eco-scope-pill">${banner.icon} ${scopeLabel}</span>
+          <strong>${escapeHtml(L(banner.ru, banner.en))}</strong>
+        </div>
+        <div class="eco-banner-ctrls">
+          <span class="eco-timer-sec">${remSec}${L('с', 's')}</span>
+          <button class="eco-close-btn" data-action="dismiss-economy-banner" aria-label="${L('Закрыть', 'Close')}">×</button>
+        </div>
+      </div>
+      <div class="eco-banner-desc">${escapeHtml(L(banner.descRu, banner.descEn))}</div>
+      <div class="eco-banner-foot">
+        <div class="eco-chips-row">${chipsHtml}</div>
+        <div class="eco-action-row">
+          <span class="eco-tip-text">${escapeHtml(L(banner.actionTipRu, banner.actionTipEn))}</span>
+          <button class="btn ${banner.kind === 'crisis' || banner.kind === 'dumping' ? 'amber' : 'emerald'}" data-action="open-hub" data-hub="${goSub}" data-sub="${goSubTab}">${goLabel}</button>
+        </div>
+      </div>
+      <div class="eco-timer-track"><div class="eco-timer-bar" style="width:${pct}%"></div></div>
+    </div>
+  `;
+}
+
+export function openParkNamingModal(mode = 'starter', cityId = getCurrentCityConfig().id) {
+  const state = getState();
+  state.runtime.namingModalMode = mode;
+  state.runtime.namingTargetCityId = cityId;
+  if (mode === 'starter') {
+    setPauseReason('naming', true);
+  }
+  renderParkNameOverlay();
+}
+
+export function renderParkNameOverlay() {
+  const el = document.getElementById('park-name-overlay');
+  if (!el) return;
+  const state = getState();
+  const mode = state.runtime.namingModalMode;
+  if (!mode) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+
+  const cityId = state.runtime.namingTargetCityId || state.activeCityId;
+  const cityCfg = CONFIG.CITIES.find((c) => c.id === cityId) || CONFIG.CITIES[0];
+  const park = state.parks?.[cityId];
+  const currentName = park?.name || L(cityCfg.defaultNameRu, cityCfg.defaultNameEn);
+  const isStarter = mode === 'starter';
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="park-name-card" role="dialog" aria-modal="true" aria-labelledby="pn-title">
+      <div class="checker-strip"></div>
+      <div class="ds-kicker">${escapeHtml(L(cityCfg.ru, cityCfg.en))} · ${L('Ур. местности', 'Tier')} ${cityCfg.tier}/5</div>
+      <h2 id="pn-title">${isStarter ? L('Назовите ваш первый таксопарк', 'Name Your First Taxi Park') : L('Новое название таксопарка', 'Rename Taxi Park')}</h2>
+      <p class="card-sub">${L('Это название будет отображаться на карте городов и на вывеске КПП вашей базы в 3D-мире.', 'This custom name appears on the city map and your 3D gate entrance sign.')}</p>
+      <input id="park-name-input" class="park-name-input" type="text" maxlength="24" value="${escapeHtml(currentName)}" placeholder="${escapeHtml(L(cityCfg.defaultNameRu, cityCfg.defaultNameEn))}" />
+      <div class="btn-row" style="margin-top:12px;">
+        ${!isStarter ? `<button class="btn ghost" data-action="close-park-name">${L('Отмена', 'Cancel')}</button>` : ''}
+        <button class="btn amber" style="flex:1" data-action="submit-park-name">${isStarter ? L('Открыть таксопарк и начать смену', 'Open Taxi Park & Start') : L('Сохранить название', 'Save Name')}</button>
+      </div>
+    </div>
+  `;
+  setTimeout(() => {
+    const inp = document.getElementById('park-name-input');
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+  }, 40);
 }
 
 // --- ОКНО «ИТОГИ ДНЯ» В 00:00 (С ПАУЗОЙ И МИРОВОЙ ЭКОНОМИКОЙ) ---
@@ -419,14 +549,29 @@ export function renderHudAll() {
       ? `<span class="pill bad" title="${L('Снизилось от бездействия', 'Dropped due to AFK')}">${L('Дисц.', 'Disc.')} ${discPct}%</span>`
       : '';
 
+    const cheatBadgeHtml = state.runtime?.infiniteMoney
+      ? `<span class="dev-cheat-badge">DEV ∞</span>`
+      : '';
+    const curCity = getCurrentCityConfig();
+    const curPark = getCurrentPark();
+
     pod.innerHTML = `
       <div class="checker-strip"></div>
       <div class="telemetry-inner">
-        <div class="meter-block">
+        <div class="meter-block meter-money-btn" data-action="money-pill-click" title="${L('Баланс компании', 'Company Balance')}">
           ${svgIcon('wallet', 17)}
-          <span class="meter-money">${formatRubles(state.money)}</span>
+          <span class="meter-money">${state.runtime?.infiniteMoney ? '∞ ₽' : formatRubles(state.money)}</span>
+          ${cheatBadgeHtml}
           ${multHtml}
           ${discHtml}
+        </div>
+
+        <div class="hud-park-chip">
+          <button class="hud-park-btn" data-action="open-hub" data-hub="empire" data-sub="network" title="${escapeHtml(L(curCity.ru, curCity.en))}">
+            <span>📍 ${escapeHtml(curPark?.name || L(curCity.defaultNameRu, curCity.defaultNameEn))}</span>
+            <small>${Object.keys(state.parks || {}).length}/${CONFIG.CITIES.length}</small>
+          </button>
+          <button class="hud-park-edit" data-action="open-park-rename" data-city-id="${curCity.id}" title="${L('Переименовать парк', 'Rename Park')}">✎</button>
         </div>
 
         <div class="meter-block">
@@ -459,6 +604,8 @@ export function renderHudAll() {
       </div>
     `;
   }
+
+  renderEconomyEventBanner();
 
   // 2. Правая лента рации
   const feed = document.getElementById('dispatch-feed');
@@ -996,7 +1143,7 @@ function buildBuildingInspectorView() {
     `;
   }
   if (zoneId === 'training_academy') {
-    const trainCost = CONFIG.ZONES.training_academy.trainCost[lvl] || 6500;
+    const trainCost = getAcademyBonuses().trainCost;
     const drvCards = state.drivers.length
       ? state.drivers.map((d) => `
           <div class="pnl-item">
@@ -1069,10 +1216,10 @@ function buildSlotBuilderView() {
                 <div class="card-sub">${escapeHtml(L(zCfg.descRu, zCfg.descEn))}</div>
                 <div class="card-sub" style="color:#fcd34d;">${escapeHtml(L(zCfg.levelVisualRu?.[1] || '', zCfg.levelVisualEn?.[1] || ''))}</div>
               </div>
-              <span class="price-tag">${formatRubles(zCfg.costs[0])}</span>
+              <span class="price-tag">${formatRubles(check.cost ?? zCfg.costs[0])}</span>
             </div>
             <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="build-in-slot" data-slot="${slotId}" data-zone="${zCfg.id}">
-              ${check.ok ? `${L('Построить здесь', 'Build Here')} — ${formatRubles(zCfg.costs[0])}` : escapeHtml(check.reason)}
+              ${check.ok ? `${L('Построить здесь', 'Build Here')} — ${formatRubles(check.cost)}` : escapeHtml(check.reason)}
             </button>
           </div>
         `;
@@ -1096,6 +1243,7 @@ function buildLandBuyView() {
   if (!cfg) return buildGarageHubView();
   const check = canBuyLandSector(sectorId);
 
+  const secCost = check.cost ?? Math.round((cfg.cost * getCityPriceScale()) / 500) * 500;
   return {
     icon: 'land',
     title: L(cfg.ru, cfg.en),
@@ -1104,7 +1252,7 @@ function buildLandBuyView() {
       <div class="game-card accent">
         <div class="card-top">
           <strong>${L('Расширение территории таксопарка', 'Expand Taxi Base Territory')}</strong>
-          <span class="price-tag">${formatRubles(cfg.cost)}</span>
+          <span class="price-tag">${formatRubles(secCost)}</span>
         </div>
         <div class="card-sub">${escapeHtml(L(cfg.descRu, cfg.descEn))}</div>
         <div class="pnl-list" style="margin-top:8px;">
@@ -1112,7 +1260,7 @@ function buildLandBuyView() {
           <div class="pnl-item"><span>${L('Слотов под здания', 'Build Slots')}</span><b>+${cfg.slotIds.length}</b></div>
         </div>
         <button class="btn amber full" style="margin-top:10px;" ${check.ok ? '' : 'disabled'} data-action="buy-land-sector" data-sector="${sectorId}">
-          ${check.ok ? `${L('Выкупить участок земли', 'Purchase Land Sector')} — ${formatRubles(cfg.cost)}` : escapeHtml(check.reason)}
+          ${check.ok ? `${L('Выкупить участок земли', 'Purchase Land Sector')} — ${formatRubles(secCost)}` : escapeHtml(check.reason)}
         </button>
       </div>
     `
@@ -1173,7 +1321,7 @@ function buildGarageHubView() {
                   <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
                   <span>${escapeHtml(getCarDisplayName(car))}</span>
                 </div>
-                <div class="card-sub">${L('Экипаж:', 'Crew:')} <b>${drv ? escapeHtml(drv.name) : L('Свободна', 'Unassigned')}</b> · ${formatNumber(car.mileage)} ${L('км', 'km')}</div>
+                <div class="card-sub">${L('Кузов:', 'Body:')} <b>${escapeHtml(L(CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey)?.bodyRu || 'Седан', CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey)?.bodyEn || 'Sedan'))}</b> · ${L('Экипаж:', 'Crew:')} <b>${drv ? escapeHtml(drv.name) : L('Свободна', 'Unassigned')}</b> · ${formatNumber(car.mileage)} ${L('км', 'km')}</div>
                 <div class="card-sub">${L('Шины:', 'Tires:')} <b style="color:${wrongTire ? '#fca5a5' : '#6ee7b7'}">${getTireName(car.tires.type)}</b> (${Math.round(car.tires.condition)}%)</div>
               </div>
               ${statusHtml}
@@ -1211,6 +1359,7 @@ function buildGarageHubView() {
     const sectorsHtml = Object.values(CONFIG.LAND_SECTORS).map((sec) => {
       const owned = Boolean(state.landSectors?.[sec.id]);
       const check = canBuyLandSector(sec.id);
+      const secCost = check.cost ?? Math.round((sec.cost * getCityPriceScale()) / 500) * 500;
       const freeSlotId = sec.slotIds.find((sid) => !state.buildSlots?.[sid]?.buildingId);
       return `
         <div class="game-card ${owned ? 'accent' : ''}">
@@ -1219,14 +1368,14 @@ function buildGarageHubView() {
               <div class="card-title-row">${svgIcon('land', 16)} <span>${escapeHtml(L(sec.ru, sec.en))}</span></div>
               <div class="card-sub">${escapeHtml(L(sec.descRu, sec.descEn))}</div>
             </div>
-            <span class="pill ${owned ? 'good' : 'warn'}">${owned ? L('Куплено', 'Owned') : formatRubles(sec.cost)}</span>
+            <span class="pill ${owned ? 'good' : 'warn'}">${owned ? L('Куплено', 'Owned') : formatRubles(secCost)}</span>
           </div>
           ${
             owned
               ? (freeSlotId
                   ? `<button class="btn amber full" data-action="open-slot-build" data-slot="${freeSlotId}">${L('Построить на свободном слоте', 'Build on Open Slot')}</button>`
                   : `<span class="pill good">${L('Все слоты сектора застроены', 'All sector slots built')}</span>`)
-              : `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="buy-land-sector" data-sector="${sec.id}">${L('Выкупить территорию', 'Buy Land')} — ${formatRubles(sec.cost)}</button>`
+              : `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="buy-land-sector" data-sector="${sec.id}">${L('Выкупить территорию', 'Buy Land')} — ${formatRubles(secCost)}</button>`
           }
         </div>
       `;
@@ -1293,12 +1442,13 @@ function buildGarageHubView() {
     const check = canBuyNewCar(item.key);
     const cls = getCarClassConfig(item.carClass);
     const effPrice = getEffectiveNewCarPrice(item.price);
+    const upkeepScaled = Math.round(cls.dailyUpkeep * getCityPriceScale());
     return `
       <div class="game-card accent">
         <div class="card-top">
           <div>
             <div class="card-title-row"><span class="pill ${item.carClass}">${L(cls.ru, cls.en)}</span> <span>${escapeHtml(L(item.ru, item.en))}</span></div>
-            <div class="card-sub">100% · ${L('Содержание', 'Upkeep')} ${formatRubles(cls.dailyUpkeep)}/${L('дн', 'd')}</div>
+            <div class="card-sub">${escapeHtml(L(item.bodyRu, item.bodyEn))} · ${L('Содержание', 'Upkeep')} ${formatRubles(upkeepScaled)}/${L('дн', 'd')}</div>
           </div>
           <span class="price-tag">${formatRubles(effPrice)}</span>
         </div>
@@ -1664,7 +1814,7 @@ function buildEmpireHubView() {
         const cls = CONFIG.CARS.CLASSES[clsId];
         const ordCls = CONFIG.ORDERS.CLASSES[clsId];
         const offset = state.pricing.classOffsets[clsId] ?? 0;
-        const effRate = Math.round(ordCls.baseFarePerKm * (1 + offset / 100));
+        const effRate = Math.round(ordCls.baseFarePerKm * getCityFareScale() * (1 + offset / 100));
         const pct = Math.round(((offset + 30) / 90) * 100);
         const clsComp = getTariffCompetitivenessSummary(clsId);
         const cmpBadge = clsComp.diffPct > 8
@@ -1802,37 +1952,116 @@ function buildEmpireHubView() {
   }
 
   if (sub === 'network') {
+    if (state.parks?.[state.activeCityId]) syncStateToPark(state.parks[state.activeCityId]);
     const net = getNetworkSummary();
     const prestige = getPrestigeStatus();
-    const branches = CONFIG.BRANCHES.map((br) => {
-      const lvl = state.branches[br.id] || 0;
-      const cost = getBranchUpgradeCost(br.id);
-      const ok = lvl < br.maxLevel && state.money >= cost;
+    const selCityId = state.runtime.selectedNetworkCityId || state.activeCityId;
+    const selCfg = CONFIG.CITIES.find((c) => c.id === selCityId) || CONFIG.CITIES[0];
+    const selPark = state.parks?.[selCityId] || null;
+    const isSelActive = selCityId === state.activeCityId;
+    const netCars = getTotalNetworkCarsCount();
+
+    const linePairs = [];
+    for (let i = 0; i < CONFIG.CITIES.length - 1; i += 1) {
+      const a = CONFIG.CITIES[i];
+      const b = CONFIG.CITIES[i + 1];
+      const bothOpened = Boolean(state.parks?.[b.id]);
+      linePairs.push(
+        `<line x1="${a.mapPos.x}%" y1="${a.mapPos.y}%" x2="${b.mapPos.x}%" y2="${b.mapPos.y}%" class="map-road-line ${bothOpened ? 'opened' : ''}" />`
+      );
+    }
+
+    const pinsHtml = CONFIG.CITIES.map((c) => {
+      const p = state.parks?.[c.id];
+      const isActive = c.id === state.activeCityId;
+      const isSelected = c.id === selCityId;
+      const hasIssue = p && (
+        (p.cars || []).some((car) => car.isBroken || car.tirePenaltyBreakdown) ||
+        (p.fines || []).length >= 2 ||
+        (p.warehouse?.stock?.fuel ?? 99) < 12
+      );
+      const label = p ? p.name : L(c.ru, c.en);
       return `
-        <div class="game-card ${lvl > 0 ? 'accent' : ''}">
-          <div class="card-top">
-            <div>
-              <strong>${escapeHtml(L(br.ru, br.en))}</strong>
-              <div class="card-sub">+${formatRubles(br.hourlyIncomePerLvl)}/${L('ч', 'h')} · +${Math.round(br.globalMultPerLvl * 100)}%</div>
-            </div>
-            <span class="pill good">${lvl}/${br.maxLevel}</span>
-          </div>
-          ${
-            lvl >= br.maxLevel
-              ? `<span class="pill good">MAX</span>`
-              : `<button class="btn amber full" ${ok ? '' : 'disabled'} data-action="upgrade-branch" data-id="${br.id}">${lvl === 0 ? L('Открыть хаб', 'Open Hub') : L('Расширить', 'Expand')} — ${formatRubles(cost)}</button>`
-          }
-        </div>
+        <button
+          class="map-city-pin ${p ? 'unlocked' : 'locked'} ${isActive ? 'active-city' : ''} ${isSelected ? 'selected' : ''}"
+          style="left:${c.mapPos.x}%;top:${c.mapPos.y}%"
+          data-action="select-network-city"
+          data-city-id="${c.id}"
+          title="${escapeHtml(L(c.ru, c.en))}"
+        >
+          <span class="pin-tier">T${c.tier}</span>
+          <span class="pin-name">${escapeHtml(label)}</span>
+          ${hasIssue ? '<span class="map-alert-dot">!</span>' : ''}
+        </button>
       `;
     }).join('');
 
+    let detailHtml = '';
+    if (selPark) {
+      const brokenCnt = (selPark.cars || []).filter((c) => c.isBroken || c.tirePenaltyBreakdown).length;
+      detailHtml = `
+        <div class="game-card accent">
+          <div class="card-top">
+            <div>
+              <div class="card-title-row">
+                <strong>${escapeHtml(selPark.name)}</strong>
+                <button class="icon-mini-btn" data-action="open-park-rename" data-city-id="${selCityId}" title="${L('Переименовать', 'Rename')}">✎</button>
+              </div>
+              <div class="card-sub">${escapeHtml(L(selCfg.ru, selCfg.en))} · ${L('Чеки', 'Fares')} ×${selCfg.fareScale.toFixed(2)} · ${L('Цены', 'Prices')} ×${selCfg.priceScale.toFixed(2)}</div>
+            </div>
+            <span class="pill ${isSelActive ? 'good' : 'comfort'}">${isSelActive ? L('ТЕКУЩИЙ ВИД', 'ACTIVE 3D') : L('В ФОНЕ (LIVE)', 'BACKGROUND LIVE')}</span>
+          </div>
+          <div class="pnl-list" style="margin:6px 0;">
+            <div class="pnl-item"><span>${L('Автопарк / Водители', 'Fleet / Drivers')}</span><b>${(selPark.cars || []).length} / ${(selPark.drivers || []).length}</b></div>
+            <div class="pnl-item"><span>${L('Активные рейсы / Штрафы', 'Active Trips / Fines')}</span><b>${(selPark.activeTrips || []).length} / ${(selPark.fines || []).length}</b></div>
+            ${brokenCnt > 0 ? `<div class="pnl-item"><span style="color:#fca5a5">${L('Требуют ремонта СТО', 'Needs Workshop')}</span><b style="color:#fca5a5">${brokenCnt}</b></div>` : ''}
+          </div>
+          ${!isSelActive ? `<div class="card-sub" style="margin-bottom:8px;">${L('В свёрнутом городе доход −20%, но штрафы и отлучки персонала ниже на 60%.', 'Folded city earns −20% revenue with −60% fewer fines & breaks.')}</div>` : ''}
+          <button class="btn ${isSelActive ? 'ghost' : 'amber'} full" ${isSelActive ? 'disabled' : ''} data-action="switch-city" data-city-id="${selCityId}">
+            ${isSelActive ? L('Вы сейчас управляете этим таксопарком', 'Currently Viewing This City') : L('Перейти в 3D-вид этого таксопарка', 'Switch to This Taxi Park (3D)')}
+          </button>
+        </div>
+      `;
+    } else {
+      const check = canUnlockCityPark(selCityId);
+      const carsOk = netCars >= selCfg.minCars;
+      const ratingOk = state.parkRating >= selCfg.minRating;
+      const moneyOk = state.money >= selCfg.unlockCost;
+      detailHtml = `
+        <div class="game-card">
+          <div class="card-top">
+            <div>
+              <strong>${escapeHtml(L(selCfg.ru, selCfg.en))}</strong>
+              <div class="card-sub">${L('Чеки', 'Fares')} <b>×${selCfg.fareScale.toFixed(2)}</b> · ${L('Цены и расходы', 'Prices & Costs')} <b>×${selCfg.priceScale.toFixed(2)}</b></div>
+            </div>
+            <span class="price-tag">${formatRubles(selCfg.unlockCost)}</span>
+          </div>
+          <div class="card-sub" style="margin:4px 0 8px;">${escapeHtml(L(selCfg.descRu, selCfg.descEn))}</div>
+          <div class="pnl-list" style="margin-bottom:8px;">
+            <div class="pnl-item"><span>${L('Авто в сети', 'Network Fleet')}</span><b style="color:${carsOk ? '#6ee7b7' : '#fca5a5'}">${netCars}/${selCfg.minCars}</b></div>
+            <div class="pnl-item"><span>${L('Рейтинг парка', 'Park Rating')}</span><b style="color:${ratingOk ? '#6ee7b7' : '#fca5a5'}">${state.parkRating.toFixed(2)}/${selCfg.minRating.toFixed(1)}★</b></div>
+            <div class="pnl-item"><span>${L('Капитал для открытия', 'Opening Capital')}</span><b style="color:${moneyOk ? '#6ee7b7' : '#fca5a5'}">${formatRubles(selCfg.unlockCost)}</b></div>
+          </div>
+          <label class="card-sub" for="unlock-city-name-input">${L('Придумайте название нового таксопарка:', 'Custom name for your new taxi park:')}</label>
+          <input id="unlock-city-name-input" class="park-name-input" type="text" maxlength="24" value="${escapeHtml(L(selCfg.defaultNameRu, selCfg.defaultNameEn))}" />
+          <button class="btn amber full" style="margin-top:8px;" ${check.ok ? '' : 'disabled'} data-action="unlock-city" data-city-id="${selCityId}">
+            ${check.ok ? `${L('Открыть таксопарк', 'Launch Taxi Park')} — ${formatRubles(selCfg.unlockCost)}` : escapeHtml(check.reason)}
+          </button>
+        </div>
+      `;
+    }
+
     return {
       icon: 'empire',
-      title: L('Сеть филиалов и Франшиза', 'Regional Network'),
+      title: L('Карта городов и Сеть парков', 'Regional City Network Map'),
       tabsHtml,
       bodyHtml: `
-        <div class="card-sub">${L('Пассивный поток:', 'Passive flow:')} <b>+${formatRubles(net.hourlyIncome)}/${L('ч', 'h')}</b></div>
-        <div class="cards-stack">${branches}</div>
+        <div class="card-sub">${L('Открыто городов:', 'Cities unlocked:')} <b>${net.unlockedCount}/${net.totalCities}</b> · ${L('Бонус синергии:', 'Network synergy:')} <b>+${Math.round(net.revenueBonus * 100)}%</b></div>
+        <div class="network-map-stage">
+          <svg class="network-map-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${linePairs.join('')}</svg>
+          ${pinsHtml}
+        </div>
+        ${detailHtml}
         <div class="game-card">
           <div class="card-top">
             <strong>${L('Продажа франшизы (Престиж)', 'Franchise Prestige')}</strong>
@@ -2520,6 +2749,89 @@ function setupUiEvents() {
         consoleDirty = true;
         break;
       }
+      case 'money-pill-click': {
+        if (!CONFIG.DEV_CHEATS.ENABLED) break;
+        const now = Date.now();
+        if (now - moneyLastClickTs > 2000) moneyClickCount = 0;
+        moneyLastClickTs = now;
+        moneyClickCount += 1;
+        if (moneyClickCount >= 5) {
+          moneyClickCount = 0;
+          const on = toggleInfiniteMoneyCheat();
+          showToast(on ? L('Читкод: бесконечные деньги ВКЛ', 'DEV Infinite Money ON') : L('Читкод: бесконечные деньги ВЫКЛ', 'DEV Infinite Money OFF'), on ? 'good' : 'warn');
+          renderHudAll();
+          consoleDirty = true;
+        }
+        break;
+      }
+      case 'open-park-rename': {
+        openParkNamingModal('rename', el.getAttribute('data-city-id') || getCurrentCityConfig().id);
+        break;
+      }
+      case 'close-park-name': {
+        const st = getState();
+        st.runtime.namingModalMode = null;
+        st.runtime.namingTargetCityId = null;
+        setPauseReason('naming', false);
+        renderParkNameOverlay();
+        break;
+      }
+      case 'submit-park-name': {
+        const st = getState();
+        const inp = document.getElementById('park-name-input');
+        const cId = st.runtime.namingTargetCityId || st.activeCityId;
+        const val = inp?.value?.trim();
+        if (val) {
+          renameCityPark(cId, val);
+          showToast(`${L('Название сохранено:', 'Park named:')} ${val}`, 'good');
+        }
+        st.runtime.namingModalMode = null;
+        st.runtime.namingTargetCityId = null;
+        setPauseReason('naming', false);
+        renderParkNameOverlay();
+        renderHudAll();
+        consoleDirty = true;
+        await saveGame({ flushCloud: false });
+        break;
+      }
+      case 'select-network-city': {
+        getState().runtime.selectedNetworkCityId = el.getAttribute('data-city-id');
+        playSfx('click');
+        consoleDirty = true;
+        break;
+      }
+      case 'switch-city': {
+        const cId = el.getAttribute('data-city-id');
+        const res = switchActiveCity(cId);
+        if (!res.ok) showToast(res.reason, 'warn');
+        else {
+          playSfx('click');
+          showToast(`${L('Переключено на парк:', 'Switched to park:')} ${getCurrentPark()?.name || ''}`, 'good');
+        }
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'unlock-city': {
+        const cId = el.getAttribute('data-city-id');
+        const inp = document.getElementById('unlock-city-name-input');
+        const customName = inp?.value?.trim() || null;
+        const res = unlockCityPark(cId, customName);
+        if (!res.ok) showToast(res.reason, 'warn');
+        else {
+          playSfx('achievement');
+          showToast(`${L('Открыт новый таксопарк:', 'New taxi park opened:')} ${res.park.name}`, 'good');
+          await saveGame({ flushCloud: true });
+        }
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'dismiss-economy-banner': {
+        dismissEconomyBanner();
+        renderEconomyEventBanner();
+        break;
+      }
       case 'upgrade-branch': {
         const res = upgradeBranch(el.getAttribute('data-id'));
         if (!res.ok) showToast(res.reason, 'warn');
@@ -2623,6 +2935,7 @@ function setupUiEvents() {
         generateUsedCarOffers();
         await saveGame({ flushCloud: true });
         setActiveModal(null);
+        openParkNamingModal('starter', getState().activeCityId);
         showToast(L('Новая смена открыта', 'New game started'), 'good');
         break;
       }
@@ -2649,7 +2962,7 @@ function setupUiEvents() {
       t.style.setProperty('--pct', `${Math.round(((val + 30) / 90) * 100)}%`);
       const rateEl = document.getElementById(`lbl-rate-${clsId}`);
       if (rateEl) {
-        const effRate = Math.round(CONFIG.ORDERS.CLASSES[clsId].baseFarePerKm * (1 + val / 100));
+        const effRate = Math.round(CONFIG.ORDERS.CLASSES[clsId].baseFarePerKm * getCityFareScale() * (1 + val / 100));
         rateEl.textContent = `${effRate} ₽/${L('км', 'km')}`;
       }
       const offEl = document.getElementById(`lbl-off-${clsId}`);
@@ -2678,6 +2991,39 @@ function setupUiEvents() {
     } else if (act === 'assign-driver') {
       assignDriverToCar(t.getAttribute('data-driver-id'), t.value || null);
       renderSideConsole();
+    }
+  });
+
+  // Горячие клавиши: Enter в окне имени парка и читкод для разработки ('money' / Ctrl+Shift+M)
+  document.addEventListener('keydown', (e) => {
+    const activeEl = document.activeElement;
+    if (activeEl?.id === 'park-name-input' && e.key === 'Enter') {
+      e.preventDefault();
+      document.querySelector('[data-action="submit-park-name"]')?.click();
+      return;
+    }
+    const tag = activeEl?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (!CONFIG.DEV_CHEATS.ENABLED) return;
+
+    if (e.ctrlKey && e.shiftKey && e.code === 'KeyM') {
+      e.preventDefault();
+      const on = toggleInfiniteMoneyCheat();
+      showToast(on ? L('Читкод: бесконечные деньги ВКЛ', 'DEV Infinite Money ON') : L('Читкод: бесконечные деньги ВЫКЛ', 'DEV Infinite Money OFF'), on ? 'good' : 'warn');
+      renderHudAll();
+      consoleDirty = true;
+      return;
+    }
+
+    if (e.key && e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
+      cheatKeyBuf = (cheatKeyBuf + e.key.toLowerCase()).slice(-5);
+      if (cheatKeyBuf === 'money') {
+        cheatKeyBuf = '';
+        const on = toggleInfiniteMoneyCheat();
+        showToast(on ? L('Читкод: бесконечные деньги ВКЛ', 'DEV Infinite Money ON') : L('Читкод: бесконечные деньги ВЫКЛ', 'DEV Infinite Money OFF'), on ? 'good' : 'warn');
+        renderHudAll();
+        consoleDirty = true;
+      }
     }
   });
 }
@@ -2743,6 +3089,31 @@ export function initUi() {
     renderHudAll();
   });
 
+  subscribe('economy_banner_started', () => {
+    lastEcoBannerKey = '';
+    renderEconomyEventBanner();
+    renderHudAll();
+  });
+
+  subscribe('economy_banner_changed', () => {
+    renderEconomyEventBanner();
+  });
+
+  subscribe('active_city_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('park_renamed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('cheat_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
   subscribe('plot_ops_changed', () => {
     consoleDirty = true;
     renderHudAll();
@@ -2786,9 +3157,16 @@ export function initUi() {
   renderSideConsole();
   renderDaySummaryOverlay();
   renderWaybillOverlay();
+
+  if (!getState().hasNamedStarterPark) {
+    openParkNamingModal('starter', getState().activeCityId);
+  }
 }
 
 export function tickUi(realDtSec) {
+  if (getState().runtime.eventBanner) {
+    renderEconomyEventBanner();
+  }
   hudTickerSec += realDtSec;
   if (hudTickerSec < 0.35 && !consoleDirty) return;
 

@@ -10,6 +10,7 @@ import {
   getCarDisplayName,
   getDriverById,
   getOwnerDisplayName,
+  getCityPriceScale,
   addDriver,
   removeDriver,
   updateDriver,
@@ -43,11 +44,13 @@ function generateDriverName() {
 
 export function calculateDriverEffectiveSalary(baseSalaryPerHour) {
   const cafe = getCafeBonuses();
-  return Math.max(CONFIG.DRIVERS.MIN_EFFECTIVE_HOURLY, Math.round(baseSalaryPerHour * (1 - cafe.salaryDiscountRatio)));
+  const minFloor = Math.round(CONFIG.DRIVERS.MIN_EFFECTIVE_HOURLY * getCityPriceScale());
+  return Math.max(minFloor, Math.round(baseSalaryPerHour * (1 - cafe.salaryDiscountRatio)));
 }
 
 export function generateDriverCandidates() {
   const dCfg = CONFIG.DRIVERS;
+  const priceScale = getCityPriceScale();
   const list = [];
 
   for (let i = 0; i < dCfg.CANDIDATES_POOL_SIZE; i += 1) {
@@ -57,8 +60,8 @@ export function generateDriverCandidates() {
     const staminaMax = randomInt(dCfg.STAMINA_HOURS_MIN, dCfg.STAMINA_HOURS_MAX);
 
     const statSum = skill + politeness + speed;
-    const baseSalary = dCfg.BASE_HOURLY_SALARY + statSum * dCfg.SALARY_PER_STAT_POINT;
-    const hireCost = skill * dCfg.HIRE_COST_PER_SKILL;
+    const baseSalary = Math.round((dCfg.BASE_HOURLY_SALARY + statSum * dCfg.SALARY_PER_STAT_POINT) * priceScale);
+    const hireCost = Math.round(skill * dCfg.HIRE_COST_PER_SKILL * priceScale / 100) * 100;
     const rating = clamp(
       Math.round((2.45 + skill * 0.36 + politeness * 0.16 + speed * 0.04 + (Math.random() * 0.45 - 0.25)) * 100) / 100,
       2.3,

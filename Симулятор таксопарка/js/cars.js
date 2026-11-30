@@ -11,6 +11,9 @@ import {
   computeOverallCondition,
   getCarById,
   getCarDisplayName,
+  getCityPriceScale,
+  isBackgroundSim,
+  getParkRt,
   addCar,
   removeCar,
   updateCar,
@@ -39,8 +42,6 @@ import {
 import { tryConsumeWarehouseResource, getResourceStock, getResourceQualityScore } from './warehouse.js';
 import { hasResearch } from './tycoon.js';
 import { playSfx } from './audio.js';
-
-let bayAutoQueueTimerSec = 0;
 
 function randomRange(min, max) {
   return min + Math.random() * (max - min);
@@ -152,7 +153,9 @@ export function generateUsedCarOffers() {
     const condition = computeOverallCondition(engine, suspension, tireCondition);
     const mileage = randomInt(um.MILEAGE_MIN, um.MILEAGE_MAX);
     const hasHiddenDefect = Math.random() < um.HIDDEN_DEFECT_CHANCE;
-    const rawPrice = Math.round((template.price * (1 - discount) * (1 - disc)) / 1000) * 1000;
+    const priceScale = getCityPriceScale();
+    const scaledNewPrice = Math.round((template.price * priceScale) / 1000) * 1000;
+    const rawPrice = Math.round((scaledNewPrice * (1 - discount) * (1 - disc)) / 1000) * 1000;
 
     offers.push({
       id: generateId('used'),
@@ -161,7 +164,7 @@ export function generateUsedCarOffers() {
       nameEn: `${template.en} (Used)`,
       class: template.carClass,
       price: rawPrice,
-      newPrice: template.price,
+      newPrice: scaledNewPrice,
       discountPercent: Math.round(discount * 100),
       condition,
       parts: { engine, suspension },
@@ -188,7 +191,7 @@ export function ensureUsedMarketPopulated() {
 }
 
 export function getEffectiveNewCarPrice(basePrice) {
-  return Math.round(basePrice * (1 - getShowroomDiscount()));
+  return Math.round((basePrice * getCityPriceScale() * (1 - getShowroomDiscount())) / 500) * 500;
 }
 
 export function canBuyNewCar(catalogKey) {
@@ -944,15 +947,25 @@ function stepGradualBayProgress(car, dtSec) {
 export function tickCars(dtSec, realDtSec = dtSec) {
   ensureUsedMarketPopulated();
   const state = getState();
+  const rt = getParkRt();
+  const isBg = isBackgroundSim();
 
-  bayAutoQueueTimerSec += dtSec;
-  if (bayAutoQueueTimerSec >= 0.9) {
-    bayAutoQueueTimerSec = 0;
+  rt.bayAutoQueueAcc = (rt.bayAutoQueueAcc || 0) + dtSec;
+  if (rt.bayAutoQueueAcc >= 0.9) {
+    rt.bayAutoQueueAcc = 0;
     autoDispatchIdleCarsToBays();
   }
 
   for (const car of state.cars) {
     if (!car.serviceTask) continue;
+
+    // В свёрнутом городе машины доезжают до поста без участия 3D-рендера
+    if (isBg && !car.serviceTask.arrivedAtBay) {
+      car.serviceTask.bgArriveSec = (car.serviceTask.bgArriveSec ?? 2.2) - dtSec;
+      if (car.serviceTask.bgArriveSec <= 0) {
+        car.serviceTask.arrivedAtBay = true;
+      }
+    }
 
     // 1. Жёсткий 5-минутный реальный простой на СТО из-за несезонных шин (не зависит от 2x/4x и перерывов)
     if (car.tirePenaltyBreakdown && car.serviceTask.type === 'tire_penalty_repair') {

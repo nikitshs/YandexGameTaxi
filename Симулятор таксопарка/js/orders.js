@@ -9,6 +9,9 @@ import {
   clamp,
   getCarById,
   getCarDisplayName,
+  getCityFareScale,
+  isBackgroundSim,
+  getParkRt,
   removeDriver,
   updateCar,
   addOrder,
@@ -54,9 +57,13 @@ import {
 import { checkAllAchievements } from './tasks.js';
 import { playSfx } from './audio.js';
 import { isDriverSuspendedByFines, calculateDriverTip, rollAndIssueFineForTrip } from './fines.js';
-import { getActiveEventDemandMultiplier, recordTripForCorporateTender } from './market.js';
+import {
+  getActiveEventDemandMultiplier,
+  getCompetitorFareMultiplier,
+  getMarketResourceMultiplier,
+  recordTripForCorporateTender
+} from './market.js';
 
-let autoAssignAccumulatorSec = 0;
 let rideModeBag = [];
 
 function pickNextRideMiniGameMode(lastMode) {
@@ -252,11 +259,13 @@ function pickSpawnOrderClass() {
 
   const entries = Object.values(CONFIG.ORDERS.CLASSES);
   const evClassMults = state.market?.activeEvent?.classDemandMult || {};
+  const localClassMults = state.market?.localEvent?.classDemandMult || {};
   const promoFocus = (state.zones.promo_plaza?.level || 0) >= 1 ? state.plotOps?.promoFocus || 'balanced' : 'balanced';
 
   const weighted = entries.map((e) => {
     let w = e.weight;
     if (evClassMults[e.id]) w *= evClassMults[e.id];
+    if (localClassMults[e.id]) w *= localClassMults[e.id];
     if (promoFocus !== 'balanced' && (promoFocus === e.id || (promoFocus === 'comfort' && e.id === 'comfort_plus'))) {
       w *= 1.6;
     }
@@ -322,7 +331,7 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const ratingMult = getParkRatingFareMultiplier();
   const vipMult = isVip ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0;
 
-  const rawFare = (clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm;
+  const rawFare = ((clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm) * getCityFareScale();
   const baseFare = Math.round(rawFare * tariffMult * dispBonus * timeMult * ratingMult * vipMult);
 
   const fromArr = getLang() === 'en' ? CONFIG.ORDERS.STREETS_FROM_EN : CONFIG.ORDERS.STREETS_FROM_RU;
@@ -579,7 +588,8 @@ function finalizeTrip(trip) {
       subtext: isTireLock
         ? L('Не переобута резина по сезону! Жёсткий ремонт 5 минут', 'Wrong season tires! 5 min Workshop repair')
         : L('Поломка! Эвакуация на пост СТО', 'Breakdown! Towed to Workshop'),
-      color: '#ef4444'
+      color: '#ef4444',
+      critical: true
     });
     return;
   }
@@ -598,7 +608,8 @@ function finalizeTrip(trip) {
   const parkTake = getParkTakeRateForTrip(trip.driverSnapshot.isPlayer);
   const manualMult = trip.isManualRide ? (trip.manualBonusMult || 1.5) : 1.0;
   const disciplineMult = state.director?.discipline ?? 1.0;
-  const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult));
+  const bgMult = isBackgroundSim() ? CONFIG.NETWORK_SIM.BG_REVENUE_MULT : 1.0;
+  const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult * bgMult));
 
   adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });
 
@@ -629,12 +640,15 @@ function finalizeTrip(trip) {
   playSfx('cash');
   const bonusLabel = trip.isManualRide ? ` (×${manualMult.toFixed(1)})` : '';
   const tipLabel = tipAmount > 0 ? ` (+${formatRubles(tipAmount)} ${L('чаевые', 'tip')})` : '';
+  const priceBadge = !isBackgroundSim() ? evaluatePostOrderPriceVerdict(trip.order.orderClass) : null;
   pushFloatingFeedback({
     text: `+${formatRubles(payout)}${bonusLabel}${tipLabel} • ${score.toFixed(1)}★`,
     subtext: reasons.length > 0 ? reasons[0] : getCarDisplayName(car),
     color: score >= 4.5 ? '#4ade80' : score >= 3.5 ? '#fbbf24' : '#f87171',
+    priceBadge,
     worldPos: stayInCityWithOperator ? null : { x: 2.5, y: 0, z: 10.5 }
   });
+  emitEvent('trip_completed', { trip, payout, score, priceBadge });
 
   if (!trip.driverSnapshot.isPlayer && liveDriver) {
     rollAndIssueFineForTrip({
@@ -663,8 +677,31 @@ function tryAutoDispatchOrders() {
   }
 }
 
+export function evaluatePostOrderPriceVerdict(orderClass) {
+  const playerMult = getClassFarePriceMultiplier(orderClass);
+  const compMult = getCompetitorFareMultiplier();
+  const fuelMult = getMarketResourceMultiplier('fuel');
+  const ratio = playerMult / Math.max(0.5, compMult);
+
+  if (ratio <= 0.88 || (fuelMult >= 1.25 && playerMult < fuelMult * 0.88)) {
+    return {
+      kind: 'low',
+      label: L('📉 Цена низкая — упускаете прибыль', '📉 Price too low — losing margin')
+    };
+  }
+  if (ratio >= 1.18) {
+    return {
+      kind: 'high',
+      label: L('🔥 Слишком дорого — спрос у конкурентов', '🔥 Price too high — losing demand')
+    };
+  }
+  return null;
+}
+
 export function tickOrdersAndTrips(dtSec, dtGameHours) {
   const state = getState();
+  const rt = getParkRt();
+  const isBg = isBackgroundSim();
   tickAggregatorTimers(dtSec);
 
   for (let i = state.orders.length - 1; i >= 0; i -= 1) {
@@ -677,7 +714,7 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
   if (state.aggregatorBlockRemainingSec <= 0 && !state.director?.aggregatorFrozen) {
     const nextSpawn = state.orderSpawnTimerSec - dtSec;
     if (nextSpawn <= 0) {
-      spawnSingleOrder();
+      spawnSingleOrder({ silent: isBg });
       setOrderSpawnTimer(computeNextOrderSpawnDelaySec());
     } else {
       state.orderSpawnTimerSec = nextSpawn;
@@ -688,18 +725,27 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
     const dispShift = getActiveShiftStatus('dispatcher');
     const dispLvl = dispShift.isAvailable ? dispShift.level : 1;
     const dispatchInterval = CONFIG.STAFF_ROLES.dispatcher.dispatchIntervalSec[dispLvl] || 1.5;
-    autoAssignAccumulatorSec += dtSec;
-    if (autoAssignAccumulatorSec >= dispatchInterval) {
-      autoAssignAccumulatorSec = 0;
+    rt.autoAssignAcc = (rt.autoAssignAcc || 0) + dtSec;
+    if (rt.autoAssignAcc >= dispatchInterval) {
+      rt.autoAssignAcc = 0;
       tryAutoDispatchOrders();
     }
   } else {
-    autoAssignAccumulatorSec = 0;
+    rt.autoAssignAcc = 0;
   }
 
   for (let i = state.activeTrips.length - 1; i >= 0; i -= 1) {
     const trip = state.activeTrips[i];
-    if (trip.isManualRide || !trip.departedView) continue;
+    if (trip.isManualRide) continue;
+    if (!trip.departedView) {
+      if (isBg) {
+        trip.bgDepartSec = (trip.bgDepartSec ?? 1.8) - dtSec;
+        if (trip.bgDepartSec <= 0) {
+          trip.departedView = true;
+        }
+      }
+      if (!trip.departedView) continue;
+    }
     const car = getCarById(trip.carId);
     if (!car) {
       removeActiveTrip(trip.id);

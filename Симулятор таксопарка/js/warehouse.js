@@ -10,6 +10,8 @@ import {
   adjustMoney,
   pushFloatingFeedback,
   setPendingWaybill,
+  getCityPriceScale,
+  getParkRt,
   emitEvent
 } from './state.js';
 import { L, formatNumber, formatDecimal } from './i18n.js';
@@ -19,7 +21,9 @@ import {
   getMarketResourceUnitCost
 } from './market.js';
 
-let lowStockAlertAcc = 0;
+function getCityResourceTierMult() {
+  return 1 + (getCityPriceScale() - 1) * 0.35;
+}
 
 export function getResourceConfig(resId) {
   return CONFIG.WAREHOUSE.RESOURCES[resId] || null;
@@ -49,7 +53,7 @@ export function getWarehouseUpgradeCost(resId) {
   const lvl = getWarehouseStorageLevel(resId);
   if (lvl >= up.MAX_LEVEL) return 0;
   const base = up.BASE_COSTS[resId] || 20000;
-  return Math.round(base * Math.pow(up.COST_MULT, lvl - 1));
+  return Math.round((base * Math.pow(up.COST_MULT, lvl - 1) * getCityPriceScale()) / 500) * 500;
 }
 
 export function upgradeWarehouseStorage(resId) {
@@ -146,7 +150,7 @@ export function previewSupplyOrder(resId, batchId = 'medium', tierId = null) {
   const amount = Math.round(clamp(rawWanted, 1, freeSpace) * 10) / 10;
 
   const researchDisc = getWholesaleDiscountRatio();
-  const marketUnit = getMarketResourceUnitCost(resId);
+  const marketUnit = getMarketResourceUnitCost(resId) * getCityResourceTierMult();
   const unitPrice = marketUnit * tier.costMult * (1 - batch.discount) * (1 - researchDisc);
   const cost = Math.max(60, Math.round(amount * unitPrice));
   const marketMult = getMarketResourceMultiplier(resId);
@@ -389,9 +393,10 @@ export function tickWarehouse(dtSec, dtGameHours) {
   }
 
   // 4. Предупреждение о низком остатке (особенно при исследовании auto_logistics)
-  lowStockAlertAcc += dtSec;
-  if (lowStockAlertAcc >= 4.0) {
-    lowStockAlertAcc = 0;
+  const rt = getParkRt();
+  rt.lowStockAlertAcc = (rt.lowStockAlertAcc || 0) + dtSec;
+  if (rt.lowStockAlertAcc >= 4.0) {
+    rt.lowStockAlertAcc = 0;
     const threshold = state.research.auto_logistics ? 0.30 : 0.15;
     state.warehouse.lowAlertSent = state.warehouse.lowAlertSent || {};
     for (const resId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
@@ -403,7 +408,8 @@ export function tickWarehouse(dtSec, dtGameHours) {
         pushFloatingFeedback({
           text: `${L('Мало ресурса:', 'Low stock:')} ${L(cfg.ru, cfg.en)}!`,
           subtext: L('Закажите поставку в Снабжении', 'Order restock in Supply'),
-          color: '#fbbf24'
+          color: '#fbbf24',
+          critical: ratio < 0.03
         });
       } else if (ratio >= threshold + 0.1) {
         state.warehouse.lowAlertSent[resId] = false;

@@ -3,10 +3,23 @@
 // 2 смены по 5 уровней (30->15с / 40->20с / 60->30с), 7 расходников, жёсткая экономика и анти-AFK
 
 export const CONFIG = Object.freeze({
-  SAVE_VERSION: 3,
+  SAVE_VERSION: 4,
   STORAGE_KEY: 'taxi_park_tycoon_save_v3',
   LEGACY_STORAGE_KEY: 'taxi_park_tycoon_save_v2',
   LEADERBOARD_NAME: 'park_valuation',
+
+  DEV_CHEATS: Object.freeze({
+    ENABLED: true,
+    INFINITE_BALANCE: 999999999
+  }),
+
+  NETWORK_SIM: Object.freeze({
+    BG_REVENUE_MULT: 0.80,
+    BG_FINE_MULT: 0.40,
+    BG_BREAK_MULT: 0.40,
+    BG_CRITICAL_TOAST_COOLDOWN_MS: 35000,
+    CITY_SYNERGY_BONUS_PER_CITY: 0.06
+  }),
 
   SIMULATION: Object.freeze({
     FIXED_DT_MS: 100,
@@ -130,6 +143,9 @@ export const CONFIG = Object.freeze({
     EVENT_MIN_GAP_HOURS: 18,
     EVENT_MAX_GAP_HOURS: 30,
     FIRST_EVENT_HOURS: 8,
+    EVENT_BANNER_DURATION_SEC: 40,
+    LOCAL_EVENT_COOLDOWN_MIN_H: 5,
+    LOCAL_EVENT_COOLDOWN_MAX_H: 9,
     TARIFF_MIN_OFFSET: -30,
     TARIFF_MAX_OFFSET: 60,
     EVENTS: Object.freeze([
@@ -302,6 +318,128 @@ export const CONFIG = Object.freeze({
         resourceMults: { provisions: 0.60 },
         competitorMult: 1.0,
         demandMult: 1.08
+      }
+    ]),
+    LOCAL_EVENTS: Object.freeze([
+      {
+        id: 'sudden_rain',
+        kind: 'boom',
+        icon: '🌧️',
+        durationHours: 5,
+        ru: 'Проливной ливень в районе',
+        en: 'Heavy Local Rainstorm',
+        descRu: 'Спрос на такси +32%, конкуренты подняли чеки (+15%), машины быстрее пачкаются.',
+        descEn: 'Ride demand +32%, rival fares +15%, faster dirt buildup.',
+        resourceMults: { chem: 1.12 },
+        competitorMult: 1.15,
+        demandMult: 1.32
+      },
+      {
+        id: 'stadium_match',
+        kind: 'boom',
+        icon: '🏟️',
+        durationHours: 4.5,
+        ru: 'Окончание матча на стадионе',
+        en: 'Stadium Match Ending',
+        descRu: 'Болельщики разбирают машины: спрос +42% (Комфорт +30%), тарифы рынка +18%.',
+        descEn: 'Surge after match: demand +42%, market rates +18%.',
+        resourceMults: {},
+        competitorMult: 1.18,
+        demandMult: 1.42,
+        classDemandMult: { comfort: 1.3, comfort_plus: 1.3 }
+      },
+      {
+        id: 'local_fuel_promo',
+        kind: 'deal',
+        icon: '⛽',
+        durationHours: 6,
+        ru: 'Скидка дня на местной нефтебазе',
+        en: 'Local Depot Fuel Promo',
+        descRu: 'Бензин −24% и масло −15% на 6 часов! Выгодно залить склад впрок.',
+        descEn: 'Fuel −24% & oil −15% for 6 hours! Great window to stock up.',
+        resourceMults: { fuel: 0.76, oil: 0.85 },
+        competitorMult: 0.94,
+        demandMult: 1.05
+      },
+      {
+        id: 'rival_promo_flash',
+        kind: 'dumping',
+        icon: '📉',
+        durationHours: 5.5,
+        ru: 'Промо-акция конкурентов с промокодами',
+        en: 'Rival Promo Code Push',
+        descRu: 'Агрегатор-конкурент снизил цены (−16%). Подправьте тарифы, чтобы не терять заказы.',
+        descEn: 'Rival platform dropped fares (−16%). Adjust tariffs to keep order flow.',
+        resourceMults: {},
+        competitorMult: 0.84,
+        demandMult: 0.95
+      },
+      {
+        id: 'center_roadworks',
+        kind: 'crisis',
+        icon: '🚧',
+        durationHours: 6,
+        ru: 'Ремонт магистрали и пробки в центре',
+        en: 'Downtown Roadworks & Gridlock',
+        descRu: 'Заказы подорожали (+14%), но износ подвески и расход чуть выше; спрос −8%.',
+        descEn: 'Rival fares +14% due to congestion, slight demand dip (−8%).',
+        resourceMults: { fuel: 1.12 },
+        competitorMult: 1.14,
+        demandMult: 0.92
+      },
+      {
+        id: 'flight_delays',
+        kind: 'boom',
+        icon: '✈️',
+        durationHours: 5,
+        ru: 'Массовое прибытие чартеров и поездов',
+        en: 'Charter Flights Arrival Wave',
+        descRu: 'Взлёт заказов Комфорт/Бизнес (+45%) и повышенный средний чек (+16%).',
+        descEn: 'Comfort & Business rides +45%, market fares +16%.',
+        resourceMults: {},
+        competitorMult: 1.16,
+        demandMult: 1.24,
+        classDemandMult: { comfort: 1.35, comfort_plus: 1.45, business: 1.45 }
+      },
+      {
+        id: 'grid_offpeak_discount',
+        kind: 'deal',
+        icon: '⚡',
+        durationHours: 6,
+        ru: 'Ночной/дневной дисконт энергосети',
+        en: 'Off-Peak Grid Power Discount',
+        descRu: 'Электричество для EV и базы −28%! Выгодно зарядить аккумуляторы.',
+        descEn: 'EV & base electricity −28% off! Stock up grid capacity.',
+        resourceMults: { energy: 0.72 },
+        competitorMult: 1.0,
+        demandMult: 1.04,
+        classDemandMult: { electro: 1.25 }
+      },
+      {
+        id: 'parts_shortage_local',
+        kind: 'crisis',
+        icon: '🔧',
+        durationHours: 6.5,
+        ru: 'Задержка фуры с запчастями и шинами',
+        en: 'Local Parts Truck Delay',
+        descRu: 'Запчасти +26%, шины +22%. Приберегите склад или компенсируйте тарифом (+10%).',
+        descEn: 'Parts +26%, tires +22%. Market fares +10%.',
+        resourceMults: { parts: 1.26, tires: 1.22 },
+        competitorMult: 1.10,
+        demandMult: 0.98
+      },
+      {
+        id: 'commute_wave',
+        kind: 'boom',
+        icon: '🚕',
+        durationHours: 4.5,
+        ru: 'Деловой съезд и оживление в городе',
+        en: 'City Business Rush Wave',
+        descRu: 'Поток заказов +28% по всем тарифам, ставки конкурентов +12%.',
+        descEn: 'Broad +28% order demand boost, rival rates +12%.',
+        resourceMults: {},
+        competitorMult: 1.12,
+        demandMult: 1.28
       }
     ])
   }),
@@ -930,18 +1068,23 @@ export const CONFIG = Object.freeze({
       electro: { id: 'electro', ru: 'Электро EV', en: 'Electro EV', isEv: true, basePrice: 540000, dailyUpkeep: 820, fuelPerKm: 0.35, wearEnginePerKm: 0.06, wearSuspensionPerKm: 0.12, wearTiresPerKm: 0.13, dirtPerKm: 0.34, color: '#10b981' }
     }),
     CATALOG: Object.freeze([
-      { key: 'econ_logan', ru: 'Рено Логан', en: 'Renault Logan', carClass: 'economy', price: 155000 },
-      { key: 'econ_sedan_old', ru: 'Лада Гранта', en: 'Lada Granta', carClass: 'economy', price: 185000 },
-      { key: 'econ_polo', ru: 'Фольксваген Поло', en: 'VW Polo', carClass: 'economy', price: 225000 },
-      { key: 'econ_solaris', ru: 'Хёндэ Солярис', en: 'Hyundai Solaris', carClass: 'economy', price: 255000 },
-      { key: 'comf_octavia', ru: 'Шкода Октавия', en: 'Skoda Octavia', carClass: 'comfort', price: 410000 },
-      { key: 'comf_camry', ru: 'Тойота Камри', en: 'Toyota Camry', carClass: 'comfort', price: 510000 },
-      { key: 'comf_k5', ru: 'Киа К5', en: 'Kia K5', carClass: 'comfort', price: 465000 },
-      { key: 'ev_moskvich', ru: 'Москвич 3е (EV)', en: 'Moskvich 3e (EV)', carClass: 'electro', price: 540000 },
-      { key: 'ev_evolute', ru: 'Evolute i-PRO (EV)', en: 'Evolute i-PRO (EV)', carClass: 'electro', price: 630000 },
-      { key: 'ev_zeekr', ru: 'Zeekr 001 (EV)', en: 'Zeekr 001 (EV)', carClass: 'electro', price: 1050000 },
-      { key: 'biz_eclass', ru: 'Мерседес E-Класс', en: 'Mercedes E-Class', carClass: 'business', price: 960000 },
-      { key: 'biz_bmw5', ru: 'БМВ 5-серии', en: 'BMW 5-Series', carClass: 'business', price: 1100000 }
+      { key: 'econ_logan', ru: 'Рено Логан', en: 'Renault Logan', carClass: 'economy', price: 155000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'econ_sedan_old', ru: 'Лада Гранта', en: 'Lada Granta', carClass: 'economy', price: 185000, bodyStyle: 'sedan_compact', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'econ_largus', ru: 'Лада Ларгус', en: 'Lada Largus', carClass: 'economy', price: 210000, bodyStyle: 'wagon', bodyRu: 'Универсал', bodyEn: 'Wagon' },
+      { key: 'econ_polo', ru: 'Фольксваген Поло', en: 'VW Polo', carClass: 'economy', price: 225000, bodyStyle: 'liftback', bodyRu: 'Лифтбэк', bodyEn: 'Liftback' },
+      { key: 'econ_solaris', ru: 'Хёндэ Солярис', en: 'Hyundai Solaris', carClass: 'economy', price: 255000, bodyStyle: 'sedan_sleek', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'comf_octavia', ru: 'Шкода Октавия', en: 'Skoda Octavia', carClass: 'comfort', price: 410000, bodyStyle: 'liftback', bodyRu: 'Лифтбэк', bodyEn: 'Liftback' },
+      { key: 'comf_k5', ru: 'Киа К5', en: 'Kia K5', carClass: 'comfort', price: 465000, bodyStyle: 'fastback', bodyRu: 'Фастбэк', bodyEn: 'Fastback' },
+      { key: 'comf_jolion', ru: 'Haval Jolion', en: 'Haval Jolion', carClass: 'comfort', price: 485000, bodyStyle: 'crossover', bodyRu: 'Кроссовер', bodyEn: 'Crossover' },
+      { key: 'comf_camry', ru: 'Тойота Камри', en: 'Toyota Camry', carClass: 'comfort', price: 510000, bodyStyle: 'sedan_wide', bodyRu: 'Бизнес-седан', bodyEn: 'Large Sedan' },
+      { key: 'ev_moskvich', ru: 'Москвич 3е (EV)', en: 'Moskvich 3e (EV)', carClass: 'electro', price: 540000, bodyStyle: 'crossover_ev', bodyRu: 'Электро-кросс', bodyEn: 'EV Crossover' },
+      { key: 'ev_evolute', ru: 'Evolute i-PRO (EV)', en: 'Evolute i-PRO (EV)', carClass: 'electro', price: 630000, bodyStyle: 'sedan_ev', bodyRu: 'Электро-седан', bodyEn: 'EV Sedan' },
+      { key: 'ev_byd_song', ru: 'BYD Song Plus (EV)', en: 'BYD Song Plus (EV)', carClass: 'electro', price: 760000, bodyStyle: 'crossover_ev_lux', bodyRu: 'Кроссовер EV', bodyEn: 'EV SUV' },
+      { key: 'ev_zeekr', ru: 'Zeekr 001 (EV)', en: 'Zeekr 001 (EV)', carClass: 'electro', price: 1050000, bodyStyle: 'shooting_brake', bodyRu: 'Шутинг-брейк EV', bodyEn: 'Shooting Brake EV' },
+      { key: 'biz_eclass', ru: 'Мерседес E-Класс', en: 'Mercedes E-Class', carClass: 'business', price: 960000, bodyStyle: 'exec_sedan', bodyRu: 'Представительский седан', bodyEn: 'Executive Sedan' },
+      { key: 'biz_bmw5', ru: 'БМВ 5-серии', en: 'BMW 5-Series', carClass: 'business', price: 1100000, bodyStyle: 'exec_sedan_sport', bodyRu: 'Спорт-седан Бизнес', bodyEn: 'Sport Executive Sedan' },
+      { key: 'biz_vclass', ru: 'Мерседес V-Класс', en: 'Mercedes V-Class', carClass: 'business', price: 1240000, bodyStyle: 'minivan_vip', bodyRu: 'VIP-минивэн', bodyEn: 'VIP Minivan' },
+      { key: 'biz_bmw_x5', ru: 'БМВ X5', en: 'BMW X5', carClass: 'business', price: 1380000, bodyStyle: 'luxury_suv', bodyRu: 'Люкс-внедорожник', bodyEn: 'Luxury SUV' }
     ]),
     USED_MARKET: Object.freeze({
       OFFERS_COUNT: 4,
@@ -1176,6 +1319,164 @@ export const CONFIG = Object.freeze({
   BANK: Object.freeze({
     DEPOSIT_DAILY_RATE: 0.035
   }),
+
+  CITIES: Object.freeze([
+    {
+      id: 'rural_plain',
+      tier: 1,
+      biome: 'rural',
+      ru: 'Сельская равнина',
+      en: 'Rural Plains',
+      descRu: 'Тихая окраина среди полей: скромные чеки (×1.0), низкие цены, потрёпанная стартовая база.',
+      descEn: 'Quiet countryside plains: starter fares (×1.0), low prices, weathered starter base.',
+      defaultNameRu: 'Равнина-Такси',
+      defaultNameEn: 'Plains Taxi',
+      fareScale: 1.0,
+      priceScale: 1.0,
+      unlockCost: 0,
+      minCars: 0,
+      minRating: 0,
+      mapPos: { x: 14, y: 74 },
+      starterCarKey: 'econ_sedan_old',
+      layout: Object.freeze({
+        laneZ: 6.2,
+        entryX: -8.5,
+        exitX: 10.5,
+        kpp: { x: -4.2, z: 14.8 },
+        barrierX: -6.0,
+        core: Object.freeze({
+          parking_canopy: { x: 0.0, z: -0.3 },
+          fuel_station: { x: -19.5, z: -6.0 },
+          car_wash: { x: 19.5, z: 1.0 },
+          workshop: { x: 18.5, z: -10.5 }
+        })
+      })
+    },
+    {
+      id: 'village_town',
+      tier: 2,
+      biome: 'village',
+      ru: 'Большая деревня / ПГТ',
+      en: 'Big Village Settlement',
+      descRu: 'Коттеджи и трасса рядом: чеки и цены ×1.45, зеркальная компоновка с заправкой справа.',
+      descEn: 'Village & cottages: ×1.45 fares & costs, mirrored layout with right-wing fuel hub.',
+      defaultNameRu: 'Заречье-Такси',
+      defaultNameEn: 'Village Taxi',
+      fareScale: 1.45,
+      priceScale: 1.45,
+      unlockCost: 220000,
+      minCars: 2,
+      minRating: 4.0,
+      mapPos: { x: 32, y: 54 },
+      starterCarKey: 'econ_polo',
+      layout: Object.freeze({
+        laneZ: 6.2,
+        entryX: 8.5,
+        exitX: -10.5,
+        kpp: { x: 4.2, z: 14.8 },
+        barrierX: 6.0,
+        core: Object.freeze({
+          parking_canopy: { x: 1.5, z: -0.3 },
+          fuel_station: { x: 19.5, z: -6.0 },
+          car_wash: { x: -19.5, z: 1.0 },
+          workshop: { x: -18.5, z: -10.5 }
+        })
+      })
+    },
+    {
+      id: 'provincial_city',
+      tier: 3,
+      biome: 'town',
+      ru: 'Провинциальный город',
+      en: 'Provincial Town',
+      descRu: 'Жилые кварталы и 5-этажки: чеки и цены ×2.10, северный терминал в глубине двора.',
+      descEn: 'Town blocks & avenues: ×2.10 fares & costs, deep north terminal layout.',
+      defaultNameRu: 'Город-Экспресс',
+      defaultNameEn: 'Town Express',
+      fareScale: 2.1,
+      priceScale: 2.1,
+      unlockCost: 680000,
+      minCars: 4,
+      minRating: 4.2,
+      mapPos: { x: 52, y: 66 },
+      starterCarKey: 'comf_octavia',
+      layout: Object.freeze({
+        laneZ: 7.5,
+        entryX: -8.5,
+        exitX: 10.5,
+        kpp: { x: -4.2, z: 14.8 },
+        barrierX: -6.0,
+        core: Object.freeze({
+          parking_canopy: { x: 0.0, z: -7.8 },
+          fuel_station: { x: -19.5, z: 0.5 },
+          car_wash: { x: 19.5, z: 1.0 },
+          workshop: { x: 18.5, z: -10.5 }
+        })
+      })
+    },
+    {
+      id: 'regional_center',
+      tier: 4,
+      biome: 'city',
+      ru: 'Областной центр',
+      en: 'Regional Center',
+      descRu: 'Высотные проспекты и деловые кварталы: чеки и цены ×3.10, западный сервис-кластер и СТО напротив.',
+      descEn: 'High-rise avenues: ×3.10 fares & costs, west fuel-wash wing and east workshop.',
+      defaultNameRu: 'Центр-Драйв',
+      defaultNameEn: 'Regional Drive',
+      fareScale: 3.1,
+      priceScale: 3.1,
+      unlockCost: 1900000,
+      minCars: 7,
+      minRating: 4.4,
+      mapPos: { x: 70, y: 40 },
+      starterCarKey: 'comf_jolion',
+      layout: Object.freeze({
+        laneZ: 7.2,
+        entryX: 8.5,
+        exitX: -10.5,
+        kpp: { x: 4.2, z: 14.8 },
+        barrierX: 6.0,
+        core: Object.freeze({
+          parking_canopy: { x: 2.0, z: -2.0 },
+          fuel_station: { x: -19.5, z: -10.0 },
+          car_wash: { x: -19.5, z: 1.8 },
+          workshop: { x: 19.5, z: -3.5 }
+        })
+      })
+    },
+    {
+      id: 'capital_metro',
+      tier: 5,
+      biome: 'metro',
+      ru: 'Столичный мегаполис',
+      en: 'Capital Metropolis',
+      descRu: 'Небоскрёбы и LED-проспекты: чеки и цены ×4.60, флагманский фасад АЗС/мойки и VIP-клиенты.',
+      descEn: 'Skyscrapers & neon avenues: ×4.60 fares & costs, flagship front boulevard layout.',
+      defaultNameRu: 'Мегаполис-VIP',
+      defaultNameEn: 'Capital VIP',
+      fareScale: 4.6,
+      priceScale: 4.6,
+      unlockCost: 5200000,
+      minCars: 11,
+      minRating: 4.6,
+      mapPos: { x: 86, y: 22 },
+      starterCarKey: 'ev_byd_song',
+      layout: Object.freeze({
+        laneZ: 7.6,
+        entryX: -8.5,
+        exitX: 10.5,
+        kpp: { x: -4.2, z: 14.8 },
+        barrierX: -6.0,
+        core: Object.freeze({
+          parking_canopy: { x: 0.0, z: -3.2 },
+          fuel_station: { x: -20.0, z: 1.2 },
+          car_wash: { x: 20.0, z: 1.2 },
+          workshop: { x: -19.0, z: -10.5 }
+        })
+      })
+    }
+  ]),
 
   BRANCHES: Object.freeze([
     { id: 'suburb', ru: 'Южный спальный район', en: 'South Suburbs Hub', maxLevel: 5, unlockCost: 180000, upgradeBase: 125000, hourlyIncomePerLvl: 650, globalMultPerLvl: 0.03 },

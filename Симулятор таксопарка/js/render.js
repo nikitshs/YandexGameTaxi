@@ -7,6 +7,9 @@ import { CONFIG } from './config.js';
 import {
   getState,
   clamp,
+  getCurrentCityConfig,
+  getCurrentPark,
+  isBackgroundSim,
   setSelectedBuilding,
   setSelectedSlot,
   setSelectedSector,
@@ -38,8 +41,10 @@ import {
   buildLandSectorVisual,
   buildEmptySlotPad,
   buildOptionalBuilding3D,
-  buildCoreBuildings3D
+  buildCoreBuildings3D,
+  getCoreDelta
 } from './buildings3d.js';
+import { createDetailedCarMesh, getCarVisualKey } from './cars3d.js';
 
 let canvas = null;
 let markersLayer = null;
@@ -60,6 +65,7 @@ const deliveryActors = new Map();
 const ambientTraffic = [];
 const spinningBeacons = [];
 const lampBulbs = [];
+const nightWindowStrips = [];
 const fasciaMaterials = [];
 const constructionAnimators = [];
 const radarDishes = [];
@@ -108,20 +114,13 @@ const PARKING_BAYS = [
   { x: 9.8, z: -0.3, yaw: Math.PI }
 ];
 
+function getParkingBaysForCity(cityCfg = getCurrentCityConfig()) {
+  const d = getCoreDelta('parking_canopy', cityCfg);
+  return PARKING_BAYS.map((bp) => ({ x: bp.x + d.dx, z: bp.z + d.dz, yaw: bp.yaw }));
+}
+
 function getServiceBaySpots(zoneId) {
-  if (zoneId === 'fuel_station') {
-    return [
-      { x: -18.2, z: -3.6, yaw: Math.PI },
-      { x: -14.9, z: -3.6, yaw: Math.PI },
-      { x: -19.8, z: -7.8, yaw: Math.PI }
-    ];
-  }
-  if (zoneId === 'car_wash') {
-    return [
-      { x: 18.1, z: 1.0, yaw: Math.PI },
-      { x: 21.5, z: 1.0, yaw: Math.PI }
-    ];
-  }
+  const cityCfg = getCurrentCityConfig();
   if (zoneId === 'tire_center') {
     const slotId = getState().zones.tire_center?.slotId;
     const slotCfg = slotId ? getSlotConfig(slotId) : null;
@@ -133,10 +132,23 @@ function getServiceBaySpots(zoneId) {
       ];
     }
   }
-  // workshop
+  const d = getCoreDelta(zoneId, cityCfg);
+  if (zoneId === 'fuel_station') {
+    return [
+      { x: -18.2 + d.dx, z: -3.6 + d.dz, yaw: Math.PI },
+      { x: -14.9 + d.dx, z: -3.6 + d.dz, yaw: Math.PI },
+      { x: -19.8 + d.dx, z: -7.8 + d.dz, yaw: Math.PI }
+    ];
+  }
+  if (zoneId === 'car_wash') {
+    return [
+      { x: 18.1 + d.dx, z: 1.0 + d.dz, yaw: Math.PI },
+      { x: 21.5 + d.dx, z: 1.0 + d.dz, yaw: Math.PI }
+    ];
+  }
   return [
-    { x: 16.5, z: -10.5, yaw: 0 },
-    { x: 20.4, z: -10.5, yaw: 0 }
+    { x: 16.5 + d.dx, z: -10.5 + d.dz, yaw: 0 },
+    { x: 20.4 + d.dx, z: -10.5 + d.dz, yaw: 0 }
   ];
 }
 
@@ -160,16 +172,17 @@ function getZoneScaffoldBounds(zoneId, state = getState()) {
     const s = getSlotConfig(z.slotId);
     if (s) return { cx: s.x, cz: s.z, w: 6.8, d: 5.6, h: 4.5 };
   }
+  const d = getCoreDelta(zoneId);
   switch (zoneId) {
     case 'parking_canopy': {
       const targetLvl = z?.targetLevel || z?.level || 1;
-      if (targetLvl <= 1) return { cx: -4.0, cz: -0.3, w: 9.8, d: 4.8, h: 4.2 };
-      if (targetLvl === 2) return { cx: 0, cz: -0.3, w: 18.0, d: 4.8, h: 4.2 };
-      return { cx: 0, cz: -3.0, w: 18.0, d: 10.2, h: 4.4 };
+      if (targetLvl <= 1) return { cx: -4.0 + d.dx, cz: -0.3 + d.dz, w: 9.8, d: 4.8, h: 4.2 };
+      if (targetLvl === 2) return { cx: 0 + d.dx, cz: -0.3 + d.dz, w: 18.0, d: 4.8, h: 4.2 };
+      return { cx: 0 + d.dx, cz: -3.0 + d.dz, w: 18.0, d: 10.2, h: 4.4 };
     }
-    case 'fuel_station': return { cx: -19.5, cz: -6.0, w: 10.2, d: 12.2, h: 4.4 };
-    case 'car_wash': return { cx: 19.5, cz: 1.0, w: 9.2, d: 8.0, h: 4.2 };
-    case 'workshop': return { cx: 18.5, cz: -10.5, w: 10.2, d: 8.2, h: 4.4 };
+    case 'fuel_station': return { cx: -19.5 + d.dx, cz: -6.0 + d.dz, w: 10.2, d: 12.2, h: 4.4 };
+    case 'car_wash': return { cx: 19.5 + d.dx, cz: 1.0 + d.dz, w: 9.2, d: 8.0, h: 4.2 };
+    case 'workshop': return { cx: 18.5 + d.dx, cz: -10.5 + d.dz, w: 10.2, d: 8.2, h: 4.4 };
     default: return { cx: 0, cz: 0, w: 6.4, d: 5.2, h: 4.0 };
   }
 }
@@ -238,68 +251,210 @@ function addConstructionScaffolding(parent, zoneId, bounds) {
   });
 }
 
+function addSurroundingBuilding(parent, w, h, d, wallHex, trimHex, x, z, floors = 3, winHex = 0xfef08a, beaconTop = false) {
+  addBox(parent, w, h, d, wallHex, x, 0, z);
+  addBox(parent, w + 0.3, 0.35, d + 0.3, trimHex, x, h, z);
+  const winMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+  winMat.userData = { litHex: winHex, dayHex: 0x334155 };
+  nightWindowStrips.push(winMat);
+  for (let f = 0; f < floors; f += 1) {
+    const wy = 1.1 + f * ((h - 1.4) / Math.max(1, floors));
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, 0.52, d + 0.08), winMat);
+    strip.position.set(x, wy, z);
+    parent.add(strip);
+  }
+  if (beaconTop) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    b.position.set(x, h + 0.7, z);
+    parent.add(b);
+  }
+}
+
+function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
+  const biome = cityCfg.biome || 'rural';
+
+  if (biome === 'rural') {
+    // Сельская равнина: фермерские поля, деревянный сарай, силосная башня, водонапорка, сено и деревья
+    const fieldHex = seasonIndex === 3 ? '#cbd5e1' : seasonIndex === 2 ? '#8f7543' : '#9a8c45';
+    addGroundPlane(parent, 52, 34, fieldHex, -74, 0.02, -48);
+    addGroundPlane(parent, 52, 34, '#6b8042', 74, 0.02, -48);
+    // Красный деревянный амбар и стальная силосная башня слева-сзади
+    addBox(parent, 9.5, 4.6, 7.2, '#7f2d22', -62, 0.05, -42);
+    addBox(parent, 10.2, 0.8, 7.8, '#4a3728', -62, 4.65, -42);
+    const silo = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 8.2, 12), getLambertMat('#94a3b8'));
+    silo.position.set(-54, 4.1, -43);
+    silo.castShadow = true;
+    parent.add(silo);
+    // Старая водонапорная башня справа
+    addBox(parent, 1.4, 7.0, 1.4, '#57534e', 60, 0.05, -42);
+    const waterTank = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.1, 2.6, 12), getLambertMat('#7c4a2d'));
+    waterTank.position.set(60, 8.3, -42);
+    parent.add(waterTank);
+    // Тюки сена и деревенская остановка
+    for (const [hx, hz] of [[-58, -8], [-55, -12], [58, -12], [62, 5]]) {
+      const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 1.6, 10), getLambertMat('#ca8a04'));
+      hay.rotation.z = Math.PI / 2;
+      hay.position.set(hx, 0.9, hz);
+      parent.add(hay);
+    }
+    for (const [tx, tz, sc] of [[-52, -24, 1.2], [-34, -36, 1.15], [-10, -38, 1.2], [14, -38, 1.1], [44, -34, 1.2], [54, -22, 1.1], [-54, 8, 1.1], [54, 10, 1.1]]) {
+      addUrbanTree(parent, tx, tz, sc, seasonIndex);
+    }
+  } else if (biome === 'village') {
+    // Большая деревня: уютные коттеджи с окнами, сельмаг и сосновая полоса
+    const cottages = [
+      [-60, -40, '#8b5e3c', '#7c2d12'], [-44, -44, '#d6ccb8', '#334155'], [-24, -44, '#92400e', '#1e293b'],
+      [8, -44, '#cbd5e1', '#7f1d1d'], [34, -44, '#a16207', '#1e293b'], [56, -40, '#78716c', '#14532d'],
+      [-58, -14, '#b45309', '#1e293b'], [58, -12, '#d6d3d1', '#7c2d12'],
+      [-32, 42, '#9a6b42', '#334155'], [26, 42, '#cbd5e1', '#7f1d1d']
+    ];
+    for (const [cx, cz, wall, roof] of cottages) {
+      addSurroundingBuilding(parent, 6.4, 3.2, 5.2, wall, roof, cx, cz, 1, 0xfef08a);
+      addBox(parent, 0.7, 1.2, 0.7, '#475569', cx + 1.4, 3.5, cz - 1.0); // труба
+    }
+    addSignBoard(parent, L('СЕЛЬМАГ', 'VILLAGE SHOP'), 3.6, 0.55, '#14532d', '#fbbf24', 26, 3.8, 39.2, 0, { renderer, fasciaMaterials });
+    for (const [tx, tz, sc] of [[-52, -28, 1.15], [-12, -38, 1.1], [22, -38, 1.15], [52, -28, 1.15], [-52, 4, 1.1], [52, 4, 1.1]]) {
+      addUrbanTree(parent, tx, tz, sc, seasonIndex);
+    }
+  } else if (biome === 'town') {
+    // Провинциальный город: 5-этажные панельки и кирпичные кварталы
+    const blocks = [
+      [-58, -44, 14, 10.5, 8.5, '#64748b', '#334155', 4],
+      [-26, -46, 16, 11.5, 8.5, '#7c5342', '#292524', 4],
+      [6, -46, 15, 11.0, 8.5, '#6b7280', '#1e293b', 4],
+      [40, -44, 15, 12.0, 8.5, '#57534e', '#1e293b', 4],
+      [-60, -14, 10, 9.5, 14.0, '#64748b', '#1e293b', 3],
+      [60, -14, 10, 10.0, 14.0, '#78716c', '#1e293b', 3],
+      [-32, 44, 15, 10.0, 8.0, '#64748b', '#334155', 4],
+      [26, 44, 16, 10.5, 8.0, '#7c5342', '#1e293b', 4]
+    ];
+    for (const [bx, bz, bw, bh, bd, wall, trim, fl] of blocks) {
+      addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0xfde68a);
+    }
+    for (const [tx, tz, sc] of [[-48, 32, 1.05], [16, 32, 1.05], [46, 32, 1.05], [-10, -35, 1.0], [22, -35, 1.0]]) {
+      addUrbanTree(parent, tx, tz, sc, seasonIndex);
+    }
+  } else if (biome === 'city') {
+    // Областной центр: высотные башни 8-12 этажей и торговый центр через проспект
+    const towers = [
+      [-62, -48, 14, 19, 12, '#334155', '#1e293b', 7],
+      [-34, -50, 15, 22, 12, '#273244', '#0f172a', 8],
+      [-4, -50, 16, 20, 12, '#3b4252', '#1e293b', 7],
+      [28, -50, 15, 24, 12, '#1e293b', '#0284c7', 9],
+      [60, -48, 14, 21, 12, '#334155', '#0f172a', 8],
+      [-62, -14, 11, 16, 16, '#2b3445', '#1e293b', 6],
+      [62, -14, 11, 17, 16, '#2b3445', '#1e293b', 6],
+      [-36, 46, 18, 12, 10, '#1e293b', '#ffb800', 4],
+      [30, 46, 18, 14, 10, '#273244', '#38bdf8', 5]
+    ];
+    for (const [bx, bz, bw, bh, bd, wall, trim, fl] of towers) {
+      addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0xbae6fd, bh >= 22);
+    }
+    addSignBoard(parent, L('ТРЦ «ЦЕНТР»', 'CITY MALL'), 6.2, 0.72, '#0f172a', '#38bdf8', -36, 11.2, 40.6, 0, { renderer, fasciaMaterials });
+  } else {
+    // Столичный мегаполис: стеклянные небоскрёбы, неоновые пояса и эстакада монорельса на горизонте
+    const sky = [
+      [-68, -54, 16, 32, 14, '#0f172a', '#38bdf8', 11],
+      [-40, -56, 16, 38, 14, '#111827', '#10b981', 13],
+      [-10, -56, 18, 42, 15, '#0b1120', '#38bdf8', 14],
+      [22, -56, 16, 36, 14, '#111827', '#fbbf24', 12],
+      [54, -54, 17, 34, 15, '#0f172a', '#38bdf8', 12],
+      [-66, -16, 12, 26, 16, '#151e30', '#38bdf8', 9],
+      [-66, 8, 12, 20, 14, '#1e293b', '#10b981', 7],
+      [66, -16, 12, 28, 16, '#151e30', '#ffb800', 10],
+      [66, 8, 12, 22, 14, '#1e293b', '#38bdf8', 8],
+      [-42, 48, 18, 22, 12, '#0f172a', '#38bdf8', 8],
+      [34, 48, 20, 26, 12, '#111827', '#ffb800', 9]
+    ];
+    for (const [bx, bz, bw, bh, bd, wall, trim, fl] of sky) {
+      addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0x67e8f9, true);
+    }
+    // Эстакада на горизонте
+    addBox(parent, 195, 1.1, 2.2, '#1e293b', 0, 11.0, -37.5);
+    addBox(parent, 195, 0.25, 2.3, '#38bdf8', 0, 12.15, -37.5, { castShadow: false });
+    for (let px = -76; px <= 76; px += 25) {
+      addBox(parent, 1.2, 11.0, 1.2, '#334155', px, 0, -37.5);
+    }
+  }
+}
+
 function rebuildStaticEnvironment() {
   if (!scene) return;
   if (worldStaticGroup) scene.remove(worldStaticGroup);
   lampBulbs.length = 0;
+  nightWindowStrips.length = 0;
 
   worldStaticGroup = new THREE.Group();
   const state = getState();
+  const cityCfg = getCurrentCityConfig();
+  const lay = cityCfg.layout;
+  const parkName = (getCurrentPark()?.name || L('КПП ТАКСОПАРКА', 'TAXI DISPATCH')).toUpperCase();
 
-  // 1. Расширенный асфальтированный двор базы 56 x 35.5 (Z = -18..+17.5)
-  addBox(worldStaticGroup, 57.0, 0.07, 36.2, '#ffb800', 0, 0, -0.25, { castShadow: false });
-  addBox(worldStaticGroup, 56.2, 0.08, 35.4, '#22262e', 0, 0, -0.25, { castShadow: false });
+  // 1. Покрытие двора (в сельской местности потрёпанный бетон, в мегаполисе глянцевый сланец)
+  const yardEdgeHex = cityCfg.tier <= 1 ? '#856d42' : cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800';
+  const yardFillHex = cityCfg.tier <= 1 ? '#3b3935' : cityCfg.tier === 2 ? '#2c3036' : cityCfg.tier >= 5 ? '#181d27' : '#22262e';
+  addBox(worldStaticGroup, 57.0, 0.07, 36.2, yardEdgeHex, 0, 0, -0.25, { castShadow: false });
+  addBox(worldStaticGroup, 56.2, 0.08, 35.4, yardFillHex, 0, 0, -0.25, { castShadow: false });
 
-  // 2. Широкий городской проспект (Z = 24.0) и выезды с базы (X = -8.5 и X = +10.5)
-  addBox(worldStaticGroup, 210, 0.08, 9.6, '#1b1f26', 0, 0, 24.0, { castShadow: false });
-  addBox(worldStaticGroup, 5.2, 0.085, 6.2, '#22262e', -8.5, 0, 18.2, { castShadow: false });
-  addBox(worldStaticGroup, 5.2, 0.085, 6.2, '#22262e', 10.5, 0, 18.2, { castShadow: false });
+  // 2. Широкий городской проспект (Z = 24.0) и выезды с базы по координатам города
+  const leftGate = Math.min(lay.entryX, lay.exitX);
+  const rightGate = Math.max(lay.entryX, lay.exitX);
+  addBox(worldStaticGroup, 210, 0.08, 9.6, cityCfg.tier <= 1 ? '#2b2d30' : '#1b1f26', 0, 0, 24.0, { castShadow: false });
+  addBox(worldStaticGroup, 5.2, 0.085, 6.2, yardFillHex, lay.entryX, 0, 18.2, { castShadow: false });
+  addBox(worldStaticGroup, 5.2, 0.085, 6.2, yardFillHex, lay.exitX, 0, 18.2, { castShadow: false });
 
-  // Гранитные тротуары вдоль трассы
-  addBox(worldStaticGroup, 84, 0.2, 1.4, '#525b69', -53, 0.02, 19.3, { castShadow: false });
-  addBox(worldStaticGroup, 13.8, 0.2, 1.4, '#525b69', 1.0, 0.02, 19.3, { castShadow: false });
-  addBox(worldStaticGroup, 84, 0.2, 1.4, '#525b69', 55, 0.02, 19.3, { castShadow: false });
+  // Тротуары вдоль трассы с разрывами строго под въезд и выезд
+  const leftStart = -95;
+  const leftEnd = leftGate - 2.9;
+  const midStart = leftGate + 2.9;
+  const midEnd = rightGate - 2.9;
+  const rightStart = rightGate + 2.9;
+  const rightEnd = 95;
+  const curbHex = cityCfg.tier <= 1 ? '#645d54' : cityCfg.tier >= 5 ? '#334155' : '#525b69';
+  addBox(worldStaticGroup, leftEnd - leftStart, 0.2, 1.4, curbHex, (leftStart + leftEnd) * 0.5, 0.02, 19.3, { castShadow: false });
+  addBox(worldStaticGroup, midEnd - midStart, 0.2, 1.4, curbHex, (midStart + midEnd) * 0.5, 0.02, 19.3, { castShadow: false });
+  addBox(worldStaticGroup, rightEnd - rightStart, 0.2, 1.4, curbHex, (rightStart + rightEnd) * 0.5, 0.02, 19.3, { castShadow: false });
 
   for (let rx = -92; rx <= 92; rx += 5.5) {
     addGroundPlane(worldStaticGroup, 2.8, 0.22, '#e2e8f0', rx, 0.095, 24.0);
   }
-  addGroundPlane(worldStaticGroup, 190, 0.14, '#ffb800', 0, 0.094, 21.0);
+  addGroundPlane(worldStaticGroup, 190, 0.14, cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800', 0, 0.094, 21.0);
 
-  // Дорожные стрелки на широких внутренних проездах
-  addRoadArrow(worldStaticGroup, -8.5, 16.0, 0, '#ffb800');
-  addRoadArrow(worldStaticGroup, -8.5, 8.2, 0, '#ffb800');
-  addRoadArrow(worldStaticGroup, 10.5, 8.2, Math.PI, '#ffb800');
-  addRoadArrow(worldStaticGroup, 10.5, 16.0, Math.PI, '#ffb800');
-  addRoadArrow(worldStaticGroup, -14.0, 6.2, Math.PI / 2, '#94a3b8');
-  addRoadArrow(worldStaticGroup, 14.0, 6.2, -Math.PI / 2, '#94a3b8');
+  // Дорожные стрелки на внутренних проездах города
+  addRoadArrow(worldStaticGroup, lay.entryX, 16.0, 0, '#ffb800');
+  addRoadArrow(worldStaticGroup, lay.entryX, lay.laneZ + 2.0, 0, '#ffb800');
+  addRoadArrow(worldStaticGroup, lay.exitX, lay.laneZ + 2.0, Math.PI, '#ffb800');
+  addRoadArrow(worldStaticGroup, lay.exitX, 16.0, Math.PI, '#ffb800');
 
-  // 3. Современный КПП таксопарка со шлагбаумом (Z = 14.8)
-  const gateX = -4.2;
-  const gateZ = 14.8;
-  addBox(worldStaticGroup, 3.2, 2.5, 2.3, '#181b22', gateX, 0.08, gateZ);
-  addBox(worldStaticGroup, 3.55, 0.34, 2.65, '#ffb800', gateX, 2.58, gateZ);
+  // 3. КПП таксопарка со шлагбаумом и индивидуальным названием парка на вывеске
+  const gateX = lay.kpp.x;
+  const gateZ = lay.kpp.z;
+  addBox(worldStaticGroup, 3.2, 2.5, 2.3, cityCfg.tier <= 1 ? '#3b3732' : '#181b22', gateX, 0.08, gateZ);
+  addBox(worldStaticGroup, 3.55, 0.34, 2.65, yardEdgeHex, gateX, 2.58, gateZ);
   addBox(worldStaticGroup, 2.1, 1.0, 0.08, '#38bdf8', gateX, 1.15, gateZ + 1.16);
-  addSignBoard(worldStaticGroup, L('КПП ТАКСОПАРКА', 'TAXI DISPATCH'), 3.4, 0.58, '#14161b', '#ffb800', gateX, 2.95, gateZ + 1.4, 0, { renderer, fasciaMaterials });
+  addSignBoard(worldStaticGroup, parkName, 4.2, 0.62, '#14161b', '#ffb800', gateX, 2.95, gateZ + 1.4, 0, { renderer, fasciaMaterials });
 
-  addBox(worldStaticGroup, 0.4, 1.2, 0.4, '#ffb800', -6.0, 0.08, 15.6);
+  const bX = lay.barrierX;
+  const armSign = lay.entryX < bX ? -1 : 1;
+  addBox(worldStaticGroup, 0.4, 1.2, 0.4, '#ffb800', bX, 0.08, 15.6);
   barrierArmPivot = new THREE.Group();
-  barrierArmPivot.position.set(-6.0, 1.15, 15.6);
-  addBox(barrierArmPivot, 4.2, 0.14, 0.14, '#181b22', -2.1, -0.07, 0);
-  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', -1.0, -0.07, 0);
-  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', -3.0, -0.07, 0);
+  barrierArmPivot.position.set(bX, 1.15, 15.6);
+  addBox(barrierArmPivot, 4.2, 0.14, 0.14, '#181b22', armSign * 2.1, -0.07, 0);
+  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', armSign * 1.0, -0.07, 0);
+  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', armSign * 3.0, -0.07, 0);
   worldStaticGroup.add(barrierArmPivot);
 
-  // 4. Сквер и стеклянная остановка через дорогу (Z = 31.8)
-  addBox(worldStaticGroup, 26.0, 0.14, 6.6, '#475569', -2.0, 0.02, 31.8, { castShadow: false });
-  addBox(worldStaticGroup, 6.0, 2.4, 0.14, '#38bdf8', -6.0, 0.16, 30.6);
+  // 4. Остановка через дорогу
+  addBox(worldStaticGroup, 26.0, 0.14, 6.6, cityCfg.tier <= 1 ? '#57534e' : '#475569', -2.0, 0.02, 31.8, { castShadow: false });
+  addBox(worldStaticGroup, 6.0, 2.4, 0.14, cityCfg.tier <= 1 ? '#7c5333' : '#38bdf8', -6.0, 0.16, 30.6);
   addBox(worldStaticGroup, 6.4, 0.24, 2.2, '#181b22', -6.0, 2.56, 29.8);
-  addBox(worldStaticGroup, 6.45, 0.09, 0.14, '#10b981', -6.0, 2.7, 28.75);
+  addBox(worldStaticGroup, 6.45, 0.09, 0.14, cityCfg.tier >= 5 ? '#38bdf8' : '#10b981', -6.0, 2.7, 28.75);
   addBox(worldStaticGroup, 4.0, 0.45, 0.55, '#92400e', -6.0, 0.16, 30.1);
   addBox(worldStaticGroup, 4.6, 0.25, 3.4, '#3f6212', 4.6, 0.14, 32.2);
   addUrbanTree(worldStaticGroup, 4.6, 32.2, 1.0, state.gameTime.seasonIndex);
   addUrbanTree(worldStaticGroup, -12.8, 32.4, 0.95, state.gameTime.seasonIndex);
 
-  // 5. LED-мачты освещения по расширенному периметру
+  // 5. Мачты освещения по периметру
   const lampPositions = [
     [-26, 17.6, 0], [-14, 17.6, 0], [4.2, 17.6, 0], [22, 17.6, 0],
     [-26.5, -2.5, Math.PI / 2], [26.5, -2.5, -Math.PI / 2]
@@ -308,24 +463,20 @@ function rebuildStaticEnvironment() {
     const lg = new THREE.Group();
     lg.position.set(lx, 0, lz);
     lg.rotation.y = lyaw;
-    addBox(lg, 0.18, 4.8, 0.18, '#1e222b', 0, 0, 0);
+    addBox(lg, 0.18, 4.8, 0.18, cityCfg.tier <= 1 ? '#4b453f' : '#1e222b', 0, 0, 0);
     addBox(lg, 0.2, 0.14, 1.35, '#2d3340', 0, 4.75, 0.55);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.55), new THREE.MeshBasicMaterial({ color: 0xffe58f }));
+    const bulb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.1, 0.55),
+      new THREE.MeshBasicMaterial({ color: cityCfg.tier >= 5 ? 0xbae6fd : 0xffe58f })
+    );
     bulb.position.set(0, 4.68, 1.0);
     lg.add(bulb);
     lampBulbs.push(bulb);
     worldStaticGroup.add(lg);
   }
 
-  // 6. Городское озеленение по дальнему периметру (вне застраиваемых участков)
-  const treeCoords = [
-    [-46, -24, 1.2], [-34, -32, 1.1], [-18, -34, 1.15], [2, -34, 1.05],
-    [20, -34, 1.1], [38, -28, 1.2], [46, -12, 1.05], [46, 6, 1.15],
-    [-46, -4, 1.05], [-46, 10, 1.15]
-  ];
-  for (const [tx, tz, sc] of treeCoords) {
-    addUrbanTree(worldStaticGroup, tx, tz, sc, state.gameTime.seasonIndex);
-  }
+  // 6. Окружение выбранного города/местности вокруг базы
+  buildBiomeSurroundings(worldStaticGroup, cityCfg, state.gameTime.seasonIndex);
 
   scene.add(worldStaticGroup);
 }
@@ -342,11 +493,12 @@ function rebuildDynamicZones() {
   const state = getState();
   const ctx = { renderer, fasciaMaterials, spinningBeacons, radarDishes };
 
-  // Разметка парковочных мест терминала
+  // Разметка парковочных мест терминала с учётом планировки города
   const canopyLvl = Math.max(1, getZoneLevel('parking_canopy'));
   const baysCount = CONFIG.ZONES.parking_canopy.baysByLevel[canopyLvl] || 3;
+  const cityBays = getParkingBaysForCity();
   for (let i = 0; i < baysCount; i += 1) {
-    const bp = PARKING_BAYS[i];
+    const bp = cityBays[i];
     if (!bp) continue;
     addGroundPlane(dynamicZonesGroup, 0.12, 3.2, '#ffb800', bp.x - 1.2, 0.094, bp.z);
     addGroundPlane(dynamicZonesGroup, 0.12, 3.2, '#ffb800', bp.x + 1.2, 0.094, bp.z);
@@ -401,56 +553,6 @@ function rebuildDynamicZones() {
   scene.add(dynamicZonesGroup);
 }
 
-function createTaxiMeshGroup(bodyHex, isTaxi = true, isEv = false) {
-  const g = new THREE.Group();
-  const bodyMesh = addBox(g, 1.48, 0.52, 3.05, bodyHex, 0, 0.24, 0);
-  addBox(g, 1.24, 0.44, 1.65, '#14171f', 0, 0.76, -0.1);
-  addBox(g, 1.18, 0.06, 1.5, bodyHex, 0, 1.2, -0.1);
-
-  const wheels = [];
-  const wheelGeo = new THREE.CylinderGeometry(0.23, 0.23, 0.20, 12);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const wheelMat = getLambertMat('#0b0d11');
-  for (const [wx, wy, wz] of [
-    [-0.75, 0.23, 0.95], [0.75, 0.23, 0.95],
-    [-0.75, 0.23, -0.95], [0.75, 0.23, -0.95]
-  ]) {
-    const wMesh = new THREE.Mesh(wheelGeo, wheelMat);
-    wMesh.position.set(wx, wy, wz);
-    g.add(wMesh);
-    wheels.push(wMesh);
-  }
-
-  if (isTaxi) {
-    const checkerHex = isEv ? '#10b981' : '#ffb800';
-    addBox(g, 0.52, 0.18, 0.24, checkerHex, 0, 1.26, 0.05);
-  }
-
-  const headMat = new THREE.MeshBasicMaterial({ color: isEv ? 0xa7f3d0 : 0xffe58f });
-  const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.06), headMat);
-  const h2 = h1.clone();
-  h1.position.set(-0.48, 0.5, -1.54);
-  h2.position.set(0.48, 0.5, -1.54);
-  g.add(h1, h2);
-
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.06), tailMat);
-  const t2 = t1.clone();
-  t1.position.set(-0.48, 0.52, 1.54);
-  t2.position.set(0.48, 0.52, 1.54);
-  g.add(t1, t2);
-
-  const smoke = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(0.38, 0),
-    getLambertMat('#94a3b8', { transparent: true, opacity: 0.75 })
-  );
-  smoke.position.set(0, 1.3, -1.0);
-  smoke.visible = false;
-  g.add(smoke);
-
-  return { group: g, bodyMesh, wheels, headlights: [h1, h2], smoke };
-}
-
 function createSupplyTruckGroup(isTanker = true) {
   const g = new THREE.Group();
   const cab = addBox(g, 1.85, 1.65, 1.65, '#181b22', 0, 0.28, -2.0);
@@ -501,19 +603,20 @@ function lerpAngle(a, b, t) {
   return a + angleDiff(a, b) * clamp(t, 0, 1);
 }
 
-// Маршрутизатор по широкому двору (главная магистраль двора Z = 6.2)
+// Маршрутизатор по широкому двору (подстраивается под 5 городских планировок)
 function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
+  const lay = getCurrentCityConfig().layout;
   const raw = [];
-  const laneZ = 6.2;
+  const laneZ = lay.laneZ || 6.2;
 
   let startX = fromX;
   let startZ = fromZ;
   if (startZ > 16.5) {
-    if (Math.abs(startX + 8.5) > 1.0 || startZ > 21.0) {
-      raw.push({ x: -8.5, z: 22.5 });
+    if (Math.abs(startX - lay.entryX) > 1.0 || startZ > 21.0) {
+      raw.push({ x: lay.entryX, z: 22.5 });
     }
-    raw.push({ x: -8.5, z: laneZ });
-    startX = -8.5;
+    raw.push({ x: lay.entryX, z: laneZ });
+    startX = lay.entryX;
     startZ = laneZ;
   }
 
@@ -522,25 +625,28 @@ function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
   }
 
   if (Math.abs(toX - startX) > 0.9 || Math.abs(toZ - startZ) > 0.9) {
-    if (startZ < -2.5 && startX > 11.5) {
-      raw.push({ x: 12.8, z: -6.2 });
-      raw.push({ x: 12.8, z: laneZ });
-    } else if (startZ < -2.5 && Math.abs(startX) <= 11.5) {
-      raw.push({ x: startX, z: -2.8 });
-      raw.push({ x: -12.6, z: -2.8 });
-      raw.push({ x: -12.6, z: laneZ });
+    if (startZ < -2.5 && Math.abs(startX) > 13.0) {
+      const aisleX = startX > 0 ? 12.8 : -12.8;
+      raw.push({ x: aisleX, z: Math.min(laneZ - 2.0, startZ + 3.2) });
+      raw.push({ x: aisleX, z: laneZ });
+    } else if (startZ < -2.5) {
+      raw.push({ x: startX, z: startZ + 2.8 });
+      raw.push({ x: startX >= 0 ? 12.8 : -12.8, z: startZ + 2.8 });
+      raw.push({ x: startX >= 0 ? 12.8 : -12.8, z: laneZ });
     } else if (Math.abs(startZ - laneZ) > 0.9) {
       raw.push({ x: startX, z: laneZ });
     }
 
-    if (toZ < -2.5 && toX > 11.5) {
-      raw.push({ x: 12.8, z: laneZ });
-      raw.push({ x: 12.8, z: -6.2 });
-      raw.push({ x: toX, z: -6.2 });
-    } else if (toZ < -2.5 && Math.abs(toX) <= 11.5) {
-      raw.push({ x: -12.6, z: laneZ });
-      raw.push({ x: -12.6, z: -2.8 });
-      raw.push({ x: toX, z: -2.8 });
+    if (toZ < -2.5 && Math.abs(toX) > 13.0) {
+      const aisleX = toX > 0 ? 12.8 : -12.8;
+      raw.push({ x: aisleX, z: laneZ });
+      raw.push({ x: aisleX, z: Math.min(laneZ - 2.0, toZ + 3.2) });
+      raw.push({ x: toX, z: Math.min(laneZ - 2.0, toZ + 3.2) });
+    } else if (toZ < -2.5) {
+      const aisleX = toX >= 0 ? 12.8 : -12.8;
+      raw.push({ x: aisleX, z: laneZ });
+      raw.push({ x: aisleX, z: toZ + 2.8 });
+      raw.push({ x: toX, z: toZ + 2.8 });
     } else {
       raw.push({ x: toX, z: laneZ });
     }
@@ -645,6 +751,8 @@ function stepVehicleKinematics(actor, totalDtSec) {
 }
 
 function updateFleetActors(state, simDtSec, streetLightsOn) {
+  const lay = getCurrentCityConfig().layout;
+  const cityBays = getParkingBaysForCity();
   const activeIds = new Set(state.cars.map((c) => c.id));
   for (const [id, actor] of taxiActors.entries()) {
     if (!activeIds.has(id)) {
@@ -656,10 +764,11 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
   for (let i = 0; i < state.cars.length; i += 1) {
     const car = state.cars[i];
     const paint = getPaintHexForCar(car);
-    const homeBay = PARKING_BAYS[i % PARKING_BAYS.length];
+    const vKey = getCarVisualKey(car, paint, true);
+    const homeBay = cityBays[i % cityBays.length];
     let actor = taxiActors.get(car.id);
 
-    if (!actor || actor.lastPaint !== paint) {
+    if (!actor || actor.visualKey !== vKey) {
       const baySpawn =
         !actor &&
         (car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') &&
@@ -670,7 +779,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
       const prevZ = actor ? actor.z : (baySpot ? baySpot.z : homeBay.z);
       const prevYaw = actor ? actor.yaw : (baySpot ? baySpot.yaw : homeBay.yaw);
       if (actor) scene.remove(actor.group);
-      const built = createTaxiMeshGroup(paint, true, isElectricCar(car));
+      const built = createDetailedCarMesh(car, paint, true);
       built.bodyMesh.userData.carId = car.id;
       scene.add(built.group);
       actor = {
@@ -700,8 +809,8 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
           actor.waypoints = [];
         } else {
           actor.tripPhase = 'outbound';
-          const wps = actor.z < 23.0 ? buildYardWaypoints(actor.x, actor.z, 10.5, 6.2, null) : [];
-          if (actor.z < 23.0) wps.push({ x: 10.5, z: 25.5 });
+          const wps = actor.z < 23.0 ? buildYardWaypoints(actor.x, actor.z, lay.exitX, lay.laneZ, null) : [];
+          if (actor.z < 23.0) wps.push({ x: lay.exitX, z: 25.5 });
           wps.push({ x: 76, z: 25.5, stopAtEnd: false });
           actor.waypoints = wps;
         }
@@ -735,8 +844,8 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
       if (actor.tripPhase === 'city_wait' && !willChainInCity && remSec <= 4.0) {
         actor.tripPhase = 'inbound';
         actor.waypoints = [
-          { x: -8.5, z: 22.5 },
-          { x: -8.5, z: 6.2, finalYaw: Math.PI }
+          { x: lay.entryX, z: 22.5 },
+          { x: lay.entryX, z: lay.laneZ, finalYaw: Math.PI }
         ];
       }
     } else if (car.status === 'idle' && car.inCity) {
@@ -809,6 +918,10 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
 }
 
 function updateSupplyDeliveries(state, simDtSec) {
+  const lay = getCurrentCityConfig().layout;
+  const fuelCenter = lay.core.fuel_station;
+  const dockX = fuelCenter.x > 0 ? fuelCenter.x - 6.3 : fuelCenter.x + 6.3;
+  const dockZ = fuelCenter.z;
   const deliveries = state.warehouse.deliveries || [];
   const activeIds = new Set(deliveries.map((d) => d.id));
 
@@ -837,10 +950,10 @@ function updateSupplyDeliveries(state, simDtSec) {
       actor.dispatchedIn = true;
       actor.group.visible = true;
       actor.waypoints = [
-        { x: -8.5, z: 22.5 },
-        { x: -8.5, z: 6.2 },
-        { x: -13.2, z: 6.2 },
-        { x: -13.2, z: -6.2, finalYaw: Math.PI }
+        { x: lay.entryX, z: 22.5 },
+        { x: lay.entryX, z: lay.laneZ },
+        { x: dockX, z: lay.laneZ },
+        { x: dockX, z: dockZ, finalYaw: Math.PI }
       ];
     }
   }
@@ -850,12 +963,12 @@ function updateSupplyDeliveries(state, simDtSec) {
       actor.departing = true;
       actor.group.visible = true;
       if (actor.z > 18.0 && actor.x > 12) {
-        actor.waypoints = [{ x: -8.5, z: 22.5 }, { x: 10.5, z: 22.5 }, { x: 84, z: 25.5, stopAtEnd: false }];
+        actor.waypoints = [{ x: lay.entryX, z: 22.5 }, { x: lay.exitX, z: 22.5 }, { x: 84, z: 25.5, stopAtEnd: false }];
       } else {
         actor.waypoints = [
-          { x: -13.2, z: 6.2 },
-          { x: 10.5, z: 6.2 },
-          { x: 10.5, z: 25.5 },
+          { x: dockX, z: lay.laneZ },
+          { x: lay.exitX, z: lay.laneZ },
+          { x: lay.exitX, z: 25.5 },
           { x: 84, z: 25.5, stopAtEnd: false }
         ];
       }
@@ -877,13 +990,13 @@ function updateSupplyDeliveries(state, simDtSec) {
 function initAmbientHighwayTraffic() {
   ambientTraffic.length = 0;
   const specs = [
-    { x: -45, z: 25.5, speed: 11.0, dir: 1, color: '#3b82f6' },
-    { x: 24, z: 25.5, speed: 12.6, dir: 1, color: '#e2e8f0' },
-    { x: 38, z: 22.5, speed: 11.4, dir: -1, color: '#64748b' },
-    { x: -20, z: 22.5, speed: 10.5, dir: -1, color: '#94a3b8' }
+    { x: -45, z: 25.5, speed: 11.0, dir: 1, color: '#3b82f6', modelKey: 'comf_octavia', carClass: 'comfort' },
+    { x: 24, z: 25.5, speed: 12.6, dir: 1, color: '#e2e8f0', modelKey: 'comf_jolion', carClass: 'comfort' },
+    { x: 38, z: 22.5, speed: 11.4, dir: -1, color: '#64748b', modelKey: 'econ_logan', carClass: 'economy' },
+    { x: -20, z: 22.5, speed: 10.5, dir: -1, color: '#1e293b', modelKey: 'biz_bmw_x5', carClass: 'business' }
   ];
   for (const sp of specs) {
-    const built = createTaxiMeshGroup(sp.color, false, false);
+    const built = createDetailedCarMesh({ modelKey: sp.modelKey, class: sp.carClass, isUsed: false, condition: 95, cleanliness: 95 }, sp.color, false);
     scene.add(built.group);
     ambientTraffic.push({ ...sp, group: built.group, wheels: built.wheels, headlights: built.headlights });
   }
@@ -1313,11 +1426,15 @@ function renderSceneDomMarkers() {
         sy = proj.y;
       }
     }
-    const cleanText = String(fb.text || '').replace(/[^\p{L}\p{N}\s+−•★%₽.,:!-]/gu, '').trim();
+    const cleanText = String(fb.text || '').replace(/[^\p{L}\p{N}\s+−•★%₽.,:!()\[\]-]/gu, '').trim();
+    const badgeHtml = fb.priceBadge
+      ? `<div class="price-verdict-pill ${fb.priceBadge.kind}">${fb.priceBadge.label}</div>`
+      : '';
     htmlParts.push(`
       <div class="scene-float-text" style="left:${Math.round(sx)}px;top:${Math.round(sy - p * 38)}px;opacity:${alpha.toFixed(2)};color:${fb.color}">
         <strong>${cleanText || fb.text}</strong>
         ${fb.subtext ? `<small>${fb.subtext}</small>` : ''}
+        ${badgeHtml}
       </div>
     `);
   }
@@ -1362,7 +1479,7 @@ function computeZonesSignature(state) {
       return `${roleId}:${sh.isAvailable ? 1 : 0}`;
     })
     .join('|');
-  return `${zPart}__${lPart}__${sPart}__${state.settings.lang}`;
+  return `${state.activeCityId || 'rural_plain'}__${getCurrentPark()?.name || ''}__${zPart}__${lPart}__${sPart}__${state.settings.lang}`;
 }
 
 export function initRenderer(canvasElement) {
@@ -1431,7 +1548,23 @@ export function initRenderer(canvasElement) {
   bindCanvasControls();
 
   window.addEventListener('resize', resizeTerritoryCanvas);
-  subscribe('season_changed', () => rebuildStaticEnvironment());
+  subscribe('season_changed', () => {
+    if (!isBackgroundSim()) rebuildStaticEnvironment();
+  });
+  subscribe('park_renamed', () => {
+    if (!isBackgroundSim()) rebuildStaticEnvironment();
+  });
+  subscribe('active_city_changed', () => {
+    for (const actor of taxiActors.values()) scene.remove(actor.group);
+    taxiActors.clear();
+    for (const actor of deliveryActors.values()) scene.remove(actor.group);
+    deliveryActors.clear();
+    zonesSignature = '';
+    rebuildStaticEnvironment();
+    rebuildDynamicZones();
+    zonesSignature = computeZonesSignature(getState());
+    resetCameraView();
+  });
   subscribe('settings_changed', () => {
     applyGraphicsSettings();
     rebuildStaticEnvironment();
@@ -1462,28 +1595,33 @@ export function renderTerritoryFrame(realDtSec) {
   hemiLight.intensity = light.ambientIntensity;
 
   for (const bulb of lampBulbs) bulb.visible = light.streetLights;
+  for (const wMat of nightWindowStrips) {
+    wMat.color.setHex(light.streetLights ? (wMat.userData?.litHex || 0xfef08a) : (wMat.userData?.dayHex || 0x334155));
+  }
 
   updateFleetActors(state, simDt, light.streetLights);
   updateSupplyDeliveries(state, simDt);
 
   if (barrierArmPivot) {
+    const lay = getCurrentCityConfig().layout;
     let vehicleAtGate = false;
     for (const a of taxiActors.values()) {
-      if (Math.abs(a.x + 8.5) < 5.0 && a.z > 9.0 && a.z < 22.0) {
+      if ((Math.abs(a.x - lay.entryX) < 5.0 || Math.abs(a.x - lay.exitX) < 5.0) && a.z > 9.0 && a.z < 22.0) {
         vehicleAtGate = true;
         break;
       }
     }
     if (!vehicleAtGate) {
       for (const d of deliveryActors.values()) {
-        if (Math.abs(d.x + 8.5) < 5.5 && d.z > 8.5 && d.z < 22.0) {
+        if ((Math.abs(d.x - lay.entryX) < 5.5 || Math.abs(d.x - lay.exitX) < 5.5) && d.z > 8.5 && d.z < 22.0) {
           vehicleAtGate = true;
           break;
         }
       }
     }
     const gateOpen = vehicleAtGate || state.activeTrips.length > 0;
-    const targetRotZ = gateOpen ? -1.32 : 0;
+    const armSign = lay.entryX < lay.barrierX ? -1 : 1;
+    const targetRotZ = gateOpen ? armSign * 1.32 : 0;
     barrierArmPivot.rotation.z += (targetRotZ - barrierArmPivot.rotation.z) * (1 - Math.exp(-8 * Math.max(0.001, simDt || clampedRealDt)));
   }
 
