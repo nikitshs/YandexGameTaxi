@@ -1,5 +1,5 @@
 // js/sdk.js
-// Полная интеграция Yandex Games SDK v2: Яндекс ID, облачные сохранения, реклама, лидерборд, события паузы и GameplayAPI
+// Полная интеграция Yandex Games SDK v2: Яндекс ID, облако, реклама, лидерборды, покупки за Яны (Payments) и автоопределение языка i18n
 
 import { CONFIG } from './config.js';
 import {
@@ -9,24 +9,24 @@ import {
   setLastInterstitialTimestamp,
   setAuthRuntimeState
 } from './state.js';
+import { L, normalizeLangCode, setLang } from './i18n.js';
 import { syncAudioMuteState } from './audio.js';
 
 let ysdk = null;
 let player = null;
+let payments = null;
 let safeStorage = null;
+let sdkDetectedLang = 'ru';
 let loadingReadySent = false;
 let gameplayRunning = false;
 let lastLeaderboardSubmitTs = 0;
 let authSuccessCallback = null;
+let catalogPriceMap = {};
 
 function checkPlayerAuthorized(playerInstance) {
   if (!playerInstance) return false;
-  if (typeof playerInstance.isAuthorized === 'function') {
-    return Boolean(playerInstance.isAuthorized());
-  }
-  if (typeof playerInstance.getMode === 'function') {
-    return playerInstance.getMode() !== 'lite';
-  }
+  if (typeof playerInstance.isAuthorized === 'function') return Boolean(playerInstance.isAuthorized());
+  if (typeof playerInstance.getMode === 'function') return playerInstance.getMode() !== 'lite';
   return false;
 }
 
@@ -35,7 +35,7 @@ function extractPlayerProfile(playerInstance) {
   if (!authorized || !playerInstance) {
     return {
       isAuthorized: false,
-      playerName: 'Гость (не авторизован)',
+      playerName: L('Гость', 'Guest'),
       playerPhoto: '',
       uniqueId: ''
     };
@@ -44,26 +44,13 @@ function extractPlayerProfile(playerInstance) {
   let name = '';
   let photo = '';
   let uniqueId = '';
-
-  try {
-    name = playerInstance.getName?.() || '';
-  } catch {
-    name = '';
-  }
-  try {
-    photo = playerInstance.getPhoto?.('small') || '';
-  } catch {
-    photo = '';
-  }
-  try {
-    uniqueId = playerInstance.getUniqueID?.() || '';
-  } catch {
-    uniqueId = '';
-  }
+  try { name = playerInstance.getName?.() || ''; } catch { name = ''; }
+  try { photo = playerInstance.getPhoto?.('small') || ''; } catch { photo = ''; }
+  try { uniqueId = playerInstance.getUniqueID?.() || ''; } catch { uniqueId = ''; }
 
   return {
     isAuthorized: true,
-    playerName: name.trim() || 'Игрок Яндекс ID',
+    playerName: name.trim() || 'Yandex ID',
     playerPhoto: photo,
     uniqueId
   };
@@ -75,7 +62,7 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
     setAuthRuntimeState({
       sdkAvailable: Boolean(ysdk),
       isAuthorized: false,
-      playerName: 'Локальный профиль',
+      playerName: L('Локальный режим', 'Local Mode'),
       playerPhoto: '',
       uniqueId: '',
       cloudSyncState: 'local'
@@ -88,7 +75,6 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
       try {
         player = await ysdk.getPlayer({ scopes: true });
       } catch {
-        // Игрок мог войти в Яндекс ID, но отклонить передачу имени/аватара — облачные сейвы всё равно работают
         player = await ysdk.getPlayer({ scopes: false });
       }
     } else {
@@ -104,16 +90,88 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
     return profile.isAuthorized;
   } catch {
     player = null;
-    setAuthRuntimeState({
-      sdkAvailable: true,
-      isAuthorized: false,
-      playerName: 'Гость (не авторизован)',
-      playerPhoto: '',
-      uniqueId: '',
-      cloudSyncState: 'local'
-    });
     return false;
   }
+}
+
+async function initPaymentsAndCatalog() {
+  if (!ysdk || typeof ysdk.getPayments !== 'function') return;
+  try {
+    payments = await ysdk.getPayments({ signed: true });
+    if (typeof payments.getCatalog === 'function') {
+      const catalog = await payments.getCatalog();
+      if (Array.isArray(catalog)) {
+        for (const item of catalog) {
+          if (item?.id && item?.price) {
+            catalogPriceMap[item.id] = item.price;
+          }
+        }
+      }
+    }
+  } catch {
+    payments = null;
+  }
+}
+
+export async function reconcilePendingYandexPurchases(onGrantCallback) {
+  if (!payments || typeof payments.getPurchases !== 'function') return;
+  try {
+    const purchases = await payments.getPurchases();
+    if (!Array.isArray(purchases)) return;
+    for (const p of purchases) {
+      const prodCfg = CONFIG.IAP_PRODUCTS.find((x) => x.id === p.productID);
+      if (!prodCfg) continue;
+      if (prodCfg.consumable) {
+        onGrantCallback?.(p.productID, { grantCashAndConsumables: true });
+        await payments.consumePurchase?.(p.purchaseToken);
+      } else {
+        onGrantCallback?.(p.productID, { grantCashAndConsumables: false });
+      }
+    }
+  } catch {
+    // Игнорируем сбои в офлайн/песочнице
+  }
+}
+
+export function getProductPriceLabel(productId, fallbackYan) {
+  return catalogPriceMap[productId] || `${fallbackYan} ${L('Ян', 'Yan')}`;
+}
+
+export async function purchaseYandexProduct(productId, consumable = false) {
+  if (!payments || typeof payments.purchase !== 'function') {
+    return {
+      ok: false,
+      reason: L(
+        'Оплата Янами доступна при запуске на платформе Яндекс Игры',
+        'Yan purchases are available when running on Yandex Games'
+      )
+    };
+  }
+
+  setPauseReason('ad', true);
+  syncAudioMuteState();
+  syncGameplayApi();
+
+  try {
+    const purchase = await payments.purchase({ id: productId });
+    if (consumable && purchase?.purchaseToken && typeof payments.consumePurchase === 'function') {
+      await payments.consumePurchase(purchase.purchaseToken);
+    }
+    return { ok: true, purchase };
+  } catch {
+    return {
+      ok: false,
+      reason: L('Покупка была отменена пользователем', 'Purchase cancelled')
+    };
+  } finally {
+    setPauseReason('ad', false);
+    syncAudioMuteState();
+    syncGameplayApi();
+  }
+}
+
+export function getSdkDetectedLang() {
+  return sdkDetectedLang;
 }
 
 export function registerOnAuthSuccess(callback) {
@@ -131,9 +189,7 @@ export function isYandexAuthorized() {
 export function getServerTimestamp() {
   if (ysdk && typeof ysdk.serverTime === 'function') {
     const ts = Number(ysdk.serverTime());
-    if (Number.isFinite(ts) && ts > 0) {
-      return ts;
-    }
+    if (Number.isFinite(ts) && ts > 0) return ts;
   }
   return Date.now();
 }
@@ -153,34 +209,30 @@ export function syncGameplayApi() {
       gameplayRunning = false;
     }
   } catch {
-    // Безопасное игнорирование ошибок окружения
+    // Безопасно в песочнице
   }
 }
 
 export function notifyLoadingReady() {
   if (loadingReadySent) return;
   loadingReadySent = true;
-
   if (ysdk) {
-    try {
-      ysdk.features?.LoadingAPI?.ready?.();
-    } catch {
-      // Без падения в нестандартном окружении
-    }
+    try { ysdk.features?.LoadingAPI?.ready?.(); } catch {}
   }
   syncGameplayApi();
 }
 
 export async function initYandexSdk() {
-  subscribe('pause_changed', () => {
-    syncGameplayApi();
-  });
+  subscribe('pause_changed', syncGameplayApi);
 
   if (typeof window === 'undefined' || !window.YaGames || typeof window.YaGames.init !== 'function') {
+    const browserLang = typeof navigator !== 'undefined' ? navigator.language : 'ru';
+    sdkDetectedLang = normalizeLangCode(browserLang);
+    setLang(sdkDetectedLang);
     setAuthRuntimeState({
       sdkAvailable: false,
       isAuthorized: false,
-      playerName: 'Локальный режим',
+      playerName: L('Локальный режим', 'Local Mode'),
       playerPhoto: '',
       uniqueId: '',
       cloudSyncState: 'local'
@@ -191,16 +243,16 @@ export async function initYandexSdk() {
   try {
     ysdk = await window.YaGames.init();
 
-    // Безопасное хранилище Яндекс Игр (работает даже при блокировке cookies / Safari ITP)
-    if (typeof ysdk.getStorage === 'function') {
-      try {
-        safeStorage = await ysdk.getStorage();
-      } catch {
-        safeStorage = null;
-      }
+    const envLang = ysdk.environment?.i18n?.lang;
+    if (envLang) {
+      sdkDetectedLang = normalizeLangCode(envLang);
+      setLang(sdkDetectedLang);
     }
 
-    // Системные события паузы/возобновления от платформы Яндекс Игры (модерация проверяет звук и симуляцию)
+    if (typeof ysdk.getStorage === 'function') {
+      try { safeStorage = await ysdk.getStorage(); } catch { safeStorage = null; }
+    }
+
     if (typeof ysdk.on === 'function') {
       ysdk.on('game_api_pause', () => {
         setPauseReason('sdkPause', true);
@@ -234,38 +286,24 @@ export async function initYandexSdk() {
       }
     }
 
-    // Тихая проверка авторизации без вызова окна входа на старте (требование модерации Яндекс Игр)
     await refreshPlayerInstance({ requestProfileScopes: false });
-
-    // Фиксируем стартовый таймер interstitial, чтобы реклама не выскакивала в первые секунды игры
+    await initPaymentsAndCatalog();
     setLastInterstitialTimestamp(Date.now());
     return true;
   } catch {
     ysdk = null;
-    setAuthRuntimeState({
-      sdkAvailable: false,
-      isAuthorized: false,
-      playerName: 'Локальный режим',
-      playerPhoto: '',
-      uniqueId: '',
-      cloudSyncState: 'local'
-    });
     return false;
   }
 }
 
-// Вызывается СТРОГО по осознанному клику игрока на кнопку «Войти через Яндекс ID»
 export async function openYandexAuthDialog() {
-  if (!ysdk || !ysdk.auth || typeof ysdk.auth.openAuthDialog !== 'function') {
+  if (!ysdk?.auth?.openAuthDialog) {
     return {
       ok: false,
-      reason: 'Авторизация Яндекс ID доступна при запуске на платформе Яндекс Игры.'
+      reason: L('Вход в Яндекс ID доступен на платформе Яндекс Игры', 'Yandex ID login is available on Yandex Games')
     };
   }
-
-  if (isYandexAuthorized()) {
-    return { ok: true, alreadyAuthorized: true };
-  }
+  if (isYandexAuthorized()) return { ok: true, alreadyAuthorized: true };
 
   setPauseReason('authDialog', true);
   syncAudioMuteState();
@@ -274,20 +312,13 @@ export async function openYandexAuthDialog() {
   try {
     await ysdk.auth.openAuthDialog();
     const authorized = await refreshPlayerInstance({ requestProfileScopes: true });
-
+    await initPaymentsAndCatalog();
     if (authorized && typeof authSuccessCallback === 'function') {
       await authSuccessCallback();
     }
-
-    return {
-      ok: authorized,
-      reason: authorized ? '' : 'Вход в Яндекс ID не был завершён.'
-    };
+    return { ok: authorized, reason: authorized ? '' : L('Вход отменён', 'Sign-in cancelled') };
   } catch {
-    return {
-      ok: false,
-      reason: 'Окно входа в Яндекс ID было закрыто пользователем.'
-    };
+    return { ok: false, reason: L('Окно входа закрыто', 'Sign-in dialog closed') };
   } finally {
     setPauseReason('authDialog', false);
     syncAudioMuteState();
@@ -295,71 +326,41 @@ export async function openYandexAuthDialog() {
   }
 }
 
-// --- Локальное безопасное хранилище (safeStorage + fallback localStorage) ---
-
 export function readLocalRaw(key) {
-  if (safeStorage && typeof safeStorage.getItem === 'function') {
+  if (safeStorage?.getItem) {
     try {
       const val = safeStorage.getItem(key);
       if (val) return val;
-    } catch {
-      // Переходим к localStorage
-    }
+    } catch {}
   }
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
+  try { return window.localStorage.getItem(key); } catch { return null; }
 }
 
 export function writeLocalRaw(key, valueStr) {
   let ok = false;
-  if (safeStorage && typeof safeStorage.setItem === 'function') {
-    try {
-      safeStorage.setItem(key, valueStr);
-      ok = true;
-    } catch {
-      // Переходим к localStorage
-    }
+  if (safeStorage?.setItem) {
+    try { safeStorage.setItem(key, valueStr); ok = true; } catch {}
   }
-  try {
-    window.localStorage.setItem(key, valueStr);
-    ok = true;
-  } catch {
-    // В приватном режиме iframe полагаемся на safeStorage и облако
-  }
+  try { window.localStorage.setItem(key, valueStr); ok = true; } catch {}
   return ok;
 }
 
-// --- Облачные сохранения Яндекс ID (player.getData / player.setData) ---
-
 export async function fetchCloudSaveObject() {
-  if (!isYandexAuthorized() || !player || typeof player.getData !== 'function') {
-    return null;
-  }
+  if (!isYandexAuthorized() || !player?.getData) return null;
   try {
-    const data = await player.getData(['taxiParkSave']);
-    if (data && data.taxiParkSave && typeof data.taxiParkSave === 'object') {
-      return data.taxiParkSave;
-    }
-    return null;
+    const data = await player.getData(['taxiParkSaveV2', 'taxiParkSave']);
+    return data?.taxiParkSaveV2 || data?.taxiParkSave || null;
   } catch {
     return null;
   }
 }
 
 export async function pushCloudSaveObject(saveObj, flush = true) {
-  if (!isYandexAuthorized() || !player || typeof player.setData !== 'function') {
-    return false;
-  }
+  if (!isYandexAuthorized() || !player?.setData) return false;
   setAuthRuntimeState({ cloudSyncState: 'syncing' });
   try {
-    await player.setData({ taxiParkSave: saveObj }, Boolean(flush));
-    setAuthRuntimeState({
-      cloudSyncState: 'synced',
-      lastSavedAt: Date.now()
-    });
+    await player.setData({ taxiParkSaveV2: saveObj }, Boolean(flush));
+    setAuthRuntimeState({ cloudSyncState: 'synced', lastSavedAt: Date.now() });
     return true;
   } catch {
     setAuthRuntimeState({ cloudSyncState: 'error' });
@@ -367,20 +368,30 @@ export async function pushCloudSaveObject(saveObj, flush = true) {
   }
 }
 
-// --- Реклама: Rewarded Video и Interstitial (не чаще раза в 3 минуты) ---
-
 export function showRewardedVideoAd() {
-  if (!ysdk || !ysdk.adv || typeof ysdk.adv.showRewardedVideo !== 'function') {
+  if (!ysdk) {
+    // shortcut: локальный тест вне Яндекс Игр (без window.YaGames) имитирует короткую паузу рекламы; на платформе работает только реальный SDK
+    setPauseReason('ad', true);
+    syncAudioMuteState();
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        setPauseReason('ad', false);
+        syncAudioMuteState();
+        resolve({ rewarded: true, simulatedLocal: true, reason: '' });
+      }, 450);
+    });
+  }
+
+  if (!ysdk.adv?.showRewardedVideo) {
     return Promise.resolve({
       rewarded: false,
-      reason: 'Видеореклама доступна при запуске на платформе Яндекс Игры.'
+      reason: L('Видеореклама временно недоступна', 'Rewarded video temporarily unavailable')
     });
   }
 
   return new Promise((resolve) => {
     let isRewarded = false;
     let settled = false;
-
     const finish = (result) => {
       if (settled) return;
       settled = true;
@@ -398,46 +409,32 @@ export function showRewardedVideoAd() {
             syncAudioMuteState();
             syncGameplayApi();
           },
-          onRewarded: () => {
-            isRewarded = true;
-          },
+          onRewarded: () => { isRewarded = true; },
           onClose: () => {
             finish({
               rewarded: isRewarded,
-              reason: isRewarded ? '' : 'Просмотр видео был прерван до получения награды.'
+              reason: isRewarded ? '' : L('Досмотрите ролик до конца для награды', 'Watch until the end for reward')
             });
           },
           onError: () => {
-            finish({
-              rewarded: false,
-              reason: 'Рекламный ролик сейчас недоступен. Попробуйте чуть позже.'
-            });
+            finish({ rewarded: false, reason: L('Ролик временно недоступен', 'Ad temporarily unavailable') });
           }
         }
       });
     } catch {
-      finish({
-        rewarded: false,
-        reason: 'Не удалось вызвать рекламный блок.'
-      });
+      finish({ rewarded: false, reason: L('Ошибка показа рекламы', 'Ad error') });
     }
   });
 }
 
 export function tryShowInterstitialAd() {
-  if (!ysdk || !ysdk.adv || typeof ysdk.adv.showFullscreenAdv !== 'function') {
-    return Promise.resolve(false);
-  }
-
   const state = getState();
-  // Не прерываем первые шаги туториала
-  if (!state.tutorial.completed && state.tutorial.stepIndex < 4) {
-    return Promise.resolve(false);
-  }
+  if (state.purchases?.noAds) return Promise.resolve(false);
+  if (!ysdk?.adv?.showFullscreenAdv) return Promise.resolve(false);
+  if (state.lifetimeStats.totalTripsCompleted < 2) return Promise.resolve(false);
 
   const now = Date.now();
-  const elapsed = now - (state.runtime.lastInterstitialTimestamp || 0);
-  if (elapsed < CONFIG.SIMULATION.INTERSTITIAL_COOLDOWN_MS) {
+  if (now - (state.runtime.lastInterstitialTimestamp || 0) < CONFIG.SIMULATION.INTERSTITIAL_COOLDOWN_MS) {
     return Promise.resolve(false);
   }
 
@@ -462,14 +459,10 @@ export function tryShowInterstitialAd() {
             syncGameplayApi();
           },
           onClose: (wasShown) => {
-            if (wasShown) {
-              setLastInterstitialTimestamp(Date.now());
-            }
+            if (wasShown) setLastInterstitialTimestamp(Date.now());
             finish(Boolean(wasShown));
           },
-          onError: () => {
-            finish(false);
-          }
+          onError: () => finish(false)
         }
       });
     } catch {
@@ -478,21 +471,13 @@ export function tryShowInterstitialAd() {
   });
 }
 
-// --- Лидерборды SDK v2 (ysdk.leaderboards) ---
-
 export async function submitParkValuationLeaderboard(valuationRubles, { force = false } = {}) {
-  if (!isYandexAuthorized() || !ysdk?.leaderboards?.setScore) {
-    return false;
-  }
-
+  if (!isYandexAuthorized() || !ysdk?.leaderboards?.setScore) return false;
   const now = Date.now();
-  if (!force && now - lastLeaderboardSubmitTs < 15000) {
-    return false;
-  }
+  if (!force && now - lastLeaderboardSubmitTs < 15000) return false;
 
-  const cleanScore = Math.max(0, Math.floor(Number(valuationRubles) || 0));
   try {
-    await ysdk.leaderboards.setScore(CONFIG.LEADERBOARD_NAME, cleanScore);
+    await ysdk.leaderboards.setScore(CONFIG.LEADERBOARD_NAME, Math.max(0, Math.floor(Number(valuationRubles) || 0)));
     lastLeaderboardSubmitTs = now;
     return true;
   } catch {
@@ -502,17 +487,12 @@ export async function submitParkValuationLeaderboard(valuationRubles, { force = 
 
 export async function fetchParkLeaderboardEntries() {
   if (!ysdk?.leaderboards?.getEntries) {
-    return {
-      available: false,
-      entries: [],
-      userRank: null
-    };
+    return { available: false, entries: [], userRank: null };
   }
-
   try {
     const includeUser = isYandexAuthorized();
     const res = await ysdk.leaderboards.getEntries(CONFIG.LEADERBOARD_NAME, {
-      quantityTop: 7,
+      quantityTop: 8,
       includeUser,
       quantityAround: includeUser ? 2 : 0
     });
@@ -520,24 +500,13 @@ export async function fetchParkLeaderboardEntries() {
     const entries = (res?.entries || []).map((item) => ({
       rank: item.rank,
       score: item.score,
-      name: item.player?.publicName || 'Владелец парка',
+      name: item.player?.publicName || L('Владелец парка', 'Fleet Owner'),
       isCurrentUser: Boolean(
-        includeUser &&
-        getState().runtime.auth.uniqueId &&
-        item.player?.uniqueID === getState().runtime.auth.uniqueId
+        includeUser && getState().runtime.auth.uniqueId && item.player?.uniqueID === getState().runtime.auth.uniqueId
       )
     }));
-
-    return {
-      available: true,
-      entries,
-      userRank: res?.userRank || null
-    };
+    return { available: true, entries, userRank: res?.userRank || null };
   } catch {
-    return {
-      available: false,
-      entries: [],
-      userRank: null
-    };
+    return { available: false, entries: [], userRank: null };
   }
 }

@@ -1,58 +1,81 @@
 // js/ui.js
-// Управление всем пользовательским интерфейсом (DOM), обучением, уведомлениями о заказах, графиками P&L и Яндекс ID
+// Авторский интерфейс «Бортовой пульт и Таксометр»:
+// 1) Верхняя капсула телеметрии таксометра + коробка скоростей времени ⏸ / 1× / 2× / 4×
+// 2) Правая лента рации заказов и контракта развития
+// 3) Круговые приборные датчики склада с сигналом «Резерв» <25% + Док из 5 хабов с тумблером-шашкой «НА ЛИНИЮ»
+// 4) Выезжающая слева консоль управления без затемнения 3D-мира (с чистыми контурными SVG-иконками, 0 эмодзи)
 
 import { CONFIG } from './config.js';
 import {
   getState,
+  getCarDisplayName,
   subscribe,
-  setActiveTab,
-  setSelectedSlotIndex,
+  setSimSpeed,
   setPauseReason,
-  advanceTutorialByStepId,
-  acceptTutorialWelcome,
-  restartTutorial,
-  skipTutorial,
+  setActiveModal,
   updateSettings,
   resetStateForNewGame
 } from './state.js';
+import { L, getLang, formatNumber, onLangChange } from './i18n.js';
+import { svgIcon, seasonSvg, resourceSvg, zoneSvg } from './icons.js';
 import {
   formatClock,
   getCurrentPeriodConfig,
   getCurrentSeasonConfig,
-  getCombinedDemandMultiplier,
-  getDayWithinSeason
+  getCombinedDemandMultiplier
 } from './time.js';
 import {
   formatRubles,
   getTotalRevenueMultiplier,
-  isAdRevenueBoostActive,
   getAdBoostRemainingSec,
   calculateParkValuation,
-  calculateDailyUpkeepTotal,
   getDailyPnLSummary
 } from './economy.js';
 import {
-  getBuildingConfig,
-  canStartBuildInSlot,
-  startBuildInSlot,
-  canUpgradeSlot,
-  startUpgradeInSlot,
-  demolishBuildingInSlot,
-  hasAnyActiveConstruction
+  getParkingCapacity,
+  canUpgradeZone,
+  startZoneUpgrade,
+  hasAnyActiveConstruction,
+  applyAdSpeedupToConstructions,
+  getStaffLevel,
+  canUpgradeStaffRole,
+  upgradeStaffRole
 } from './buildings.js';
 import {
+  getResourceCapacity,
+  getResourceStock,
+  previewSupplyOrder,
+  placeSupplyOrder
+} from './warehouse.js';
+import {
+  setClassFareOffset,
+  setParkCommission,
+  getPricingDemandMultiplier,
+  hasResearch,
+  buyResearchUpgrade,
+  getMarketingUpgradeCost,
+  upgradeMarketingChannel,
+  getMarketingBonuses,
+  takeBankLoan,
+  repayLoanEarly,
+  depositToBank,
+  withdrawFromBank,
+  getBranchUpgradeCost,
+  upgradeBranch,
+  getNetworkSummary
+} from './tycoon.js';
+import {
   getCarClassConfig,
+  isElectricCar,
   getTireName,
-  evaluateTireSeasonFit,
   canBuyNewCar,
   buyNewCar,
   canBuyUsedCar,
   buyUsedCar,
   canSellCar,
   sellCar,
-  previewCarService,
-  startCarService,
-  findBestCarForInstantAdRepair,
+  sendCarToBay,
+  openMiniGameForWaitingCar,
   generateUsedCarOffers
 } from './cars.js';
 import {
@@ -67,51 +90,42 @@ import {
 } from './drivers.js';
 import {
   getOrderClassConfig,
+  getMaxOrderQueueSize,
   checkOrderAcceptability,
   acceptOrderById,
-  isVipUnlocked
+  isAutoDispatchUnlocked,
+  isAutoDispatchActive
 } from './orders.js';
 import {
-  claimDailyTaskReward,
+  getCurrentQuestStatus,
+  claimCurrentQuestReward,
   claimLoginStreakReward,
+  getRewardedCashGrantAmount,
+  getRewardedCashCooldownSec,
+  activateRewardedCashGrant,
   activateRewardedRevenueBoost,
+  activateRewardedSupplyDrop,
   activateRewardedInstantRepair,
-  activateRewardedBuildSpeedup,
+  buyIapProduct,
   getPrestigeStatus,
-  executePrestigeReset,
-  generateDailyTasksForDay
+  executePrestigeReset
 } from './tasks.js';
 import {
   openYandexAuthDialog,
   fetchParkLeaderboardEntries,
+  getProductPriceLabel,
+  showRewardedVideoAd,
   tryShowInterstitialAd
 } from './sdk.js';
 import { saveGame } from './save.js';
-import { adjustCameraZoom, resetCameraView, resizeTerritoryCanvas } from './render.js';
+import { resetCameraView } from './render.js';
 import { playSfx, unlockAudioOnGesture } from './audio.js';
 
-let panelDirty = true;
-let orderPopupsDirty = false;
+let consoleDirty = true;
 let hudTickerSec = 0;
-let cachedLeaderboard = { loading: false, available: false, entries: [], userRank: null };
 let toastTimeoutId = null;
+let cachedLeaderboard = { loading: false, entries: [] };
 let selectedTireByCar = {};
-
-// Активные всплывающие карточки новых входящих заказов (до 2 одновременно)
-const activeOrderPopups = [];
-const ORDER_POPUP_TTL_SEC = 6.0;
-
-const NAV_ITEMS = [
-  { id: 'territory', icon: '🏗️', label: 'База' },
-  { id: 'garage', icon: '🚕', label: 'Гараж' },
-  { id: 'orders', icon: '📱', label: 'Заказы' },
-  { id: 'drivers', icon: '👨‍✈️', label: 'Водители' },
-  { id: 'dealership', icon: '🚘', label: 'Авторынок' },
-  { id: 'construction', icon: '🧱', label: 'Стройка' },
-  { id: 'stats', icon: '📊', label: 'Финансы' },
-  { id: 'achievements', icon: '🏆', label: 'Цели' },
-  { id: 'settings', icon: '⚙️', label: 'Профиль' }
-];
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -121,1869 +135,1444 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function starsString(count, max = 5) {
-  const full = Math.round(count);
-  return '★'.repeat(full) + '☆'.repeat(Math.max(0, max - full));
-}
-
-function progressBarHtml(percent, colorClass = 'good', labelLeft = '', labelRight = '') {
-  const p = Math.max(0, Math.min(100, Math.round(percent)));
+function barHtml(pct, cls, leftLabel, rightLabel) {
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
   return `
-    <div class="stat-bar-wrap">
-      <div class="stat-bar-labels">
-        <span>${escapeHtml(labelLeft)}</span>
-        <span>${escapeHtml(labelRight || `${p}%`)}</span>
-      </div>
-      <div class="stat-bar-track">
-        <div class="stat-bar-fill ${colorClass}" style="width:${p}%"></div>
-      </div>
+    <div class="stat-bar">
+      <div class="stat-bar-head"><span>${escapeHtml(leftLabel)}</span><span>${escapeHtml(rightLabel)}</span></div>
+      <div class="stat-bar-track"><div class="stat-bar-fill ${cls}" style="width:${p}%"></div></div>
     </div>
   `;
 }
 
-function conditionColorClass(val) {
-  if (val >= 65) return 'good';
-  if (val >= 35) return 'warn';
-  return 'bad';
+function condClass(val) {
+  return val >= 65 ? 'good' : val >= 35 ? 'warn' : 'bad';
 }
 
-export function showToast(message, kind = 'info') {
+export function showToast(message, kind = 'good') {
   const el = document.getElementById('toast-banner');
   if (!el) return;
-  el.textContent = message;
+  const clean = String(message || '').replace(/✅/g, '').trim();
+  el.textContent = clean;
   el.className = `toast-banner visible ${kind}`;
   if (toastTimeoutId) clearTimeout(toastTimeoutId);
-  toastTimeoutId = setTimeout(() => {
-    el.classList.remove('visible');
-  }, 3400);
+  toastTimeoutId = setTimeout(() => el.classList.remove('visible'), 3200);
 }
 
-function getActiveTutorialStep() {
-  const state = getState();
-  if (state.tutorial.completed) return null;
-  return CONFIG.TUTORIAL.STEPS[state.tutorial.stepIndex] || null;
-}
+// --- РЕНДЕР БОРТОВОГО КОКПИТА ---
 
-// Автоматическая синхронизация шагов обучения, если игрок выполнил действие чуть раньше
-function reconcileTutorialWithState() {
-  const state = getState();
-  if (state.tutorial.completed) return;
-
-  const step = getActiveTutorialStep();
-  if (!step) return;
-
-  const firstCar = state.cars[0];
-  if (step.id === 'refuel_car' && firstCar && firstCar.fuel >= 98) {
-    advanceTutorialByStepId('refuel_car');
-  } else if (step.id === 'wash_car' && firstCar && firstCar.cleanliness >= 98) {
-    advanceTutorialByStepId('wash_car');
-  } else if (step.id === 'go_online' && state.playerDriver.isOnLine) {
-    advanceTutorialByStepId('go_online');
-  } else if (step.id === 'complete_first_order' && state.lifetimeStats.totalTripsCompleted >= 1) {
-    advanceTutorialByStepId('complete_first_order');
-  } else if (step.id === 'hire_first_driver' && state.drivers.length >= 1) {
-    advanceTutorialByStepId('hire_first_driver');
-  }
-}
-
-function syncTutorialWelcomeModal() {
-  const modal = document.getElementById('tutorial-welcome-modal');
-  if (!modal) return;
-
-  const state = getState();
-  const shouldShowModal = !state.tutorial.completed && !state.tutorial.welcomeShown;
-
-  if (shouldShowModal) {
-    modal.style.display = 'flex';
-    setPauseReason('modal', true);
-  } else {
-    modal.style.display = 'none';
-    if (state.runtime.pauseReasons.modal) {
-      setPauseReason('modal', false);
-    }
-  }
-}
-
-// --- Всплывающие уведомления о новых заказах ---
-
-function enqueueIncomingOrderPopup(order) {
-  const state = getState();
-  if (state.settings.orderPopupsEnabled === false) return;
-  if (!state.tutorial.completed && !state.tutorial.welcomeShown) return;
-
-  // Не дублируем один и тот же заказ
-  if (activeOrderPopups.some((p) => p.orderId === order.id)) return;
-
-  if (activeOrderPopups.length >= 2) {
-    activeOrderPopups.shift();
-  }
-
-  activeOrderPopups.push({
-    orderId: order.id,
-    ageSec: 0,
-    ttlSec: ORDER_POPUP_TTL_SEC
-  });
-  orderPopupsDirty = true;
-  renderOrderPopupsDom();
-}
-
-function removeIncomingOrderPopup(orderId) {
-  const idx = activeOrderPopups.findIndex((p) => p.orderId === orderId);
-  if (idx !== -1) {
-    activeOrderPopups.splice(idx, 1);
-    orderPopupsDirty = true;
-    renderOrderPopupsDom();
-  }
-}
-
-function renderOrderPopupsDom() {
-  orderPopupsDirty = false;
-  const container = document.getElementById('order-alerts-stack');
-  if (!container) return;
-
-  const state = getState();
-  if (activeOrderPopups.length === 0 || state.settings.orderPopupsEnabled === false) {
-    container.innerHTML = '';
-    return;
-  }
-
-  const revMult = getTotalRevenueMultiplier();
-  const tutStep = getActiveTutorialStep();
-
-  const html = activeOrderPopups
-    .map((popup) => {
-      const ord = state.orders.find((o) => o.id === popup.orderId);
-      if (!ord) return '';
-
-      const clsCfg = getOrderClassConfig(ord.orderClass);
-      const check = checkOrderAcceptability(ord);
-      const payout = Math.round(ord.fare * revMult);
-      const lifePct = Math.max(0, Math.min(100, Math.round((1 - popup.ageSec / popup.ttlSec) * 100)));
-      const highlightAccept = tutStep?.id === 'complete_first_order' && check.ok;
-
-      return `
-        <div class="order-popup-card ${ord.isVip ? 'vip' : ''}">
-          <div class="order-popup-top">
-            <div class="order-popup-badges">
-              <span class="order-live-dot"></span>
-              <span class="order-new-label">НОВЫЙ ЗАКАЗ</span>
-              <span class="class-pill ${ord.orderClass}">${clsCfg.name}</span>
-              ${ord.isVip ? '<span class="hud-tag vip">VIP ×1.8</span>' : ''}
-            </div>
-            <button class="order-popup-close" data-action="dismiss-order-popup" data-order-id="${ord.id}" title="Скрыть">✕</button>
-          </div>
-
-          <div class="order-popup-route">
-            <span>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} (${ord.distanceKm} км)</span>
-            <strong class="order-popup-price">+${formatRubles(payout)}</strong>
-          </div>
-
-          <div class="order-popup-actions">
-            ${
-              check.ok
-                ? `<button class="btn primary sm full-w ${highlightAccept ? 'tut-highlight' : ''}" data-action="accept-order-from-popup" data-order-id="${ord.id}">
-                    🚕 Принять сразу (${escapeHtml(check.crew.car.name)})
-                  </button>`
-                : `<button class="btn secondary xs full-w" data-action="open-orders-from-popup" data-order-id="${ord.id}">
-                    📱 Открыть заказы • ${escapeHtml(check.reason)}
-                  </button>`
-            }
-          </div>
-
-          <div class="order-popup-timer-bar">
-            <div style="width:${lifePct}%"></div>
-          </div>
-        </div>
-      `;
-    })
-    .filter(Boolean)
-    .join('');
-
-  container.innerHTML = html;
-}
-
-// --- Крупная кнопка «ВЫЙТИ НА ЛИНИЮ» внизу экрана Базы ---
-
-function updateGoOnlineDockDom() {
-  const dock = document.getElementById('go-online-dock');
-  if (!dock) return;
-
-  const state = getState();
-  if (state.runtime.activeTab !== 'territory') {
-    dock.style.display = 'none';
-    return;
-  }
-
-  dock.style.display = 'flex';
-  const pd = state.playerDriver;
-  const tutStep = getActiveTutorialStep();
-  const car = state.cars.find((c) => c.id === pd.assignedCarId) || state.cars[0];
-  const inTrip = state.activeTrips.find((t) => t.driverId === pd.id);
-
-  // Подсвечиваем кнопку на шаге 3 туториала, когда мойка завершена
-  const shouldPulse =
-    tutStep?.id === 'go_online' &&
-    !pd.isOnLine &&
-    car &&
-    car.status === 'idle' &&
-    !car.isBroken;
-
-  if (pd.isOnLine) {
-    const tripSub = inTrip
-      ? `Везёте пассажира (${Math.max(0, Math.ceil(inTrip.durationSec - inTrip.elapsedSec))} сек) • +${formatRubles(Math.round(inTrip.order.fare * getTotalRevenueMultiplier()))}`
-      : `Ожидание заказов (${escapeHtml(car?.name || 'Авто')}) — нажмите, чтобы уйти с линии`;
-
-    dock.innerHTML = `
-      <button class="btn-online-active-hero" data-action="toggle-player-online">
-        <span class="hero-main">🟢 ВЫ НА ЛИНИИ • ${escapeHtml(car?.name || 'Такси')}</span>
-        <span class="hero-sub">${tripSub}</span>
-      </button>
-    `;
-  } else {
-    let subHint = 'Сесть за руль самому и зарабатывать без усталости';
-    if (car?.status === 'in_service' || car?.status === 'in_repair') {
-      const rem = Math.ceil(car.serviceTask?.remainingSec || 0);
-      subHint = `Подождите окончания сервиса (${rem} сек)`;
-    } else if (car?.isBroken) {
-      subHint = 'Сначала отремонтируйте машину в Гараже';
-    } else if (car && car.fuel <= 2) {
-      subHint = 'Сначала заправьте бак в Гараже';
-    }
-
-    dock.innerHTML = `
-      <button class="btn-go-online-hero ${shouldPulse ? 'tut-highlight' : ''}" data-action="toggle-player-online">
-        <span class="hero-main">🚕 ВЫЙТИ НА ЛИНИЮ</span>
-        <span class="hero-sub">${escapeHtml(subHint)}</span>
-      </button>
-    `;
-  }
-}
-
-// --- Рендер верхней панели и карточки обучения ---
-
-function updateTopBarDom() {
-  reconcileTutorialWithState();
-  syncTutorialWelcomeModal();
-
+export function renderHudAll() {
   const state = getState();
   const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
   const period = getCurrentPeriodConfig(state.gameTime.minuteOfDay);
-  const demandMult = getCombinedDemandMultiplier(state.gameTime);
+  const demandMult =
+    getCombinedDemandMultiplier(state.gameTime) *
+    getMarketingBonuses().demandMultiplier *
+    getPricingDemandMultiplier();
   const revMult = getTotalRevenueMultiplier();
-  const adRemSec = getAdBoostRemainingSec();
-  const isNovice = state.lifetimeStats.totalTripsCompleted < CONFIG.INITIAL.NOVICE_TRIPS_COUNT;
+  const adRem = getAdBoostRemainingSec();
+  const paused = state.runtime.pauseReasons.manual;
+  const spd = state.runtime.simSpeed || 1;
 
-  const moneyEl = document.getElementById('hud-money');
-  if (moneyEl) moneyEl.textContent = formatRubles(state.money);
+  // 1. Верхняя капсула телеметрии таксометра
+  const pod = document.getElementById('telemetry-pod');
+  if (pod) {
+    const multHtml =
+      adRem > 0
+        ? `<span class="meter-mult">×${revMult.toFixed(1)} · ${Math.ceil(adRem / 60)}m</span>`
+        : revMult > 1.01
+          ? `<span class="meter-mult">×${revMult.toFixed(2)}</span>`
+          : '';
 
-  const ratingEl = document.getElementById('hud-rating');
-  if (ratingEl) {
-    let badge = '';
-    if (state.aggregatorBlockRemainingSec > 0) {
-      badge = ` <span class="hud-tag bad">Блок ${Math.ceil(state.aggregatorBlockRemainingSec)}с</span>`;
-    } else if (isNovice) {
-      badge = ' <span class="hud-tag neutral">Новичок</span>';
-    } else if (isVipUnlocked()) {
-      badge = ' <span class="hud-tag vip">VIP</span>';
-    } else if (state.parkRating < CONFIG.ORDERS.RATING.LOW_RATING_THRESHOLD) {
-      badge = ' <span class="hud-tag warn">−40% заказов</span>';
-    }
-    ratingEl.innerHTML = `★ ${state.parkRating.toFixed(2)}${badge}`;
-  }
+    const cashGrant = getRewardedCashGrantAmount();
+    const cashCdSec = getRewardedCashCooldownSec();
+    const cashCdLabel = `${Math.floor(cashCdSec / 60)}:${String(cashCdSec % 60).padStart(2, '0')}`;
+    const adCashPillHtml =
+      cashCdSec > 0
+        ? `<button class="gear-btn" disabled title="${L('Перезарядка бонуса за рекламу', 'Ad bonus cooldown')}">${svgIcon('video', 13)} <span>${cashCdLabel}</span></button>`
+        : `<button class="gear-btn active" data-action="ad-cash-grant" title="${L('Получить валюту за рекламу', 'Watch ad for cash')}">${svgIcon('video', 13)} <span>+${formatNumber(cashGrant)} ₽</span></button>`;
 
-  const timeEl = document.getElementById('hud-time');
-  if (timeEl) {
-    const dayInSeason = getDayWithinSeason(state.gameTime.day);
-    timeEl.innerHTML = `${season.icon} ${season.name} (${dayInSeason}/4) • Д.${state.gameTime.day} • <b>${formatClock(state.gameTime.minuteOfDay)}</b> <span class="hud-sub">(${period.label} ×${demandMult.toFixed(1)})</span>`;
-  }
-
-  const multEl = document.getElementById('hud-multiplier');
-  if (multEl) {
-    if (adRemSec > 0) {
-      const mm = String(Math.floor(adRemSec / 60)).padStart(2, '0');
-      const ss = String(adRemSec % 60).padStart(2, '0');
-      multEl.innerHTML = `⚡ ×${revMult.toFixed(1)} (${mm}:${ss})`;
-      multEl.classList.add('boost-active');
-    } else {
-      multEl.innerHTML = `×${revMult.toFixed(1)} выручка`;
-      multEl.classList.remove('boost-active');
-    }
-  }
-
-  const authBtn = document.getElementById('hud-auth-btn');
-  if (authBtn) {
-    const auth = state.runtime.auth;
-    if (auth.isAuthorized) {
-      const syncLabel = auth.cloudSyncState === 'syncing' ? '⏳' : '☁️✓';
-      authBtn.innerHTML = `${syncLabel} <span>${escapeHtml(auth.playerName)}</span>`;
-      authBtn.classList.add('authorized');
-      authBtn.title = 'Прогресс синхронизируется с Яндекс ID';
-    } else {
-      authBtn.innerHTML = `🔑 <span>Войти в Яндекс ID</span>`;
-      authBtn.classList.remove('authorized');
-      authBtn.title = 'Войдите через Яндекс ID для облачного сохранения прогресса';
-    }
-  }
-
-  const pauseBtn = document.getElementById('hud-pause-btn');
-  if (pauseBtn) {
-    const manualPaused = state.runtime.pauseReasons.manual;
-    pauseBtn.innerHTML = manualPaused ? '▶ Пуск' : '⏸ Пауза';
-    pauseBtn.classList.toggle('paused', manualPaused);
-  }
-
-  // Навигационные бейджи + подсветка целевой вкладки туториала
-  const tutStep = getActiveTutorialStep();
-  document.querySelectorAll('[data-nav-tab]').forEach((btn) => {
-    const tabId = btn.getAttribute('data-nav-tab');
-    const isTutTarget = Boolean(
-      tutStep &&
-      tutStep.targetTab === tabId &&
-      state.runtime.activeTab !== tabId
-    );
-    btn.classList.toggle('tut-nav-pulse', isTutTarget);
-  });
-
-  const ordersBadge = document.querySelectorAll('[data-nav-badge="orders"]');
-  ordersBadge.forEach((el) => {
-    const count = state.orders.length;
-    el.textContent = count > 0 ? String(count) : '';
-    el.style.display = count > 0 ? 'inline-flex' : 'none';
-  });
-
-  const goalsBadge = document.querySelectorAll('[data-nav-badge="achievements"]');
-  goalsBadge.forEach((el) => {
-    const unclaimedTasks = state.dailyTasks.items.filter((t) => t.completed && !t.claimed).length;
-    const hasLoginBonus = state.pendingLoginReward ? 1 : 0;
-    const totalAlerts = unclaimedTasks + hasLoginBonus;
-    el.textContent = totalAlerts > 0 ? String(totalAlerts) : '';
-    el.style.display = totalAlerts > 0 ? 'inline-flex' : 'none';
-  });
-
-  // Мини-сводка в левом нижнем углу сцены территории (скрывается в режиме стройки и открытых вкладках)
-  const cornerHud = document.getElementById('territory-corner-summary');
-  if (cornerHud) {
-    cornerHud.style.display = state.runtime.activeTab === 'territory' ? 'block' : 'none';
-    const onTripCount = state.cars.filter((c) => c.status === 'on_trip').length;
-    const brokenCount = state.cars.filter((c) => c.isBroken).length;
-    const workingDrivers = state.drivers.filter((d) => d.status === 'working').length + (state.playerDriver.isOnLine ? 1 : 0);
-    cornerHud.innerHTML = `
-      <div>🚕 Автопарк: <b>${state.cars.length}</b> (в рейсе: ${onTripCount}${brokenCount > 0 ? `, сломано: <span class="bad-txt">${brokenCount}</span>` : ''})</div>
-      <div>👨‍✈️ На смене: <b>${workingDrivers}</b> • Очередь: <b>${state.orders.length}/${CONFIG.ORDERS.MAX_QUEUE_SIZE}</b></div>
-      <div>🏢 Оценка парка: <b>${formatRubles(calculateParkValuation())}</b></div>
-    `;
-  }
-
-  updateGoOnlineDockDom();
-  updateTutorialBannerDom();
-}
-
-function updateTutorialBannerDom() {
-  const banner = document.getElementById('tutorial-banner');
-  if (!banner) return;
-  const state = getState();
-
-  // Награда за ежедневный вход (после прохождения или пропуска обучения)
-  if (state.tutorial.completed && state.pendingLoginReward) {
-    banner.style.display = 'flex';
-    banner.innerHTML = `
-      <div class="tut-body">
-        <strong>🎁 Ежедневный бонус входа (День серии: ${state.pendingLoginReward.streak})</strong>
-        <span>Заберите ${formatRubles(state.pendingLoginReward.amount)} на развитие таксопарка!</span>
-      </div>
-      <div class="tut-actions">
-        <button class="btn primary sm" data-action="claim-login-streak">Забрать ${formatRubles(state.pendingLoginReward.amount)}</button>
-      </div>
-    `;
-    return;
-  }
-
-  const step = getActiveTutorialStep();
-  if (!step) {
-    banner.style.display = 'none';
-    return;
-  }
-
-  // Живые контекстные подсказки при ожидании сервисных таймеров или поездки
-  const firstCar = state.cars[0];
-  let liveHint = step.hint;
-  if (step.id === 'wash_car' && firstCar?.status === 'in_service' && firstCar.serviceTask?.type === 'refuel') {
-    liveHint = `⏳ Идёт заправка (${Math.ceil(firstCar.serviceTask.remainingSec)} сек)... Сразу после завершения нажмите кнопку «Помыть»!`;
-  } else if (step.id === 'go_online' && firstCar?.status === 'in_service') {
-    liveHint = `⏳ Мойка заканчивается (${Math.ceil(firstCar.serviceTask.remainingSec)} сек)... Затем жмите большую жёлтую кнопку «Выйти на линию»!`;
-  } else if (step.id === 'complete_first_order' && state.activeTrips.length > 0) {
-    const rem = Math.max(0, Math.ceil(state.activeTrips[0].durationSec - state.activeTrips[0].elapsedSec));
-    liveHint = `🚕 Отлично! Вы выполняете первый заказ — расчёт с пассажиром через ${rem} сек!`;
-  }
-
-  const stepDotsHtml = CONFIG.TUTORIAL.STEPS.map((s, idx) => {
-    const cls = idx < state.tutorial.stepIndex ? 'done' : idx === state.tutorial.stepIndex ? 'current' : '';
-    return `<span class="tut-step-dot ${cls}">${idx < state.tutorial.stepIndex ? '✓' : idx + 1}</span>`;
-  }).join('');
-
-  const needSwitchTab = state.runtime.activeTab !== step.targetTab;
-  const tabLabel = NAV_ITEMS.find((n) => n.id === step.targetTab)?.label || 'раздел';
-
-  banner.style.display = 'flex';
-  banner.innerHTML = `
-    <div class="tut-body">
-      <div class="tut-top-row">
-        <div class="tut-dots">${stepDotsHtml}</div>
-        <strong>🎓 ${escapeHtml(step.title)}</strong>
-      </div>
-      <span>${escapeHtml(liveHint)}</span>
-    </div>
-    <div class="tut-actions">
-      ${
-        needSwitchTab
-          ? `<button class="btn accent sm tut-highlight" data-action="switch-tab" data-tab="${step.targetTab}">Открыть «${escapeHtml(tabLabel)}» →</button>`
-          : ''
-      }
-      <button class="btn ghost sm skip-tut-btn" data-action="skip-tutorial" title="Завершить и скрыть обучение">Пропустить обучение ✕</button>
-    </div>
-  `;
-}
-
-// --- Генерация содержимого 9 экранов ---
-
-function renderTerritoryOverlayControls() {
-  const adActive = isAdRevenueBoostActive();
-  const repairCandidate = findBestCarForInstantAdRepair();
-  const hasBuild = hasAnyActiveConstruction();
-
-  return `
-    <div class="territory-quick-strip">
-      <button class="btn accent sm" data-action="ad-boost-revenue">
-        🎬 ${adActive ? 'Продлить ×2 выручку (+10 мин)' : '×2 выручки на 10 мин (Видео)'}
-      </button>
-      ${
-        repairCandidate
-          ? `<button class="btn secondary sm" data-action="ad-instant-repair">🎬 Мгновенный ремонт: ${escapeHtml(repairCandidate.name)}</button>`
-          : ''
-      }
-      ${
-        hasBuild
-          ? `<button class="btn secondary sm" data-action="ad-speedup-build">🎬 Ускорить стройку −50%</button>`
-          : ''
-      }
-    </div>
-  `;
-}
-
-function renderGaragePanel() {
-  const state = getState();
-  const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
-  const tutStep = getActiveTutorialStep();
-
-  const cardsHtml = state.cars
-    .map((car, idx) => {
-      const clsCfg = getCarClassConfig(car.class);
-      const driver = getDriverAssignedToCar(car.id, true);
-      const tireFit = evaluateTireSeasonFit(car.tires.type, season.index);
-      const selectedTire =
-        selectedTireByCar[car.id] ||
-        (season.id === 'winter' ? 'winter' : season.id === 'summer' ? 'summer' : 'allseason');
-
-      const refuelPrev = previewCarService(car.id, 'refuel');
-      const washPrev = previewCarService(car.id, 'wash');
-      const maintPrev = previewCarService(car.id, 'maintenance');
-      const repairPrev = previewCarService(car.id, 'repair');
-      const tirePrev = previewCarService(car.id, 'tire_change', selectedTire);
-      const sellCheck = canSellCar(car.id);
-
-      let statusBadge = '<span class="badge idle">Свободна в парке</span>';
-      if (car.isBroken) statusBadge = '<span class="badge bad">СЛОМАНА (нужен капремонт)</span>';
-      else if (car.status === 'on_trip') statusBadge = '<span class="badge good">На заказе</span>';
-      else if (car.status === 'in_service' || car.status === 'in_repair') {
-        const rem = Math.ceil(car.serviceTask?.remainingSec || 0);
-        const srvName = CONFIG.SERVICES[car.serviceTask?.type]?.name || 'Сервис';
-        statusBadge = `<span class="badge warn">${escapeHtml(srvName)}: ${rem} сек</span>`;
-      }
-
-      const defectHtml = car.defectRevealed
-        ? car.hasHiddenDefect
-          ? '<div class="car-alert bad">⚠️ Выявлен скрытый дефект б/у (+риск поломки до капремонта)</div>'
-          : ''
-        : '<div class="car-alert warn">❔ Б/У без диагностики СТО (возможен скрытый дефект)</div>';
-
-      const tireWarnHtml = tireFit.warningText
-        ? `<div class="car-alert bad">❄️ ${escapeHtml(tireFit.warningText)}</div>`
-        : '';
-
-      const isPlayerHere = state.playerDriver.isOnLine && state.playerDriver.assignedCarId === car.id;
-      const canDriveSelf = car.status === 'idle' && !car.isBroken && car.fuel > 2;
-
-      const pulseRefuel = idx === 0 && tutStep?.id === 'refuel_car' && refuelPrev.ok;
-      const pulseWash = idx === 0 && tutStep?.id === 'wash_car' && washPrev.ok;
-      const pulseOnline = idx === 0 && tutStep?.id === 'go_online' && !isPlayerHere && canDriveSelf;
-
-      return `
-        <div class="game-card ${car.isBroken ? 'card-broken' : ''}">
-          <div class="card-header">
-            <div>
-              <span class="class-pill ${car.class}">${clsCfg.name}</span>
-              <strong class="card-title">${escapeHtml(car.name)}</strong>
-              <div class="sub-meta">Пробег: ${Math.round(car.mileage).toLocaleString('ru-RU')} км • Содержание: ${formatRubles(car.dailyUpkeep)}/день</div>
-            </div>
-            <div>${statusBadge}</div>
-          </div>
-
-          <div class="driver-line">
-            <span>👨‍✈️ Экипаж: <b>${driver ? escapeHtml(driver.name) : 'Без водителя'}</b></span>
-          </div>
-
-          <!-- Крупная заметная кнопка выхода на линию прямо в карточке автомобиля -->
-          ${
-            isPlayerHere
-              ? `<button class="btn-online-active-hero full-w" data-action="toggle-player-online" data-car-id="${car.id}">
-                  <span class="hero-main">🟢 ВЫ НА ЛИНИИ НА ЭТОМ АВТО</span>
-                  <span class="hero-sub">Нажмите, чтобы завершить смену владельца</span>
-                </button>`
-              : `<button class="btn-go-online-hero full-w ${canDriveSelf ? '' : 'hero-disabled'} ${pulseOnline ? 'tut-highlight' : ''}" data-action="player-drive-this" data-car-id="${car.id}">
-                  <span class="hero-main">🚕 ВЫЙТИ НА ЛИНИЮ САМОМУ</span>
-                  <span class="hero-sub">${canDriveSelf ? 'Сесть за руль и принимать заказы (без усталости)' : 'Доступно, когда машина свободна, исправна и заправлена'}</span>
-                </button>`
-          }
-
-          ${defectHtml}
-          ${tireWarnHtml}
-
-          <div class="bars-grid">
-            ${progressBarHtml(car.fuel, conditionColorClass(car.fuel), '⛽ Топливо', `${Math.round(car.fuel)}%`)}
-            ${progressBarHtml(car.cleanliness, conditionColorClass(car.cleanliness), '🚿 Чистота', `${Math.round(car.cleanliness)}%`)}
-            ${progressBarHtml(car.parts.engine, conditionColorClass(car.parts.engine), '⚙️ Двигатель', `Испр. ${Math.round(car.parts.engine)}% (износ ${100 - Math.round(car.parts.engine)}%)`)}
-            ${progressBarHtml(car.parts.suspension, conditionColorClass(car.parts.suspension), '🔩 Подвеска', `Испр. ${Math.round(car.parts.suspension)}%`)}
-            ${progressBarHtml(car.tires.condition, conditionColorClass(car.tires.condition), `🛞 Шины: ${getTireName(car.tires.type)}`, `${Math.round(car.tires.condition)}%`)}
-          </div>
-
-          <div class="actions-grid">
-            <button class="btn action-btn ${refuelPrev.ok ? 'primary' : 'disabled'} ${pulseRefuel ? 'tut-highlight' : ''}" data-action="car-service" data-service="refuel" data-car-id="${car.id}">
-              <span>⛽ Заправить (${formatRubles(refuelPrev.cost || 0)})</span>
-              <small>${refuelPrev.ok ? `${refuelPrev.durationSec}с ${refuelPrev.usedOwnBuilding ? '• Своя АЗС' : '• Подрядчик'}` : escapeHtml(refuelPrev.reason)}</small>
-            </button>
-
-            <button class="btn action-btn ${washPrev.ok ? 'primary' : 'disabled'} ${pulseWash ? 'tut-highlight' : ''}" data-action="car-service" data-service="wash" data-car-id="${car.id}">
-              <span>🚿 Помыть (${formatRubles(washPrev.cost || 0)})</span>
-              <small>${washPrev.ok ? `${washPrev.durationSec}с ${washPrev.usedOwnBuilding ? '• Своя мойка' : '• Подрядчик'}` : escapeHtml(washPrev.reason)}</small>
-            </button>
-
-            <button class="btn action-btn ${maintPrev.ok ? 'secondary' : 'disabled'}" data-action="car-service" data-service="maintenance" data-car-id="${car.id}">
-              <span>🔧 Плановое ТО (${formatRubles(maintPrev.cost || 0)})</span>
-              <small>${maintPrev.ok ? `${maintPrev.durationSec}с • Восстановит узлы` : escapeHtml(maintPrev.reason)}</small>
-            </button>
-
-            <button class="btn action-btn ${repairPrev.ok ? 'warn' : 'disabled'}" data-action="car-service" data-service="repair" data-car-id="${car.id}">
-              <span>🛠️ Капремонт (${formatRubles(repairPrev.cost || 0)})</span>
-              <small>${repairPrev.ok ? `${repairPrev.durationSec}с • Устранит поломку и дефекты` : escapeHtml(repairPrev.reason)}</small>
-            </button>
-          </div>
-
-          <div class="tire-row">
-            <select class="ui-select" data-action="select-tire-type" data-car-id="${car.id}">
-              <option value="allseason" ${selectedTire === 'allseason' ? 'selected' : ''}>Всесезонные шины</option>
-              <option value="winter" ${selectedTire === 'winter' ? 'selected' : ''}>Зимние шины (шипы) ${state.permanentWinterTiresUnlocked || car.ownedTireSets?.winter ? '✓ куплены' : ''}</option>
-              <option value="summer" ${selectedTire === 'summer' ? 'selected' : ''}>Летние шины ${car.ownedTireSets?.summer ? '✓ куплены' : ''}</option>
-            </select>
-            <button class="btn action-btn ${tirePrev.ok ? 'secondary' : 'disabled'}" data-action="car-service" data-service="tire_change" data-car-id="${car.id}">
-              <span>🛞 Переобуть (${formatRubles(tirePrev.cost || 0)})</span>
-              <small>${tirePrev.ok ? `${tirePrev.durationSec}с ${tirePrev.includeSet ? '+ покупка комплекта' : '• свой комплект'}` : escapeHtml(tirePrev.reason)}</small>
-            </button>
-          </div>
-
-          <div class="card-footer-row">
-            ${
-              car.isBroken || car.condition < 85
-                ? `<button class="btn accent xs" data-action="ad-instant-repair" data-car-id="${car.id}">🎬 Мгновенный ремонт за видео</button>`
-                : '<span></span>'
-            }
-            <button class="btn ghost xs ${sellCheck.ok ? '' : 'disabled'}" data-action="sell-car" data-car-id="${car.id}">
-              Продать (${sellCheck.ok ? formatRubles(sellCheck.price) : escapeHtml(sellCheck.reason)})
-            </button>
-          </div>
+    pod.innerHTML = `
+      <div class="checker-strip"></div>
+      <div class="telemetry-inner">
+        <div class="meter-block">
+          ${svgIcon('wallet', 17)}
+          <span class="meter-money">${formatRubles(state.money)}</span>
+          ${multHtml}
+          ${adCashPillHtml}
         </div>
-      `;
-    })
-    .join('');
 
-  return `
-    <div class="panel-header">
-      <div>
-        <h2>🚕 Гараж таксопарка (${state.cars.length} авто)</h2>
-        <p class="panel-sub">Суточное содержание в 00:00: <b>${formatRubles(calculateDailyUpkeepTotal())}</b>. Плановое ТО в 3 раза выгоднее аварийного ремонта!</p>
-      </div>
-    </div>
-    <div class="cards-list">${cardsHtml}</div>
-  `;
-}
+        <div class="meter-block">
+          <span class="led-dot ${state.parkRating < 3.8 ? 'warn' : ''}"></span>
+          <span class="meter-rating">${svgIcon('star', 15)} ${state.parkRating.toFixed(2)}</span>
+        </div>
 
-function renderOrdersPanel() {
-  const state = getState();
-  const revMult = getTotalRevenueMultiplier();
-  const tutStep = getActiveTutorialStep();
-  let highlightedFirstAccept = false;
+        <div class="meter-block meter-clock">
+          <span class="meter-clock-top">
+            ${seasonSvg(season.id, 15)}
+            <span>${L('Д.', 'D.')}${state.gameTime.day} · ${formatClock(state.gameTime.minuteOfDay)}</span>
+          </span>
+          <span class="meter-clock-sub">${L(period.ru, period.en)} · ×${demandMult.toFixed(1)}</span>
+        </div>
 
-  const activeTripsHtml = state.activeTrips.length
-    ? state.activeTrips
-        .map((t) => {
-          const car = state.cars.find((c) => c.id === t.carId);
-          const pct = Math.min(100, Math.round((t.elapsedSec / Math.max(0.5, t.durationSec)) * 100));
-          const rem = Math.max(0, Math.ceil(t.durationSec - t.elapsedSec));
-          const clsCfg = getOrderClassConfig(t.order.orderClass);
-          return `
-            <div class="game-card compact active-trip-card">
-              <div class="card-header">
-                <div>
-                  <span class="class-pill ${t.order.orderClass}">${clsCfg.name}</span>
-                  ${t.order.isVip ? '<span class="hud-tag vip">VIP ×1.8</span>' : ''}
-                  <strong>${escapeHtml(t.order.from)} → ${escapeHtml(t.order.to)}</strong>
-                </div>
-                <strong class="price-tag">+${formatRubles(Math.round(t.order.fare * revMult))}</strong>
-              </div>
-              <div class="sub-meta">${escapeHtml(car?.name || 'Авто')} • Водитель: ${escapeHtml(t.driverSnapshot.name)} • Осталось ${rem} сек</div>
-              ${progressBarHtml(pct, 'good', `${t.order.distanceKm} км`, `${pct}%`)}
-            </div>
-          `;
-        })
-        .join('')
-    : '<div class="empty-hint">Сейчас нет активных поездок. Выйдите на линию или назначьте водителей!</div>';
-
-  const queueHtml = state.orders.length
-    ? state.orders
-        .map((ord) => {
-          const clsCfg = getOrderClassConfig(ord.orderClass);
-          const check = checkOrderAcceptability(ord);
-          const payout = Math.round(ord.fare * revMult);
-          const ttlPct = Math.round((ord.ttlSec / ord.maxTtlSec) * 100);
-
-          let pulseThisOrder = false;
-          if (tutStep?.id === 'complete_first_order' && check.ok && !highlightedFirstAccept) {
-            pulseThisOrder = true;
-            highlightedFirstAccept = true;
-          }
-
-          return `
-            <div class="game-card compact ${ord.isVip ? 'vip-border' : ''}">
-              <div class="card-header">
-                <div>
-                  <span class="class-pill ${ord.orderClass}">${clsCfg.name}</span>
-                  ${ord.isVip ? '<span class="hud-tag vip">VIP ×1.8</span>' : ''}
-                  ${ord.isNightUnpleasant ? '<span class="hud-tag warn" title="Ночной пассажир может быть придирчив">🌙 Ночной</span>' : ''}
-                  <strong>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)}</strong>
-                </div>
-                <strong class="price-tag">${formatRubles(payout)}</strong>
-              </div>
-              <div class="sub-meta">Дистанция: ${ord.distanceKm} км • Уйдёт через ${Math.ceil(ord.ttlSec)} сек</div>
-              ${progressBarHtml(ttlPct, ttlPct > 35 ? 'good' : 'warn', 'Ожидание подачи', `${Math.ceil(ord.ttlSec)}с`)}
-              <button class="btn action-btn ${check.ok ? 'primary' : 'disabled'} ${pulseThisOrder ? 'tut-highlight' : ''}" data-action="accept-order" data-order-id="${ord.id}">
-                <span>${check.ok ? `🚕 Принять заказ (${escapeHtml(check.crew.car.name)})` : '🔒 Заказ недоступен'}</span>
-                <small>${check.ok ? `Водитель: ${escapeHtml(check.crew.driver.name)}` : escapeHtml(check.reason)}</small>
-              </button>
-            </div>
-          `;
-        })
-        .join('')
-    : `<div class="empty-hint">${
-        state.aggregatorBlockRemainingSec > 0
-          ? `⛔ Агрегатор приостановил поток заказов на ${Math.ceil(state.aggregatorBlockRemainingSec)} сек из-за рейтинга ниже 3.0!`
-          : 'Ожидаем новые заказы от агрегатора...'
-      }</div>`;
-
-  return `
-    <div class="panel-header">
-      <div>
-        <h2>📱 Диспетчерская и очередь заказов</h2>
-        <p class="panel-sub">VIP-заказы (×1.8) открываются при рейтинге ≥ 4.80 для Комфорт+ и Бизнес. Дорогие машины не возят «Эконом».</p>
-      </div>
-      <label class="toggle-pill">
-        <input type="checkbox" data-action="toggle-auto-orders" ${state.settings.autoAssignOrders ? 'checked' : ''}>
-        <span>Автоприём для игрока</span>
-      </label>
-    </div>
-
-    ${
-      !state.playerDriver.isOnLine && state.drivers.length === 0
-        ? `<div style="margin-bottom:12px;">
-            <button class="btn-go-online-hero full-w" data-action="toggle-player-online">
-              <span class="hero-main">🚕 ВЫЙТИ НА ЛИНИЮ САМОМУ</span>
-              <span class="hero-sub">Чтобы принимать заказы без наёмных водителей, выйдите на смену</span>
-            </button>
-          </div>`
-        : ''
-    }
-
-    <h3 class="section-title">В пути (${state.activeTrips.length})</h3>
-    <div class="cards-list">${activeTripsHtml}</div>
-
-    <h3 class="section-title">Очередь заказов (${state.orders.length}/${CONFIG.ORDERS.MAX_QUEUE_SIZE})</h3>
-    <div class="cards-list">${queueHtml}</div>
-  `;
-}
-
-function renderDriversPanel() {
-  const state = getState();
-  const pd = state.playerDriver;
-  const playerCar = state.cars.find((c) => c.id === pd.assignedCarId);
-  const tutStep = getActiveTutorialStep();
-  let highlightedFirstHire = false;
-
-  const hiredHtml = state.drivers.length
-    ? state.drivers
-        .map((drv) => {
-          const stamPct = Math.round((drv.currentStamina / drv.staminaMax) * 100);
-          let stBadge = '<span class="badge idle">Ожидает авто</span>';
-          if (drv.status === 'working') stBadge = '<span class="badge good">На смене</span>';
-          else if (drv.status === 'resting') {
-            stBadge = `<span class="badge warn">Отдых (${drv.restRemainingHours.toFixed(1)} ч)</span>`;
-          }
-
-          const carOptions = [
-            `<option value="">— Без автомобиля —</option>`,
-            ...state.cars.map(
-              (c) =>
-                `<option value="${c.id}" ${drv.assignedCarId === c.id ? 'selected' : ''}>${escapeHtml(c.name)} (${getCarClassConfig(c.class).name})</option>`
-            )
-          ].join('');
-
-          return `
-            <div class="game-card compact">
-              <div class="card-header">
-                <div>
-                  <strong class="card-title">${escapeHtml(drv.name)}</strong>
-                  <div class="sub-meta">Ставка в смену: <b>${formatRubles(drv.salaryPerHour)}/ч</b></div>
-                </div>
-                ${stBadge}
-              </div>
-              <div class="stats-pills-row">
-                <span>Мастерство: <b>${starsString(drv.skill)}</b></span>
-                <span>Вежливость: <b>${starsString(drv.politeness)}</b></span>
-                <span>Скорость: <b>${starsString(drv.speed)}</b></span>
-              </div>
-              ${progressBarHtml(
-                stamPct,
-                stamPct > 25 ? 'good' : 'bad',
-                '⚡ Бодрость смены',
-                `${drv.currentStamina.toFixed(1)} / ${drv.staminaMax} ч`
-              )}
-              <div class="tire-row">
-                <select class="ui-select" data-action="assign-driver-car" data-driver-id="${drv.id}">
-                  ${carOptions}
-                </select>
-                <button class="btn secondary xs" data-action="rest-driver" data-driver-id="${drv.id}" ${drv.status === 'resting' ? 'disabled' : ''}>Отдых</button>
-                <button class="btn ghost xs" data-action="fire-driver" data-driver-id="${drv.id}">Уволить</button>
-              </div>
-            </div>
-          `;
-        })
-        .join('')
-    : '<div class="empty-hint">В штате пока нет наёмных водителей. Наймите кандидата ниже!</div>';
-
-  const candidatesHtml = state.driverCandidates.list
-    .map((cand) => {
-      const check = canHireCandidate(cand.id);
-      let pulseHire = false;
-      if (tutStep?.id === 'hire_first_driver' && check.ok && !highlightedFirstHire) {
-        pulseHire = true;
-        highlightedFirstHire = true;
-      }
-
-      return `
-        <div class="game-card compact">
-          <div class="card-header">
-            <div>
-              <strong>${escapeHtml(cand.name)}</strong>
-              <div class="sub-meta">Смена до ${cand.staminaMax} ч • Ожидание ЗП: ${formatRubles(cand.baseSalaryPerHour)}/ч</div>
-            </div>
-            <strong class="price-tag">${formatRubles(cand.hireCost)}</strong>
-          </div>
-          <div class="stats-pills-row">
-            <span>Мастерство: <b>${starsString(cand.skill)}</b></span>
-            <span>Вежливость: <b>${starsString(cand.politeness)}</b></span>
-            <span>Скорость: <b>${starsString(cand.speed)}</b></span>
-          </div>
-          <button class="btn action-btn ${check.ok ? 'primary' : 'disabled'} ${pulseHire ? 'tut-highlight' : ''}" data-action="hire-candidate" data-candidate-id="${cand.id}">
-            <span>👨‍✈️ Нанять в штат (${formatRubles(cand.hireCost)})</span>
-            <small>${check.ok ? 'Готов приступить к смене' : escapeHtml(check.reason)}</small>
+        <div class="gearbox-controls" role="group" aria-label="${L('Скорость симуляции', 'Simulation Speed')}">
+          <button class="gear-btn ${paused ? 'paused' : ''}" data-action="pause-sim" aria-pressed="${paused}" aria-label="${L('Пауза', 'Pause')}">
+            ${svgIcon('pause', 14)}
+          </button>
+          <button class="gear-btn ${!paused && spd === 1 ? 'active' : ''}" data-action="set-speed" data-speed="1" aria-pressed="${!paused && spd === 1}">1×</button>
+          <button class="gear-btn ${!paused && spd === 2 ? 'active' : ''}" data-action="set-speed" data-speed="2" aria-pressed="${!paused && spd === 2}">2×</button>
+          <button class="gear-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4" aria-pressed="${!paused && spd === 4}">4×</button>
+          <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="${L('Звук', 'Sound')}">
+            ${svgIcon(state.settings.soundEnabled ? 'volume' : 'mute', 15)}
+          </button>
+          <button class="icon-ctrl-btn" data-action="reset-cam" aria-label="${L('Центрировать камеру', 'Reset Camera')}">
+            ${svgIcon('compass', 15)}
           </button>
         </div>
-      `;
-    })
-    .join('');
-
-  return `
-    <div class="panel-header">
-      <div>
-        <h2>👨‍✈️ Водители и смены</h2>
-        <p class="panel-sub">Мастерство снижает износ авто, вежливость повышает оценки, скорость ускоряет рейсы. После смены 8–12 ч нужен отдых 4 ч.</p>
-      </div>
-      <button class="btn secondary sm" data-action="auto-assign-drivers">⚡ Автоназначение</button>
-    </div>
-
-    <div class="game-card compact highlight-owner">
-      <div class="card-header">
-        <div>
-          <strong>👑 ${escapeHtml(pd.name)}</strong>
-          <div class="sub-meta">Не устаёт и не требует зарплаты • Мастерство ${pd.skill}★ • Вежливость ${pd.politeness}★</div>
-        </div>
-      </div>
-      ${
-        pd.isOnLine
-          ? `<button class="btn-online-active-hero full-w" data-action="toggle-player-online">
-              <span class="hero-main">🟢 ВЫ НА ЛИНИИ (${escapeHtml(playerCar?.name || 'Такси')})</span>
-              <span class="hero-sub">Нажмите, чтобы завершить смену и освободить авто для штатного водителя</span>
-            </button>`
-          : `<button class="btn-go-online-hero full-w" data-action="toggle-player-online">
-              <span class="hero-main">🚕 ВЫЙТИ НА ЛИНИЮ САМОМУ</span>
-              <span class="hero-sub">Работать водителем лично без зарплаты и усталости</span>
-            </button>`
-      }
-    </div>
-
-    <h3 class="section-title">Штат таксопарка (${state.drivers.length})</h3>
-    <div class="cards-list">${hiredHtml}</div>
-
-    <h3 class="section-title">Биржа кандидатов</h3>
-    <div class="cards-list">${candidatesHtml}</div>
-  `;
-}
-
-function renderDealershipPanel() {
-  const state = getState();
-  const hasWorkshop = state.buildings.some((b) => b && !b.isConstructing && b.type === 'workshop');
-
-  const usedHtml = state.usedCarMarket.offers
-    .map((offer) => {
-      const check = canBuyUsedCar(offer.id);
-      const clsCfg = getCarClassConfig(offer.class);
-      const defectTag = offer.defectRevealed
-        ? offer.hasHiddenDefect
-          ? '<span class="hud-tag bad">Скрытый дефект!</span>'
-          : '<span class="hud-tag vip">Проверено СТО ✓</span>'
-        : '<span class="hud-tag warn">Риск дефекта 25%</span>';
-
-      return `
-        <div class="game-card compact">
-          <div class="card-header">
-            <div>
-              <span class="class-pill ${offer.class}">${clsCfg.name}</span>
-              <strong>${escapeHtml(offer.name)}</strong>
-              ${defectTag}
-              <div class="sub-meta">Пробег: ${offer.mileage.toLocaleString('ru-RU')} км • Выгода −${offer.discountPercent}% • Исправность ${offer.condition}%</div>
-            </div>
-            <strong class="price-tag">${formatRubles(offer.price)}</strong>
-          </div>
-          <button class="btn action-btn ${check.ok ? 'secondary' : 'disabled'}" data-action="buy-used-car" data-offer-id="${offer.id}">
-            <span>🔑 Купить б/у (${formatRubles(offer.price)})</span>
-            <small>${check.ok ? `Вместо новой за ${formatRubles(offer.newPrice)}` : escapeHtml(check.reason)}</small>
-          </button>
-        </div>
-      `;
-    })
-    .join('');
-
-  const newHtml = CONFIG.CARS.CATALOG.map((item) => {
-    const check = canBuyNewCar(item.key);
-    const clsCfg = getCarClassConfig(item.carClass);
-    return `
-      <div class="game-card compact">
-        <div class="card-header">
-          <div>
-            <span class="class-pill ${item.carClass}">${clsCfg.name}</span>
-            <strong>${escapeHtml(item.name)} (Новая)</strong>
-            <div class="sub-meta">Исправность 100% • Без дефектов • Содержание ${formatRubles(clsCfg.dailyUpkeep)}/день</div>
-          </div>
-          <strong class="price-tag">${formatRubles(item.price)}</strong>
-        </div>
-        <button class="btn action-btn ${check.ok ? 'primary' : 'disabled'}" data-action="buy-new-car" data-catalog-key="${item.key}">
-          <span>🚘 Купить из салона (${formatRubles(item.price)})</span>
-          <small>${check.ok ? 'Полный бак и идеальное состояние' : escapeHtml(check.reason)}</small>
-        </button>
       </div>
     `;
-  }).join('');
+  }
 
-  return `
-    <div class="panel-header">
-      <div>
-        <h2>🚘 Автосалон и Рынок Б/У</h2>
-        <p class="panel-sub">${
-          hasWorkshop
-            ? '🔧 Ваша Автомастерская бесплатно проверяет все б/у машины на скрытые дефекты!'
-            : 'Постройте Автомастерскую, чтобы бесплатно видеть скрытые дефекты б/у машин до покупки.'
-        }</p>
+  // 2. Правая лента рации заказов и контракта развития
+  const feed = document.getElementById('dispatch-feed');
+  if (feed) {
+    const quest = getCurrentQuestStatus();
+    const loginHtml = state.pendingLoginReward
+      ? `
+        <div class="feed-card contract-card ready" data-action="claim-login-streak">
+          <div class="contract-head">
+            <span>${svgIcon('gift', 14)} ${L('ЕЖЕДНЕВНАЯ СМЕНА', 'SHIFT BONUS')} #${state.pendingLoginReward.streak}</span>
+          </div>
+          <div class="contract-foot">
+            <span class="contract-prog">${L('Забрать бонус', 'Claim reward')}</span>
+            <span class="contract-reward">+${formatRubles(state.pendingLoginReward.amount)}</span>
+          </div>
+        </div>
+      `
+      : '';
+
+    const autoDispatchTech = CONFIG.RESEARCH.find((r) => r.id === 'auto_dispatch');
+    const autoUnlocked = isAutoDispatchUnlocked();
+    const autoActive = isAutoDispatchActive();
+    const autoModeHtml = autoUnlocked
+      ? `<button class="btn ${autoActive ? 'emerald' : 'ghost'} full" data-action="toggle-auto-dispatch">
+          ${svgIcon('cpu', 13)} <span>${autoActive ? L('ИИ-Автовыбор: ВКЛ', 'AI Auto-Dispatch: ON') : L('ИИ-Автовыбор: ПАУЗА', 'AI Auto-Dispatch: PAUSED')}</span>
+        </button>`
+      : `<button class="btn ghost full" data-action="open-hub" data-hub="staff" data-sub="research">
+          ${svgIcon('cpu', 13)} <span>${L('Автовыбор заказов', 'Auto-Dispatch')} · ${formatRubles(autoDispatchTech?.cost || 145000)}</span>
+        </button>`;
+
+    const topOrders = state.orders.slice(0, 2);
+    const ordersHtml = topOrders.length
+      ? topOrders
+          .map((ord) => {
+            const cls = getOrderClassConfig(ord.orderClass);
+            const check = checkOrderAcceptability(ord);
+            const payout = Math.round(ord.fare * revMult);
+            return `
+              <div class="radio-order-item">
+                <div class="card-top">
+                  <span class="pill ${ord.orderClass}">${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+                  <span class="radio-fare">+${formatRubles(payout)}</span>
+                </div>
+                <div class="radio-route">
+                  <span>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${ord.distanceKm} ${L('км', 'km')}</span>
+                </div>
+                ${
+                  check.ok
+                    ? `<button class="btn amber full" data-action="accept-order" data-order-id="${ord.id}">
+                        ${svgIcon('taxi', 14)} <span>${L('Подать', 'Dispatch')} (${escapeHtml(getCarDisplayName(check.crew.car))})</span>
+                      </button>`
+                    : `<div class="card-sub">${escapeHtml(check.reason)}</div>`
+                }
+              </div>
+            `;
+          })
+          .join('')
+      : `<div class="card-sub">${L('Ожидание вызовов по рации...', 'Listening for incoming calls...')}</div>`;
+
+    feed.innerHTML = `
+      <div class="feed-card contract-card ${quest.completed ? 'ready' : ''}" data-action="quest-card-click">
+        <div class="contract-head">
+          <span>${svgIcon('target', 14)} ${L('КОНТРАКТ РАЗВИТИЯ', 'PARK OBJECTIVE')}</span>
+          <span>#${quest.index + 1}</span>
+        </div>
+        <div class="contract-title">${escapeHtml(quest.title)}</div>
+        <div class="contract-foot">
+          <span class="contract-prog">${quest.current} / ${quest.target}</span>
+          <span class="contract-reward">${quest.completed ? L('ЗАБРАТЬ ', 'CLAIM ') : ''}+${formatRubles(quest.reward)}</span>
+        </div>
       </div>
-    </div>
+      ${loginHtml}
+      <div class="feed-card radio-feed-card">
+        <div class="radio-header">
+          <span>${svgIcon('radar', 14)} ${L('РАЦИЯ ЭФИРА', 'DISPATCH RADIO')} (${state.orders.length}/${getMaxOrderQueueSize()})</span>
+          <button class="radio-header-btn" data-action="open-hub" data-hub="orders">${L('Все', 'All')}</button>
+        </div>
+        ${ordersHtml}
+        ${autoModeHtml}
+      </div>
+    `;
+  }
 
-    <h3 class="section-title">Рынок с пробегом (скидки 35–60%)</h3>
-    <div class="cards-list">${usedHtml}</div>
-
-    <h3 class="section-title">Официальный автосалон (новые)</h3>
-    <div class="cards-list">${newHtml}</div>
-  `;
-}
-
-function renderConstructionPanel() {
-  const state = getState();
-  const idx =
-    state.runtime.selectedSlotIndex !== null && state.runtime.selectedSlotIndex >= 0
-      ? state.runtime.selectedSlotIndex
-      : 0;
-  const buildingTypes = Object.values(CONFIG.BUILDINGS.TYPES);
-
-  const slotTabsHtml = state.buildings
-    .map((slotB, sIdx) => {
-      let icon = '🪵';
-      if (slotB) {
-        icon = slotB.isConstructing ? '⏳' : getBuildingConfig(slotB.type)?.icon || '🏢';
-      }
-      const activeCls = sIdx === idx ? 'active' : '';
-      return `
-        <button class="slot-chip ${activeCls}" data-action="pick-build-slot" data-slot="${sIdx}">
-          ${icon} #${sIdx + 1}
+  // 3. Плашка вызова на ручной пост (если машина ждёт мини-механики)
+  const alertPill = document.getElementById('bay-alert-pill');
+  if (alertPill) {
+    const waitingCar = state.cars.find((c) => c.status === 'awaiting_manual' && c.serviceTask);
+    if (waitingCar) {
+      const iconName = waitingCar.serviceTask.type === 'refuel' ? 'fuel' : waitingCar.serviceTask.type === 'wash' ? 'droplet' : 'wrench';
+      alertPill.innerHTML = `
+        <button class="bay-alert-btn" data-action="open-bay-minigame" data-car-id="${waitingCar.id}">
+          ${svgIcon(iconName, 16)}
+          <span>${L('Ручной пост ждёт:', 'Manual bay ready:')} ${escapeHtml(getCarDisplayName(waitingCar))}</span>
         </button>
       `;
-    })
-    .join('');
+    } else {
+      alertPill.innerHTML = '';
+    }
+  }
 
-  const b = state.buildings[idx];
-  let selectedSlotContent = '';
+  // 4. Круговые автомобильные датчики склада (с лампочкой резерва <25%)
+  const gaugesEl = document.getElementById('instrument-gauges');
+  if (gaugesEl) {
+    const circumference = 75.4; // 2 * PI * 12
+    gaugesEl.innerHTML = Object.values(CONFIG.WAREHOUSE.RESOURCES)
+      .map((res) => {
+        const cur = Math.round(getResourceStock(res.id));
+        const cap = getResourceCapacity(res.id);
+        const ratio = Math.max(0, Math.min(1, cur / Math.max(1, cap)));
+        const offset = (circumference * (1 - ratio)).toFixed(1);
+        const low = ratio < 0.25;
+        const strokeColor = low ? '#ffb800' : res.color;
 
-  if (!b) {
-    const buildButtons = buildingTypes
-      .map((bt) => {
-        const check = canStartBuildInSlot(idx, bt.id);
         return `
-          <button class="btn action-btn ${check.ok ? 'secondary' : 'disabled'}" data-action="build-slot" data-slot="${idx}" data-btype="${bt.id}">
-            <span>${bt.icon} ${escapeHtml(bt.name)} (${formatRubles(bt.baseCost)})</span>
-            <small>${check.ok ? escapeHtml(bt.description) : escapeHtml(check.reason)}</small>
+          <button class="gauge-dial ${low ? 'reserve' : ''}" data-action="open-hub" data-hub="supply" data-sub="warehouse" title="${escapeHtml(L(res.ru, res.en))}: ${cur}/${cap}">
+            <span class="gauge-ring-wrap">
+              <svg class="gauge-ring-svg" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+                <circle cx="15" cy="15" r="12" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="2.6"/>
+                <circle cx="15" cy="15" r="12" fill="none" stroke="${strokeColor}" stroke-width="2.6" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round"/>
+              </svg>
+              ${resourceSvg(res.id, 13)}
+            </span>
+            <span class="gauge-val">${formatNumber(cur)}${L(res.unitRu, res.unitEn)}</span>
+            ${low ? '<span class="reserve-lamp" aria-hidden="true"></span>' : ''}
           </button>
         `;
       })
       .join('');
-
-    selectedSlotContent = `
-      <div class="game-card compact vip-border">
-        <div class="card-header">
-          <strong>🪵 Участок #${idx + 1} — Выберите здание для постройки</strong>
-          <span class="badge idle">Свободен</span>
-        </div>
-        <div class="build-dock-grid">${buildButtons}</div>
-      </div>
-    `;
-  } else {
-    const cfg = getBuildingConfig(b.type);
-    if (b.isConstructing) {
-      const pct = Math.round((1 - b.buildRemainingSec / Math.max(1, b.buildTotalSec)) * 100);
-      selectedSlotContent = `
-        <div class="game-card compact vip-border">
-          <div class="card-header">
-            <strong>${cfg.icon} Слот #${idx + 1}: ${escapeHtml(cfg.name)} (строится → Ур. ${b.targetLevel})</strong>
-            <span class="badge warn">Осталось ${Math.ceil(b.buildRemainingSec)} сек</span>
-          </div>
-          ${progressBarHtml(pct, 'warn', 'Строительные работы', `${pct}%`)}
-          <button class="btn accent sm" data-action="ad-speedup-build">🎬 Ускорить стройку на 50% (Видео)</button>
-        </div>
-      `;
-    } else {
-      const upgCheck = canUpgradeSlot(idx);
-      const discPct = Math.round((CONFIG.BUILDINGS.LEVEL_DISCOUNTS[b.level] || 0.5) * 100);
-      selectedSlotContent = `
-        <div class="game-card compact vip-border">
-          <div class="card-header">
-            <div>
-              <strong>${cfg.icon} Слот #${idx + 1}: ${escapeHtml(cfg.name)} — Уровень ${b.level}/${CONFIG.BUILDINGS.MAX_LEVEL}</strong>
-              <div class="sub-meta">${escapeHtml(cfg.description)} (Текущая выгода: −${discPct}%)</div>
-            </div>
-            <span class="badge good">${'★'.repeat(b.level)}</span>
-          </div>
-          <div class="tire-row">
-            <button class="btn action-btn ${upgCheck.ok ? 'primary' : 'disabled'}" data-action="upgrade-slot" data-slot="${idx}">
-              <span>⬆️ Улучшить до ур. ${Math.min(3, b.level + 1)} ${upgCheck.cost ? `(${formatRubles(upgCheck.cost)})` : ''}</span>
-              <small>${upgCheck.ok ? (b.level + 1 === 2 ? 'Скидка вырастет до 60%' : 'Скидка 70%, +20% скорости и 2 поста!') : escapeHtml(upgCheck.reason)}</small>
-            </button>
-            <button class="btn ghost xs" data-action="demolish-slot" data-slot="${idx}">Снести</button>
-          </div>
-        </div>
-      `;
-    }
   }
 
-  return `
-    <div class="build-mode-header">
-      <div>
-        <strong>🧱 РЕЖИМ СТРОЙКИ АКТИВЕН</strong>
-        <span class="sub-meta"> — кликните по участку <b>+1..+8</b> прямо на 3D-карте или выберите слот:</span>
-      </div>
-    </div>
-    <div class="slot-chips-bar">${slotTabsHtml}</div>
-    ${selectedSlotContent}
-  `;
+  // 5. Нижний автомобильный док из 5 сгруппированных хабов + центральный тумблер-шашка «НА ЛИНИЮ»
+  const dockEl = document.getElementById('cockpit-dock');
+  if (dockEl) {
+    const activeHub = state.runtime.activeModal;
+    const pd = state.playerDriver;
+    const hasBroken = state.cars.some((c) => c.isBroken);
+
+    dockEl.innerHTML = `
+      <button class="dock-hub-btn ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
+        ${svgIcon('taxi', 20)}
+        <span>${L('Парк и База', 'Park & Cars')}</span>
+        ${hasBroken ? '<span class="hub-alert-dot"></span>' : ''}
+      </button>
+
+      <button class="dock-hub-btn ${activeHub === 'supply' ? 'active' : ''}" data-action="open-hub" data-hub="supply">
+        ${svgIcon('supply', 20)}
+        <span>${L('Снабжение', 'Supply & P&L')}</span>
+      </button>
+
+      <button class="dock-taxi-switch ${pd.isOnLine ? 'online' : ''}" data-action="toggle-player-online">
+        ${svgIcon('beacon', 20)}
+        <span>${pd.isOnLine ? L('В СМЕНЕ', 'ON SHIFT') : L('НА ЛИНИЮ', 'GO ONLINE')}</span>
+      </button>
+
+      <button class="dock-hub-btn ${activeHub === 'staff' ? 'active' : ''}" data-action="open-hub" data-hub="staff">
+        ${svgIcon('users', 20)}
+        <span>${L('Штат и R&D', 'Staff & Tech')}</span>
+      </button>
+
+      <button class="dock-hub-btn ${activeHub === 'empire' ? 'active' : ''}" data-action="open-hub" data-hub="empire">
+        ${svgIcon('empire', 20)}
+        <span>${L('Империя', 'Empire')}</span>
+      </button>
+    `;
+  }
 }
 
-function renderHourlyChartBars(hourlyNet) {
-  const maxAbs = Math.max(500, ...hourlyNet.map((v) => Math.abs(v)));
-  return hourlyNet
-    .map((val, h) => {
-      const hPct = Math.max(4, Math.round((Math.abs(val) / maxAbs) * 100));
-      const cls = val >= 0 ? 'pos' : 'neg';
-      return `
-        <div class="chart-col" title="${String(h).padStart(2, '0')}:00 — ${formatRubles(val)}">
-          <div class="chart-bar ${cls}" style="height:${hPct}%"></div>
-          <span>${h % 3 === 0 ? h : ''}</span>
-        </div>
-      `;
-    })
-    .join('');
-}
+// --- РЕНДЕР 5 ХАБОВ В БОКОВОЙ КОНСОЛИ СЛЕВА ---
 
-function renderStatsPanel() {
+function buildGarageHubView() {
   const state = getState();
-  const pnl = getDailyPnLSummary(state.dailyStats);
-  const prestige = getPrestigeStatus();
-  const auth = state.runtime.auth;
+  const sub = state.runtime.modalSubTab.garage || 'fleet';
 
-  const lbRowsHtml = cachedLeaderboard.entries.length
-    ? cachedLeaderboard.entries
-        .map(
-          (e) => `
-          <div class="lb-row ${e.isCurrentUser ? 'me' : ''}">
-            <span>#${e.rank} ${escapeHtml(e.name)}</span>
-            <b>${formatRubles(e.score)}</b>
-          </div>
-        `
-        )
-        .join('')
-    : `<div class="sub-meta">${
-        auth.isAuthorized
-          ? 'Нажмите «Обновить таблицу», чтобы загрузить топ владельцев таксопарков.'
-          : 'Войдите через Яндекс ID, чтобы ваш таксопарк попал в общую таблицу лидеров!'
-      }</div>`;
-
-  return `
-    <div class="panel-header">
-      <div>
-        <h2>📊 Финансы (P&L), Престиж и Лидерборд</h2>
-        <p class="panel-sub">Суммарная оценка таксопарка: <b>${formatRubles(prestige.valuation)}</b> • Выполнено поездок: <b>${state.lifetimeStats.totalTripsCompleted}</b></p>
-      </div>
-    </div>
-
-    <div class="game-card">
-      <strong class="card-title">Отчёт о прибылях и убытках (День ${pnl.day})</strong>
-      <div class="pnl-table">
-        <div class="pnl-row income"><span>Выручка с заказов (${pnl.ordersCompleted} рейсов)</span><b>+${formatRubles(pnl.revenue)}</b></div>
-        <div class="pnl-row income"><span>Бонусы, задания и продажа авто</span><b>+${formatRubles(pnl.bonuses)}</b></div>
-        <div class="pnl-row expense"><span>Топливо (заправки)</span><b>−${formatRubles(pnl.fuel)}</b></div>
-        <div class="pnl-row expense"><span>Автомойка</span><b>−${formatRubles(pnl.wash)}</b></div>
-        <div class="pnl-row expense"><span>Зарплаты и найм водителей</span><b>−${formatRubles(pnl.salaries)}</b></div>
-        <div class="pnl-row expense"><span>ТО, ремонты и шины</span><b>−${formatRubles(pnl.repairs)}</b></div>
-        <div class="pnl-row expense"><span>Суточное содержание парка</span><b>−${formatRubles(pnl.upkeep)}</b></div>
-        <div class="pnl-row expense"><span>Строительство и покупка авто</span><b>−${formatRubles(pnl.construction + pnl.carPurchases)}</b></div>
-        <div class="pnl-row total"><span>Операционная прибыль дня</span><b class="${pnl.operatingProfit >= 0 ? 'good-txt' : 'bad-txt'}">${formatRubles(pnl.operatingProfit)}</b></div>
-        <div class="pnl-row total"><span>Чистый денежный поток</span><b class="${pnl.netCashflow >= 0 ? 'good-txt' : 'bad-txt'}">${formatRubles(pnl.netCashflow)}</b></div>
-      </div>
-
-      <div class="chart-title">Почасовой баланс за сутки (00:00 – 23:00)</div>
-      <div class="hourly-chart">${renderHourlyChartBars(pnl.hourlyNet)}</div>
-    </div>
-
-    <div class="game-card">
-      <div class="card-header">
-        <div>
-          <strong>🌟 Федеральная франшиза (Престиж)</strong>
-          <div class="sub-meta">Очков престижа: <b>${prestige.currentPoints}</b> (постоянный бонус +${prestige.currentBonusPercent}% ко всей выручке)</div>
-        </div>
-      </div>
-      <p class="sub-meta">При оценке парка от 10 000 000 ₽ можно продать региональную сеть и начать новую с постоянным множителем дохода (+10% за каждое очко). Достижения и серия входов сохраняются.</p>
-      <button class="btn action-btn ${prestige.canPrestige ? 'accent' : 'disabled'}" data-action="do-prestige">
-        <span>🌟 Совершить Престиж (+${Math.max(1, prestige.pointsToGain)} очк. → +${prestige.nextBonusPercent}% к выручке)</span>
-        <small>${prestige.canPrestige ? 'Доступно прямо сейчас!' : `Не хватает оценки парка: ${formatRubles(prestige.missingRubles)}`}</small>
+  const tabsHtml = `
+    <div class="console-tabs">
+      <button class="subtab-btn ${sub === 'fleet' ? 'active' : ''}" data-action="hub-subtab" data-hub="garage" data-sub="fleet">
+        ${svgIcon('taxi', 14)} <span>${L('Гараж', 'Fleet')} (${state.cars.length}/${getParkingCapacity()})</span>
+      </button>
+      <button class="subtab-btn ${sub === 'zones' ? 'active' : ''}" data-action="hub-subtab" data-hub="garage" data-sub="zones">
+        ${svgIcon('building', 14)} <span>${L('Стройка базы', 'Base Zones')}</span>
+      </button>
+      <button class="subtab-btn ${sub === 'market' ? 'active' : ''}" data-action="hub-subtab" data-hub="garage" data-sub="market">
+        ${svgIcon('tag', 14)} <span>${L('Автосалон', 'Dealership')}</span>
       </button>
     </div>
-
-    <div class="game-card">
-      <div class="card-header">
-        <strong>🏅 Лидерборд по стоимости таксопарка</strong>
-        <button class="btn secondary xs" data-action="refresh-leaderboard">Обновить таблицу</button>
-      </div>
-      ${!auth.isAuthorized ? `<button class="btn primary sm" data-action="yandex-login" style="margin-bottom:8px;">🔑 Войти через Яндекс ID для участия в рейтинге</button>` : ''}
-      <div class="lb-list">${lbRowsHtml}</div>
-    </div>
   `;
-}
 
-function renderAchievementsPanel() {
-  const state = getState();
-  const rewardsScale = CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS;
-  const activeScaleDay = ((Math.max(1, state.loginStreak) - 1) % rewardsScale.length) + 1;
+  if (sub === 'fleet') {
+    const cards = state.cars
+      .map((car) => {
+        const cls = getCarClassConfig(car.class);
+        const drv = getDriverAssignedToCar(car.id, true);
+        const ev = isElectricCar(car);
+        const sell = canSellCar(car.id);
+        const tireChoice = selectedTireByCar[car.id] || car.tires.type;
 
-  const streakDaysHtml = rewardsScale
-    .map((amt, i) => {
-      const dayNum = i + 1;
-      const done = dayNum < activeScaleDay || (dayNum === activeScaleDay && !state.pendingLoginReward);
-      const current = dayNum === activeScaleDay && Boolean(state.pendingLoginReward);
-      return `
-        <div class="streak-cell ${done ? 'done' : ''} ${current ? 'current' : ''}">
-          <span>День ${dayNum}</span>
-          <b>${formatRubles(amt)}</b>
-        </div>
-      `;
-    })
-    .join('');
+        let statusHtml = `<span class="pill good">${L('На базе', 'Ready')}</span>`;
+        if (car.isBroken) statusHtml = `<span class="pill bad">${L('Поломка', 'Broken')}</span>`;
+        else if (car.status === 'on_trip') statusHtml = `<span class="pill comfort">${L('В рейсе', 'On Trip')}</span>`;
+        else if (car.status === 'awaiting_manual') {
+          statusHtml = `<button class="btn amber" data-action="open-bay-minigame" data-car-id="${car.id}">${L('Обслужить', 'Service')}</button>`;
+        } else if (car.status === 'in_service' || car.status === 'in_repair') {
+          statusHtml = `<span class="pill warn">${Math.ceil(car.serviceTask?.remainingSec || 0)}s</span>`;
+        }
 
-  const tasksHtml = state.dailyTasks.items
-    .map((t) => {
-      const pct = Math.round((t.progress / Math.max(1, t.target)) * 100);
-      return `
-        <div class="game-card compact">
-          <div class="card-header">
-            <strong>📋 ${escapeHtml(t.title)}</strong>
-            <strong class="price-tag">+${formatRubles(t.reward)}</strong>
+        return `
+          <div class="game-card ${car.isBroken ? 'broken' : ''}">
+            <div class="card-top">
+              <div>
+                <div class="card-title-row">
+                  <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
+                  <span>${escapeHtml(getCarDisplayName(car))}</span>
+                </div>
+                <div class="card-sub">${L('Экипаж:', 'Crew:')} <b>${drv ? escapeHtml(drv.name) : L('Свободна', 'Unassigned')}</b> · ${formatNumber(car.mileage)} ${L('км', 'km')}</div>
+              </div>
+              ${statusHtml}
+            </div>
+            ${barHtml(car.fuel, condClass(car.fuel), ev ? L('Батарея EV', 'EV Battery') : L('Топливо', 'Fuel Tank'), `${Math.round(car.fuel)}%`)}
+            ${barHtml(car.cleanliness, condClass(car.cleanliness), L('Чистота кузова', 'Cleanliness'), `${Math.round(car.cleanliness)}%`)}
+            ${barHtml(car.condition, condClass(car.condition), L('Ресурс узлов', 'Condition'), `${car.condition}%`)}
+            <div class="btn-row">
+              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="refuel">${svgIcon(ev ? 'bolt' : 'fuel', 14)} <span>${L('ТРК', 'Fuel')}</span></button>
+              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="wash">${svgIcon('droplet', 14)} <span>${L('Мойка', 'Wash')}</span></button>
+              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="maintenance">${svgIcon('wrench', 14)} <span>${car.isBroken ? L('Ремонт', 'Repair') : L('ТО', 'Service')}</span></button>
+              <button class="btn amber" data-action="drive-this-car" data-car-id="${car.id}">${svgIcon('beacon', 14)} <span>${L('Сесть за руль', 'Drive')}</span></button>
+            </div>
+            <div class="btn-row">
+              <select class="ui-select" style="flex:1" data-action="pick-tire" data-car-id="${car.id}" aria-label="${L('Тип шин', 'Tire Type')}">
+                <option value="allseason" ${tireChoice === 'allseason' ? 'selected' : ''}>${getTireName('allseason')}</option>
+                <option value="winter" ${tireChoice === 'winter' ? 'selected' : ''}>${getTireName('winter')}</option>
+                <option value="summer" ${tireChoice === 'summer' ? 'selected' : ''}>${getTireName('summer')}</option>
+              </select>
+              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="tire_change">${svgIcon('tire', 14)} <span>${L('Шины', 'Swap')}</span></button>
+              <button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>
+            </div>
           </div>
-          ${progressBarHtml(pct, t.completed ? 'good' : 'warn', `${t.progress} / ${t.target}`, `${pct}%`)}
-          <button class="btn action-btn ${t.completed && !t.claimed ? 'primary' : 'disabled'}" data-action="claim-daily-task" data-task-id="${t.id}">
-            <span>${t.claimed ? '✓ Награда получена' : t.completed ? `Забрать ${formatRubles(t.reward)}` : 'В процессе выполнения'}</span>
-            <small>${t.claimed ? 'Ждите новых заданий завтра в 00:00' : t.completed ? 'Готово к выдаче!' : `Осталось: ${Math.max(0, Math.round((t.target - t.progress) * 10) / 10)}`}</small>
+        `;
+      })
+      .join('');
+
+    return { icon: 'taxi', title: L('Парк и Территория', 'Park & Fleet'), tabsHtml, bodyHtml: `<div class="cards-stack">${cards}</div>` };
+  }
+
+  if (sub === 'zones') {
+    const speedup = hasAnyActiveConstruction()
+      ? `<button class="btn amber full" data-action="ad-speedup-build">${svgIcon('video', 15)} <span>${L('Ускорить стройку на 55% (Видео)', 'Speed Up Build 55% (Video)')}</span></button>`
+      : '';
+
+    const cards = Object.values(CONFIG.ZONES)
+      .map((cfg) => {
+        const z = state.zones[cfg.id];
+        const lvl = z.level || 0;
+        const check = canUpgradeZone(cfg.id);
+
+        let actionHtml = '';
+        if (z.isConstructing) {
+          const pct = Math.round((1 - z.buildRemainingSec / Math.max(1, z.buildTotalSec)) * 100);
+          actionHtml = barHtml(pct, 'warn', L('Монтаж конструкции...', 'Building...'), `${Math.ceil(z.buildRemainingSec)}s`);
+        } else if (lvl >= cfg.maxLevel) {
+          actionHtml = `<span class="pill good">${svgIcon('check', 13)} ${L('Максимальный уровень', 'Max Level')}</span>`;
+        } else {
+          const lbl = lvl === 0 ? L('Выкупить и возвести', 'Unlock & Build') : `${L('Модернизировать до Ур.', 'Upgrade to Lvl')} ${lvl + 1}`;
+          actionHtml = `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="upgrade-zone" data-zone="${cfg.id}">${lbl} — ${formatRubles(check.cost || 0)}</button>`;
+        }
+
+        return `
+          <div class="game-card ${lvl > 0 ? 'accent' : ''}">
+            <div class="card-top">
+              <div>
+                <div class="card-title-row">${zoneSvg(cfg.id, 17)} <span>${escapeHtml(L(cfg.ru, cfg.en))}</span></div>
+                <div class="card-sub">${escapeHtml(L(cfg.descRu, cfg.descEn))}</div>
+              </div>
+              <span class="pill ${lvl > 0 ? 'good' : 'warn'}">${lvl}/${cfg.maxLevel}</span>
+            </div>
+            ${actionHtml}
+          </div>
+        `;
+      })
+      .join('');
+
+    return { icon: 'building', title: L('Застройка территории', 'Base Architecture'), tabsHtml, bodyHtml: `${speedup}<div class="cards-stack">${cards}</div>` };
+  }
+
+  // sub === 'market'
+  const usedCards = state.usedCarMarket.offers
+    .map((o) => {
+      const check = canBuyUsedCar(o.id);
+      const cls = getCarClassConfig(o.class);
+      const name = getLang() === 'en' ? o.nameEn : o.name;
+      return `
+        <div class="game-card">
+          <div class="card-top">
+            <div>
+              <div class="card-title-row"><span class="pill ${o.class}">${L(cls.ru, cls.en)}</span> <span>${escapeHtml(name)}</span></div>
+              <div class="card-sub">${L('Ресурс', 'Condition')} ${o.condition}% · −${o.discountPercent}%</div>
+            </div>
+            <span class="price-tag">${formatRubles(o.price)}</span>
+          </div>
+          <button class="btn full" ${check.ok ? '' : 'disabled'} data-action="buy-used-car" data-offer-id="${o.id}">
+            ${check.ok ? L('Выкупить с пробегом', 'Buy Used') : escapeHtml(check.reason)}
           </button>
         </div>
       `;
     })
     .join('');
 
-  const achHtml = CONFIG.PROGRESSION.ACHIEVEMENTS.map((a) => {
-    const unlocked = Boolean(state.achievements[a.id]);
+  const newCards = CONFIG.CARS.CATALOG.map((item) => {
+    const check = canBuyNewCar(item.key);
+    const cls = getCarClassConfig(item.carClass);
     return `
-      <div class="game-card compact ${unlocked ? 'ach-unlocked' : 'ach-locked'}">
-        <div class="card-header">
+      <div class="game-card accent">
+        <div class="card-top">
           <div>
-            <strong>${unlocked ? '🏆' : '🔒'} ${escapeHtml(a.title)}</strong>
-            <div class="sub-meta">${escapeHtml(a.desc)}</div>
+            <div class="card-title-row"><span class="pill ${item.carClass}">${L(cls.ru, cls.en)}</span> <span>${escapeHtml(L(item.ru, item.en))}</span></div>
+            <div class="card-sub">100% · ${L('Содержание', 'Upkeep')} ${formatRubles(cls.dailyUpkeep)}/${L('дн', 'd')}</div>
           </div>
-          <span class="badge ${unlocked ? 'good' : 'idle'}">${unlocked ? 'Открыто' : a.reward > 0 ? `+${formatRubles(a.reward)}` : 'Престиж'}</span>
+          <span class="price-tag">${formatRubles(item.price)}</span>
         </div>
+        <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="buy-new-car" data-key="${item.key}">
+          ${check.ok ? L('Купить из салона', 'Buy New') : escapeHtml(check.reason)}
+        </button>
       </div>
     `;
   }).join('');
 
-  return `
-    <div class="panel-header">
-      <div>
-        <h2>🏆 Ежедневные задания и Достижения</h2>
-        <p class="panel-sub">Текущая серия календарных входов: <b>${state.loginStreak} дн.</b> (увеличивает награды ежедневных заданий!)</p>
-      </div>
-    </div>
-
-    <div class="game-card">
-      <div class="card-header">
-        <strong>📅 7-дневная серия входов</strong>
-        ${
-          state.pendingLoginReward
-            ? `<button class="btn primary sm" data-action="claim-login-streak">Забрать ${formatRubles(state.pendingLoginReward.amount)}</button>`
-            : '<span class="badge good">Получено сегодня ✓</span>'
-        }
-      </div>
-      <div class="streak-grid">${streakDaysHtml}</div>
-    </div>
-
-    <h3 class="section-title">Задания на День ${state.gameTime.day}</h3>
-    <div class="cards-list">${tasksHtml}</div>
-
-    <h3 class="section-title">Достижения (${Object.keys(state.achievements).length}/${CONFIG.PROGRESSION.ACHIEVEMENTS.length})</h3>
-    <div class="cards-list">${achHtml}</div>
-  `;
+  return {
+    icon: 'taxi',
+    title: L('Автосалон и Электротакси', 'Car Market & EVs'),
+    tabsHtml,
+    bodyHtml: `
+      <strong>${L('Вторичный рынок с пробегом', 'Used Market')}</strong>
+      <div class="cards-stack">${usedCards}</div>
+      <strong>${L('Новые автомобили и EV', 'New Dealership')}</strong>
+      <div class="cards-stack">${newCards}</div>
+    `
+  };
 }
 
-function renderSettingsPanel() {
+function buildSupplyHubView() {
   const state = getState();
-  const auth = state.runtime.auth;
+  const sub = state.runtime.modalSubTab.supply || 'warehouse';
 
-  return `
-    <div class="panel-header">
-      <div>
-        <h2>⚙️ Профиль Яндекс ID и Настройки</h2>
-        <p class="panel-sub">Симуляция работает только при открытой вкладке и автоматически сохраняется каждые 30 секунд.</p>
-      </div>
+  const tabsHtml = `
+    <div class="console-tabs">
+      <button class="subtab-btn ${sub === 'warehouse' ? 'active' : ''}" data-action="hub-subtab" data-hub="supply" data-sub="warehouse">
+        ${svgIcon('supply', 14)} <span>${L('Склад и Закупка', 'Warehouse')}</span>
+      </button>
+      <button class="subtab-btn ${sub === 'report' ? 'active' : ''}" data-action="hub-subtab" data-hub="supply" data-sub="report">
+        ${svgIcon('chart', 14)} <span>${L('Отчёт P&L', 'Daily P&L')}</span>
+      </button>
     </div>
+  `;
 
-    <div class="game-card highlight-owner">
-      <div class="card-header">
-        <div>
-          <strong>☁️ Аккаунт Яндекс ID: ${escapeHtml(auth.playerName)}</strong>
-          <div class="sub-meta">
+  if (sub === 'warehouse') {
+    const transit = state.warehouse.deliveries
+      .map((d) => `<span class="pill warn">${svgIcon('supply', 12)} +${d.amount} (${Math.ceil(d.remainingSec)}s)</span>`)
+      .join(' ');
+
+    const cards = Object.values(CONFIG.WAREHOUSE.RESOURCES)
+      .map((res) => {
+        const cur = Math.round(getResourceStock(res.id));
+        const cap = getResourceCapacity(res.id);
+        const pct = Math.round((cur / Math.max(1, cap)) * 100);
+        const btns = CONFIG.WAREHOUSE.BATCHES.map((b) => {
+          const prev = previewSupplyOrder(res.id, b.id);
+          return `
+            <button class="btn ${b.id === 'full' ? 'amber' : ''}" ${prev.ok ? '' : 'disabled'} data-action="order-supply" data-res="${res.id}" data-batch="${b.id}">
+              ${L(b.ru.split(' ')[0], b.en.split(' ')[0])} ${prev.amount ? `(+${prev.amount} · ${formatRubles(prev.cost)})` : ''}
+            </button>
+          `;
+        }).join('');
+
+        return `
+          <div class="game-card">
+            <div class="card-top">
+              <div class="card-title-row">${resourceSvg(res.id, 16)} <span>${escapeHtml(L(res.ru, res.en))}</span></div>
+              <span><b>${formatNumber(cur)} / ${formatNumber(cap)}</b> ${L(res.unitRu, res.unitEn)}</span>
+            </div>
+            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Опт:', 'Bulk:')} ${res.unitCost} ₽`, `${L('Внешний тариф:', 'Contractor:')} ${res.contractorCost} ₽`)}
+            <div class="btn-row">${btns}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    return {
+      icon: 'supply',
+      title: L('Снабжение базы', 'Base Logistics'),
+      tabsHtml,
+      bodyHtml: `
+        <button class="btn emerald full" data-action="ad-supply-drop">${svgIcon('video', 15)} <span>${L('Пополнить все резервуары +50% (Видео)', 'Restock All Tanks +50% (Video)')}</span></button>
+        ${transit ? `<div class="btn-row">${transit}</div>` : ''}
+        <div class="cards-stack">${cards}</div>
+      `
+    };
+  }
+
+  const pnl = getDailyPnLSummary(state.dailyStats);
+  const maxBar = Math.max(500, ...pnl.hourlyNet.map((v) => Math.abs(v)));
+  const bars = pnl.hourlyNet
+    .map((v, h) => {
+      const pct = Math.max(4, Math.round((Math.abs(v) / maxBar) * 100));
+      return `<div class="chart-col"><div class="chart-bar ${v >= 0 ? 'pos' : 'neg'}" style="height:${pct}%"></div><span>${h % 4 === 0 ? h : ''}</span></div>`;
+    })
+    .join('');
+
+  return {
+    icon: 'chart',
+    title: `${L('Финансовая сводка дня', 'Financial Report')} #${pnl.day}`,
+    tabsHtml,
+    bodyHtml: `
+      <div class="game-card accent">
+        <div class="pnl-list">
+          <div class="pnl-item"><span>${L('Выручка с рейсов', 'Ride Revenue')} (${pnl.ordersCompleted})</span><b style="color:#6ee7b7">+${formatRubles(pnl.revenue)}</b></div>
+          <div class="pnl-item"><span>${L('Сеть филиалов', 'Branch Income')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.branchIncome)}</b></div>
+          <div class="pnl-item"><span>${L('Контракты и бонусы', 'Contracts & Interest')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.bonuses)}</b></div>
+          <div class="pnl-item"><span>${L('Снабжение ГСМ, EV и расходники', 'Supplies & Energy')}</span><b style="color:#fca5a5">−${formatRubles(pnl.fuel + pnl.supplies + pnl.wash + pnl.repairs)}</b></div>
+          <div class="pnl-item"><span>${L('Фонд оплаты труда', 'Staff & Driver Payroll')}</span><b style="color:#fca5a5">−${formatRubles(pnl.salaries)}</b></div>
+          <div class="pnl-item"><span>${L('Содержание авто и кредиты', 'Upkeep & Loans')}</span><b style="color:#fca5a5">−${formatRubles(pnl.upkeep + pnl.loanPayments)}</b></div>
+          <div class="pnl-item total"><span>${L('Операционная прибыль', 'Operating Profit')}</span><b>${formatRubles(pnl.operatingProfit)}</b></div>
+        </div>
+        <div class="hourly-chart">${bars}</div>
+      </div>
+    `
+  };
+}
+
+function buildStaffHubView() {
+  const state = getState();
+  const sub = state.runtime.modalSubTab.staff || 'specialists';
+
+  const tabsHtml = `
+    <div class="console-tabs">
+      <button class="subtab-btn ${sub === 'specialists' ? 'active' : ''}" data-action="hub-subtab" data-hub="staff" data-sub="specialists">
+        ${svgIcon('wrench', 14)} <span>${L('Авто-посты', 'Station Staff')}</span>
+      </button>
+      <button class="subtab-btn ${sub === 'drivers' ? 'active' : ''}" data-action="hub-subtab" data-hub="staff" data-sub="drivers">
+        ${svgIcon('users', 14)} <span>${L('Водители', 'Drivers')} (${state.drivers.length})</span>
+      </button>
+      <button class="subtab-btn ${sub === 'research' ? 'active' : ''}" data-action="hub-subtab" data-hub="staff" data-sub="research">
+        ${svgIcon('cpu', 14)} <span>${L('Технологии', 'R&D Tech')}</span>
+      </button>
+    </div>
+  `;
+
+  if (sub === 'specialists') {
+    const roleIcons = { fueler: 'fuel', washer: 'droplet', mechanic: 'wrench', dispatcher: 'radar' };
+    const cards = Object.values(CONFIG.STAFF_ROLES)
+      .map((role) => {
+        const lvl = getStaffLevel(role.id);
+        const check = canUpgradeStaffRole(role.id);
+        return `
+          <div class="game-card ${lvl > 0 ? 'accent' : ''}">
+            <div class="card-top">
+              <div>
+                <div class="card-title-row">${svgIcon(roleIcons[role.id] || 'users', 16)} <span>${escapeHtml(L(role.ru, role.en))}</span></div>
+                <div class="card-sub">${escapeHtml(L(role.descRu, role.descEn))}</div>
+              </div>
+              <span class="pill ${lvl > 0 ? 'good' : 'warn'}">${lvl === 0 ? L('Ручной пост', 'Manual') : `${lvl}★`}</span>
+            </div>
             ${
-              auth.isAuthorized
-                ? 'Ваш прогресс надёжно привязан к Яндекс ID и автоматически синхронизируется между всеми вашими устройствами.'
-                : 'Войдите через Яндекс ID, чтобы сохранять таксопарк в облаке, не потерять прогресс при очистке браузера и участвовать в лидерборде.'
+              lvl >= 3
+                ? `<span class="pill good">${svgIcon('check', 13)} ${L('Мастер смены 3★', 'Master 3★')}</span>`
+                : `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="upgrade-staff" data-role="${role.id}">
+                    ${lvl === 0 ? L('Нанять на пост', 'Hire Specialist') : L('Повысить разряд', 'Promote')} — ${formatRubles(check.cost || 0)}
+                  </button>`
             }
           </div>
+        `;
+      })
+      .join('');
+
+    return { icon: 'users', title: L('Персонал и Автоматизация', 'Staff & Automation'), tabsHtml, bodyHtml: `<div class="cards-stack">${cards}</div>` };
+  }
+
+  if (sub === 'drivers') {
+    const hired = state.drivers
+      .map((d) => {
+        const carOpts = [
+          `<option value="">— ${L('Резерв базы', 'Unassigned')} —</option>`,
+          ...state.cars.map((c) => `<option value="${c.id}" ${d.assignedCarId === c.id ? 'selected' : ''}>${escapeHtml(getCarDisplayName(c))}</option>`)
+        ].join('');
+        const stamPct = Math.round((d.currentStamina / d.staminaMax) * 100);
+        return `
+          <div class="game-card">
+            <div class="card-top">
+              <div>
+                <strong>${escapeHtml(d.name)}</strong>
+                <div class="card-sub">${L('Класс', 'Skill')} ${d.skill}★ · ${formatRubles(d.salaryPerHour)}/${L('ч', 'h')}</div>
+              </div>
+              <span class="pill ${d.status === 'working' ? 'good' : 'warn'}">${d.status}</span>
+            </div>
+            ${barHtml(stamPct, stamPct > 25 ? 'good' : 'bad', L('Ресурс смены', 'Shift Stamina'), `${d.currentStamina.toFixed(1)}/${d.staminaMax}h`)}
+            <div class="btn-row">
+              <select class="ui-select" style="flex:1" data-action="assign-driver" data-driver-id="${d.id}" aria-label="${L('Назначить авто', 'Assign Car')}">${carOpts}</select>
+              <button class="btn ghost" data-action="rest-driver" data-driver-id="${d.id}" title="${L('Отдых', 'Rest')}">${svgIcon('coffee', 15)}</button>
+              <button class="btn danger" data-action="fire-driver" data-driver-id="${d.id}" title="${L('Уволить', 'Fire')}">${svgIcon('close', 15)}</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const cands = state.driverCandidates.list
+      .map((c) => {
+        const check = canHireCandidate(c.id);
+        return `
+          <div class="game-card">
+            <div class="card-top">
+              <div>
+                <strong>${escapeHtml(c.name)}</strong>
+                <div class="card-sub">${L('Навык', 'Skill')} ${c.skill}★ · ${L('Вежл.', 'Polite')} ${c.politeness}★ · ${formatRubles(c.baseSalaryPerHour)}/${L('ч', 'h')}</div>
+              </div>
+              <span class="price-tag">${formatRubles(c.hireCost)}</span>
+            </div>
+            <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="hire-driver" data-cand-id="${c.id}">
+              ${check.ok ? L('Принять в штат', 'Hire Driver') : escapeHtml(check.reason)}
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    return {
+      icon: 'users',
+      title: L('Водители на линии', 'Fleet Drivers'),
+      tabsHtml,
+      bodyHtml: `
+        <button class="btn full" data-action="auto-assign-drivers">${svgIcon('bolt', 15)} <span>${L('Автораспределение экипажей', 'Auto-Assign Crews')}</span></button>
+        <div class="cards-stack">${hired}</div>
+        <strong>${L('Кандидаты на собеседовании', 'Available Candidates')}</strong>
+        <div class="cards-stack">${cands}</div>
+      `
+    };
+  }
+
+  // sub === 'research'
+  const techCards = CONFIG.RESEARCH.map((tech) => {
+    const owned = hasResearch(tech.id);
+    const canAfford = state.money >= tech.cost;
+    return `
+      <div class="game-card ${owned ? 'accent' : ''}">
+        <div class="card-top">
+          <div>
+            <div class="card-title-row">${svgIcon('cpu', 16)} <span>${escapeHtml(L(tech.ru, tech.en))}</span></div>
+            <div class="card-sub">${escapeHtml(L(tech.descRu, tech.descEn))}</div>
+          </div>
+          <span class="pill ${owned ? 'good' : 'warn'}">${owned ? 'OK' : formatRubles(tech.cost)}</span>
         </div>
-        <span class="badge ${auth.isAuthorized ? 'good' : 'warn'}">${auth.isAuthorized ? 'Облако активно ✓' : 'Гостевой режим'}</span>
-      </div>
-      <div class="tire-row" style="margin-top:10px;">
         ${
-          !auth.isAuthorized
-            ? `<button class="btn primary" data-action="yandex-login">🔑 Войти через Яндекс ID (облачное сохранение)</button>`
-            : ''
+          owned
+            ? `<span class="pill good">${svgIcon('check', 13)} ${L('Активно', 'Unlocked')}</span>`
+            : `<button class="btn amber full" ${canAfford ? '' : 'disabled'} data-action="buy-research" data-id="${tech.id}">${L('Внедрить', 'Research')} — ${formatRubles(tech.cost)}</button>`
         }
-        <button class="btn secondary" data-action="manual-save">💾 Сохранить прогресс сейчас</button>
       </div>
-    </div>
+    `;
+  }).join('');
 
-    <div class="game-card">
-      <strong class="card-title">Параметры игры</strong>
-      <div class="settings-list">
-        <label class="setting-item">
-          <span>🔊 Звуковые эффекты (WebAudio)</span>
-          <input type="checkbox" data-action="toggle-sound" ${state.settings.soundEnabled ? 'checked' : ''}>
-        </label>
-        <label class="setting-item">
-          <span>📲 Всплывающие уведомления о новых заказах</span>
-          <input type="checkbox" data-action="toggle-order-popups" ${state.settings.orderPopupsEnabled !== false ? 'checked' : ''}>
-        </label>
-        <label class="setting-item">
-          <span>🚕 Автоматически принимать заказы, когда вы сами на линии</span>
-          <input type="checkbox" data-action="toggle-auto-orders" ${state.settings.autoAssignOrders ? 'checked' : ''}>
-        </label>
-      </div>
-
-      <div class="tire-row" style="margin-top:14px;">
-        ${
-          !state.tutorial.completed
-            ? `<button class="btn secondary sm" data-action="skip-tutorial">⏭️ Пропустить обучение</button>`
-            : ''
-        }
-        <button class="btn ghost sm" data-action="restart-tutorial">🎓 Пройти обучение заново</button>
-        <button class="btn warn sm" data-action="hard-reset">🗑️ Начать новую игру с нуля</button>
-      </div>
-    </div>
-  `;
+  return { icon: 'cpu', title: L('Инженерный отдел R&D', 'R&D Upgrades'), tabsHtml, bodyHtml: `<div class="cards-stack">${techCards}</div>` };
 }
 
-export function renderActivePanel() {
-  panelDirty = false;
+function buildEmpireHubView() {
   const state = getState();
-  const activeTab = state.runtime.activeTab;
+  const sub = state.runtime.modalSubTab.empire || 'pricing';
 
-  document.querySelectorAll('[data-nav-tab]').forEach((btn) => {
-    btn.classList.toggle('active', btn.getAttribute('data-nav-tab') === activeTab);
-  });
+  const tabsHtml = `
+    <div class="console-tabs">
+      <button class="subtab-btn ${sub === 'pricing' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="pricing">${svgIcon('tag', 13)} <span>${L('Тарифы', 'Tariffs')}</span></button>
+      <button class="subtab-btn ${sub === 'marketing' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="marketing">${svgIcon('megaphone', 13)} <span>${L('Реклама', 'Ads')}</span></button>
+      <button class="subtab-btn ${sub === 'bank' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="bank">${svgIcon('bank', 13)} <span>${L('Банк', 'Bank')}</span></button>
+      <button class="subtab-btn ${sub === 'network' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="network">${svgIcon('empire', 13)} <span>${L('Сеть', 'Branches')}</span></button>
+      <button class="subtab-btn ${sub === 'rank' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="rank">${svgIcon('trophy', 13)} <span>${L('Клуб / Яны', 'VIP & Settings')}</span></button>
+    </div>
+  `;
 
-  const drawer = document.getElementById('panel-drawer');
-  const territoryHud = document.getElementById('territory-floating-controls');
-  updateGoOnlineDockDom();
+  if (sub === 'pricing') {
+    const demandMult = getPricingDemandMultiplier();
+    const comm = state.pricing.parkCommission ?? 22;
+    const sliders = ['economy', 'comfort', 'electro', 'business']
+      .map((clsId) => {
+        const cls = CONFIG.CARS.CLASSES[clsId];
+        const ordCls = CONFIG.ORDERS.CLASSES[clsId];
+        const offset = state.pricing.classOffsets[clsId] ?? 0;
+        const effRate = Math.round(ordCls.baseFarePerKm * (1 + offset / 100));
+        return `
+          <div class="game-card">
+            <div class="card-top">
+              <strong><span class="pill ${clsId}">${L(cls.ru, cls.en)}</span> ${effRate} ₽/${L('км', 'km')}</strong>
+              <span class="pill ${offset > 15 ? 'warn' : 'good'}">${offset >= 0 ? `+${offset}%` : `${offset}%`}</span>
+            </div>
+            <label class="card-sub" for="rng-${clsId}">${L('Корректировка тарифа за км', 'Per-km tariff modifier')}</label>
+            <input id="rng-${clsId}" class="ui-range" type="range" min="-20" max="35" step="5" value="${offset}" data-action="price-offset" data-class="${clsId}">
+          </div>
+        `;
+      })
+      .join('');
 
-  if (!drawer) return;
+    return {
+      icon: 'tag',
+      title: L('Тарифная сетка и Комиссия', 'Tariffs & Commission'),
+      tabsHtml,
+      bodyHtml: `
+        <div class="game-card accent">
+          <div class="card-top">
+            <label for="rng-comm"><strong>${L('Комиссия парка с заказов', 'Park Ride Commission')}</strong></label>
+            <span class="pill warn">${comm}%</span>
+          </div>
+          <input id="rng-comm" class="ui-range" type="range" min="15" max="35" step="1" value="${comm}" data-action="park-commission">
+          <div class="card-sub">${L('Коэффициент спроса от цен:', 'Demand factor from pricing:')} <b>×${demandMult.toFixed(2)}</b></div>
+        </div>
+        <div class="cards-stack">${sliders}</div>
+      `
+    };
+  }
 
-  if (activeTab === 'territory') {
-    drawer.classList.remove('open', 'build-mode-sheet');
-    drawer.innerHTML = '';
-    if (territoryHud) {
-      territoryHud.style.display = 'flex';
-      territoryHud.innerHTML = renderTerritoryOverlayControls();
-    }
+  if (sub === 'marketing') {
+    const bonus = getMarketingBonuses();
+    const cards = CONFIG.MARKETING.map((ch) => {
+      const lvl = state.marketing[ch.id] || 0;
+      const cost = getMarketingUpgradeCost(ch.id);
+      const ok = lvl < ch.maxLevel && state.money >= cost;
+      return `
+        <div class="game-card ${lvl > 0 ? 'accent' : ''}">
+          <div class="card-top">
+            <div>
+              <div class="card-title-row">${svgIcon('megaphone', 15)} <span>${escapeHtml(L(ch.ru, ch.en))}</span></div>
+              <div class="card-sub">+${Math.round(ch.demandPerLvl * 100)}% ${L('поток заказов за ур.', 'order demand / lvl')}</div>
+            </div>
+            <span class="pill good">${lvl}/${ch.maxLevel}</span>
+          </div>
+          ${
+            lvl >= ch.maxLevel
+              ? `<span class="pill good">MAX</span>`
+              : `<button class="btn amber full" ${ok ? '' : 'disabled'} data-action="upgrade-marketing" data-id="${ch.id}">${L('Усилить канал', 'Upgrade')} — ${formatRubles(cost)}</button>`
+          }
+        </div>
+      `;
+    }).join('');
+
+    return {
+      icon: 'megaphone',
+      title: L('Маркетинг и Продвижение', 'Marketing Channels'),
+      tabsHtml,
+      bodyHtml: `<div class="card-sub">${L('Множитель потока вызовов:', 'Total demand boost:')} <b>×${bonus.demandMultiplier.toFixed(2)}</b></div><div class="cards-stack">${cards}</div>`
+    };
+  }
+
+  if (sub === 'bank') {
+    const activeLoans = state.bank.activeLoans
+      .map((l) => {
+        const plan = CONFIG.BANK.LOANS.find((p) => p.id === l.planId);
+        return `
+          <div class="game-card broken">
+            <div class="card-top">
+              <strong>${escapeHtml(plan ? L(plan.ru, plan.en) : l.planId)}</strong>
+              <span>${formatRubles(l.remainingAmount)}</span>
+            </div>
+            <button class="btn emerald full" ${state.money >= l.remainingAmount ? '' : 'disabled'} data-action="repay-loan" data-id="${l.id}">
+              ${L('Погасить полностью', 'Pay Off Early')}
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    const offers = CONFIG.BANK.LOANS.map((plan) => {
+      const taken = state.bank.activeLoans.some((l) => l.planId === plan.id);
+      const daily = Math.round(plan.totalRepay / plan.days);
+      return `
+        <div class="game-card">
+          <div class="card-top">
+            <strong>${escapeHtml(L(plan.ru, plan.en))}</strong>
+            <span class="price-tag">+${formatRubles(plan.principal)}</span>
+          </div>
+          <div class="card-sub">${formatRubles(daily)}/${L('дн', 'd')} × ${plan.days}</div>
+          <button class="btn amber full" ${taken ? 'disabled' : ''} data-action="take-loan" data-id="${plan.id}">
+            ${taken ? L('Активен', 'Active') : L('Оформить линию', 'Open Credit Line')}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    return {
+      icon: 'bank',
+      title: L('Финансовый банк', 'Corporate Bank'),
+      tabsHtml,
+      bodyHtml: `
+        <div class="game-card accent">
+          <div class="card-top">
+            <div>
+              <strong>${L('Депозит (+4% каждые сутки)', 'Deposit (+4% daily)')}</strong>
+              <div class="card-sub">${L('Начисление в 00:00', 'Credited at midnight')}</div>
+            </div>
+            <span class="price-tag">${formatRubles(state.bank.depositBalance)}</span>
+          </div>
+          <div class="btn-row">
+            <button class="btn" data-action="bank-deposit" data-amt="25000">+25 000 ₽</button>
+            <button class="btn" data-action="bank-deposit" data-amt="100000">+100 000 ₽</button>
+            <button class="btn emerald" data-action="bank-withdraw">${L('Снять всё', 'Withdraw All')}</button>
+          </div>
+        </div>
+        <div class="cards-stack">${activeLoans}${offers}</div>
+      `
+    };
+  }
+
+  if (sub === 'network') {
+    const net = getNetworkSummary();
+    const prestige = getPrestigeStatus();
+    const branches = CONFIG.BRANCHES.map((br) => {
+      const lvl = state.branches[br.id] || 0;
+      const cost = getBranchUpgradeCost(br.id);
+      const ok = lvl < br.maxLevel && state.money >= cost;
+      return `
+        <div class="game-card ${lvl > 0 ? 'accent' : ''}">
+          <div class="card-top">
+            <div>
+              <strong>${escapeHtml(L(br.ru, br.en))}</strong>
+              <div class="card-sub">+${formatRubles(br.hourlyIncomePerLvl)}/${L('ч', 'h')} · +${Math.round(br.globalMultPerLvl * 100)}%</div>
+            </div>
+            <span class="pill good">${lvl}/${br.maxLevel}</span>
+          </div>
+          ${
+            lvl >= br.maxLevel
+              ? `<span class="pill good">MAX</span>`
+              : `<button class="btn amber full" ${ok ? '' : 'disabled'} data-action="upgrade-branch" data-id="${br.id}">${lvl === 0 ? L('Открыть хаб', 'Open Hub') : L('Расширить', 'Expand')} — ${formatRubles(cost)}</button>`
+          }
+        </div>
+      `;
+    }).join('');
+
+    return {
+      icon: 'empire',
+      title: L('Сеть филиалов и Франшиза', 'Regional Network'),
+      tabsHtml,
+      bodyHtml: `
+        <div class="card-sub">${L('Пассивный поток:', 'Passive flow:')} <b>+${formatRubles(net.hourlyIncome)}/${L('ч', 'h')}</b></div>
+        <div class="cards-stack">${branches}</div>
+        <div class="game-card">
+          <div class="card-top">
+            <strong>${L('Продажа франшизы (Престиж)', 'Franchise Prestige')}</strong>
+            <span class="pill warn">+${prestige.currentBonusPercent}%</span>
+          </div>
+          <div class="card-sub">${formatRubles(prestige.valuation)} / ${formatRubles(prestige.minValuation)}</div>
+          <button class="btn amber full" ${prestige.canPrestige ? '' : 'disabled'} data-action="do-prestige">${L('Совершить Престиж', 'Execute Prestige')}</button>
+        </div>
+      `
+    };
+  }
+
+  // sub === 'rank' (Яны, Лидерборд, Достижения, Язык, Облако)
+  const iapCards = CONFIG.IAP_PRODUCTS.map((p) => {
+    const owned =
+      !p.consumable &&
+      ((p.id === 'no_ads' && state.purchases.noAds) ||
+        (p.id === 'starter_pack' && state.purchases.starterPack) ||
+        (p.id === 'vip_magnate' && state.purchases.vipMagnate));
+    const priceLabel = getProductPriceLabel(p.id, p.priceYan);
+    return `
+      <div class="game-card accent">
+        <div class="card-top">
+          <div>
+            <div class="card-title-row">${svgIcon('diamond', 15)} <span>${escapeHtml(L(p.ru, p.en))}</span></div>
+            <div class="card-sub">${escapeHtml(L(p.descRu, p.descEn))}</div>
+          </div>
+          <span class="pill warn">${escapeHtml(priceLabel)}</span>
+        </div>
+        ${
+          owned
+            ? `<span class="pill good">${svgIcon('check', 13)} ${L('Активировано', 'Active')}</span>`
+            : `<button class="btn amber full" data-action="buy-iap" data-id="${p.id}">${L('Приобрести за', 'Unlock for')} ${escapeHtml(priceLabel)}</button>`
+        }
+      </div>
+    `;
+  }).join('');
+
+  const lbRows = cachedLeaderboard.entries.length
+    ? cachedLeaderboard.entries
+        .map((e) => `<div class="pnl-item ${e.isCurrentUser ? 'total' : ''}"><span>#${e.rank} ${escapeHtml(e.name)}</span><b>${formatRubles(e.score)}</b></div>`)
+        .join('')
+    : `<div class="card-sub">${L('Авторизуйтесь в Яндекс ID для участия в таблице лидеров.', 'Sign in with Yandex ID to rank on the leaderboard.')}</div>`;
+
+  const auth = state.runtime.auth;
+  const clubCashGrant = getRewardedCashGrantAmount();
+  const clubCashCd = getRewardedCashCooldownSec();
+  return {
+    icon: 'trophy',
+    title: L('Клуб владельцев, Яны и Система', 'Store, Rank & System'),
+    tabsHtml,
+    bodyHtml: `
+      <button class="btn amber full" ${clubCashCd > 0 ? 'disabled' : ''} data-action="ad-cash-grant">
+        ${svgIcon('video', 15)}
+        <span>${clubCashCd > 0 ? `${L('Валюта за рекламу через', 'Ad Cash in')} ${clubCashCd}s` : `+${formatRubles(clubCashGrant)} ${L('за просмотр рекламы', 'for watching ad')}`}</span>
+      </button>
+      <div class="btn-row">
+        <button class="btn emerald" style="flex:1" data-action="ad-boost-rev">${svgIcon('video', 14)} <span>${L('×2 выручка (Видео)', '2x Revenue (Ad)')}</span></button>
+        <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>${L('Ремонт авто (Видео)', 'Instant Fix (Ad)')}</span></button>
+      </div>
+
+      <div class="cards-stack">${iapCards}</div>
+
+      <div class="game-card">
+        <div class="card-top">
+          <strong>${svgIcon('trophy', 15)} ${L('Лидерборд капитализации', 'Top Valuations')} (${formatRubles(calculateParkValuation())})</strong>
+          <button class="btn ghost" data-action="refresh-lb">${L('Обновить', 'Refresh')}</button>
+        </div>
+        <div class="pnl-list">${lbRows}</div>
+      </div>
+
+      <div class="game-card">
+        <div class="card-top">
+          <div>
+            <strong>${svgIcon('cloud', 15)} Yandex ID: ${escapeHtml(auth.playerName)}</strong>
+            <div class="card-sub">${auth.isAuthorized ? L('Облако синхронизировано', 'Cloud synced') : L('Гостевой профиль', 'Guest session')}</div>
+          </div>
+          ${!auth.isAuthorized ? `<button class="btn amber" data-action="yandex-login">${L('Войти', 'Sign In')}</button>` : ''}
+        </div>
+        <div class="btn-row">
+          <button class="btn ${getLang() === 'ru' ? 'amber' : 'ghost'}" data-action="set-lang" data-lang="ru">RU</button>
+          <button class="btn ${getLang() === 'en' ? 'amber' : 'ghost'}" data-action="set-lang" data-lang="en">EN</button>
+          <button class="btn ${state.settings.lowGraphics ? 'amber' : 'ghost'}" data-action="toggle-low-gfx">${state.settings.lowGraphics ? L('Эконом 3D: ВКЛ', 'Eco 3D: ON') : L('Эконом 3D: ВЫКЛ', 'Eco 3D: OFF')}</button>
+          <button class="btn emerald" data-action="manual-save">${L('Сохранить', 'Save')}</button>
+        </div>
+        <button class="btn danger full" data-action="hard-reset">${L('Сбросить прогресс и начать заново', 'Reset All Progress')}</button>
+      </div>
+    `
+  };
+}
+
+function buildOrdersHubView() {
+  const state = getState();
+  const mult = getTotalRevenueMultiplier();
+  const autoTech = CONFIG.RESEARCH.find((r) => r.id === 'auto_dispatch');
+  const autoUnlocked = isAutoDispatchUnlocked();
+  const autoActive = isAutoDispatchActive();
+  const autoCost = autoTech?.cost || 145000;
+
+  const autoCardHtml = autoUnlocked
+    ? `
+      <div class="game-card accent">
+        <div class="card-top">
+          <div class="card-title-row">${svgIcon('cpu', 16)} <span>${escapeHtml(L(autoTech.ru, autoTech.en))}</span></div>
+          <span class="pill ${autoActive ? 'good' : 'warn'}">${autoActive ? L('ВКЛ', 'ON') : L('ПАУЗА', 'OFF')}</span>
+        </div>
+        <button class="btn ${autoActive ? 'emerald' : 'amber'} full" data-action="toggle-auto-dispatch">
+          ${autoActive ? L('Поставить автовыбор на паузу', 'Pause Auto-Dispatch') : L('Включить автовыбор заказов', 'Resume Auto-Dispatch')}
+        </button>
+      </div>
+    `
+    : `
+      <div class="game-card">
+        <div class="card-top">
+          <div>
+            <div class="card-title-row">${svgIcon('cpu', 16)} <span>${escapeHtml(L(autoTech.ru, autoTech.en))}</span></div>
+            <div class="card-sub">${L('Сейчас заказы принимаются вручную. Изучите систему для автоподбора.', 'Manual mode active. Unlock AI to auto-assign top orders.')}</div>
+          </div>
+          <span class="pill warn">${formatRubles(autoCost)}</span>
+        </div>
+        <button class="btn amber full" ${state.money >= autoCost ? '' : 'disabled'} data-action="buy-research" data-id="auto_dispatch">
+          ${L('Внедрить автовыбор', 'Unlock Auto-Dispatch')} — ${formatRubles(autoCost)}
+        </button>
+      </div>
+    `;
+
+  const activeHtml = state.activeTrips
+    .map((t) => {
+      const car = state.cars.find((c) => c.id === t.carId);
+      const pct = Math.round((t.elapsedSec / Math.max(0.5, t.durationSec)) * 100);
+      return `
+        <div class="game-card accent">
+          <div class="card-top">
+            <strong>${escapeHtml(t.order.from)} → ${escapeHtml(t.order.to)}</strong>
+            <span class="price-tag">+${formatRubles(Math.round(t.order.fare * mult))}</span>
+          </div>
+          <div class="card-sub">${escapeHtml(getCarDisplayName(car))} · ${escapeHtml(t.driverSnapshot.name)}</div>
+          ${barHtml(pct, 'good', `${t.order.distanceKm} km`, `${pct}%`)}
+        </div>
+      `;
+    })
+    .join('');
+
+  const queueHtml = state.orders
+    .map((ord) => {
+      const cls = getOrderClassConfig(ord.orderClass);
+      const check = checkOrderAcceptability(ord);
+      return `
+        <div class="game-card">
+          <div class="card-top">
+            <div>
+              <span class="pill ${ord.orderClass}">${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+              <div><strong>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)}</strong></div>
+            </div>
+            <span class="price-tag">+${formatRubles(Math.round(ord.fare * mult))}</span>
+          </div>
+          <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="accept-order" data-order-id="${ord.id}">
+            ${check.ok ? `${L('Отправить', 'Dispatch')} (${escapeHtml(getCarDisplayName(check.crew.car))})` : escapeHtml(check.reason)}
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+
+  return {
+    icon: 'radar',
+    title: `${L('Полный эфир заказов', 'Live Order Queue')} (${state.orders.length}/${getMaxOrderQueueSize()})`,
+    tabsHtml: '',
+    bodyHtml: `
+      ${autoCardHtml}
+      ${activeHtml ? `<strong>${L('В пути', 'Active Rides')}</strong><div class="cards-stack">${activeHtml}</div>` : ''}
+      <div class="cards-stack">${queueHtml || `<div class="card-sub">${L('Новые заказы поступают каждые несколько секунд...', 'Incoming calls arriving shortly...')}</div>`}</div>
+    `
+  };
+}
+
+export function renderSideConsole() {
+  consoleDirty = false;
+  const panel = document.getElementById('side-console');
+  if (!panel) return;
+
+  const hubId = getState().runtime.activeModal;
+  if (!hubId) {
+    panel.classList.remove('open');
     return;
   }
 
-  if (territoryHud) {
-    territoryHud.style.display = 'none';
+  let view = null;
+  switch (hubId) {
+    case 'garage': view = buildGarageHubView(); break;
+    case 'supply': view = buildSupplyHubView(); break;
+    case 'staff': view = buildStaffHubView(); break;
+    case 'empire': view = buildEmpireHubView(); break;
+    case 'orders': view = buildOrdersHubView(); break;
+    default: view = buildGarageHubView(); break;
   }
 
-  const isBuildSheet = activeTab === 'construction';
-  drawer.classList.toggle('build-mode-sheet', isBuildSheet);
-
-  let bodyHtml = '';
-  switch (activeTab) {
-    case 'garage':
-      bodyHtml = renderGaragePanel();
-      break;
-    case 'orders':
-      bodyHtml = renderOrdersPanel();
-      break;
-    case 'drivers':
-      bodyHtml = renderDriversPanel();
-      break;
-    case 'dealership':
-      bodyHtml = renderDealershipPanel();
-      break;
-    case 'construction':
-      bodyHtml = renderConstructionPanel();
-      break;
-    case 'stats':
-      bodyHtml = renderStatsPanel();
-      break;
-    case 'achievements':
-      bodyHtml = renderAchievementsPanel();
-      break;
-    case 'settings':
-      bodyHtml = renderSettingsPanel();
-      break;
-    default:
-      bodyHtml = '';
-      break;
-  }
-
-  drawer.classList.add('open');
-  const closeBtnText =
-    activeTab === 'construction' ? '✕ Выйти из режима стройки' : '✕ На карту базы';
-  drawer.innerHTML = `
-    <div class="drawer-inner">
-      <button class="drawer-close-btn" data-action="close-drawer" title="Вернуться к обычному обзору базы">${closeBtnText}</button>
-      ${bodyHtml}
+  panel.classList.add('open');
+  panel.innerHTML = `
+    <div class="checker-strip"></div>
+    <div class="console-head">
+      <h2>${svgIcon(view.icon, 18)} <span>${escapeHtml(view.title)}</span></h2>
+      <button class="icon-ctrl-btn" data-action="close-console" aria-label="${L('Свернуть консоль', 'Close Console')}">${svgIcon('close', 16)}</button>
     </div>
+    ${view.tabsHtml || ''}
+    <div class="console-body">${view.bodyHtml}</div>
   `;
 }
 
-async function refreshLeaderboardData() {
+async function refreshLeaderboard() {
   if (cachedLeaderboard.loading) return;
   cachedLeaderboard.loading = true;
   const data = await fetchParkLeaderboardEntries();
-  cachedLeaderboard = { loading: false, ...data };
-  if (getState().runtime.activeTab === 'stats') {
-    renderActivePanel();
-  }
+  cachedLeaderboard = { loading: false, entries: data.entries || [] };
+  if (getState().runtime.activeModal === 'empire') renderSideConsole();
 }
 
-function setupDelegatedEvents() {
-  document.addEventListener('pointerdown', () => {
-    unlockAudioOnGesture();
-  }, { passive: true });
+function handleQuestCardShortcut() {
+  const quest = getCurrentQuestStatus();
+  if (quest.completed) {
+    claimCurrentQuestReward();
+    renderHudAll();
+    return;
+  }
+
+  const state = getState();
+  const waiting = state.cars.find((c) => c.status === 'awaiting_manual');
+  if (waiting && (quest.id === 'q1_refuel' || quest.id === 'q2_wash')) {
+    openMiniGameForWaitingCar(waiting.id);
+    return;
+  }
+
+  if (quest.id.includes('autodispatch') || quest.id.includes('research')) setActiveModal('staff', 'research');
+  else if (quest.id.includes('trip')) setActiveModal('orders');
+  else if (quest.id.includes('driver')) setActiveModal('staff', 'drivers');
+  else if (quest.id.includes('staff')) setActiveModal('staff', 'specialists');
+  else if (quest.id.includes('supply')) setActiveModal('supply', 'warehouse');
+  else if (quest.id.includes('ad') || quest.id.includes('mkt')) setActiveModal('empire', 'marketing');
+  else if (quest.id.includes('branch') || quest.id.includes('net')) setActiveModal('empire', 'network');
+  else if (quest.id.includes('cars') || quest.id.includes('ev')) setActiveModal('garage', 'market');
+  else setActiveModal('garage', 'zones');
+}
+
+function setupUiEvents() {
+  document.addEventListener('pointerdown', () => unlockAudioOnGesture(), { passive: true });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && getState().runtime.activeModal && !getState().runtime.activeMiniGame) {
+      playSfx('click');
+      setActiveModal(null);
+    }
+  });
 
   document.addEventListener('click', async (e) => {
-    const target = e.target.closest('[data-action], [data-nav-tab]');
-    if (!target) return;
-
-    const navTab = target.getAttribute('data-nav-tab');
-    if (navTab) {
-      playSfx('click');
-      // Повторное нажатие на «Стройка» выключает режим стройки и возвращает к чистому обзору базы
-      if (navTab === 'construction' && getState().runtime.activeTab === 'construction') {
-        setActiveTab('territory');
-        return;
-      }
-      if (navTab === 'construction' && getState().runtime.selectedSlotIndex === null) {
-        const firstEmpty = getState().buildings.findIndex((b) => b === null);
-        setSelectedSlotIndex(firstEmpty >= 0 ? firstEmpty : 0);
-      }
-      setActiveTab(navTab);
-      if (navTab === 'stats') {
-        refreshLeaderboardData();
-      }
-      if (navTab === 'territory') {
-        tryShowInterstitialAd();
-      }
-      return;
-    }
-
-    const action = target.getAttribute('data-action');
-    if (!action) return;
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const action = el.getAttribute('data-action');
 
     switch (action) {
-      case 'close-drawer':
+      case 'open-hub': {
+        const hub = el.getAttribute('data-hub');
+        const sub = el.getAttribute('data-sub');
         playSfx('click');
-        setActiveTab('territory');
-        break;
-
-      case 'switch-tab': {
-        const tab = target.getAttribute('data-tab') || 'garage';
-        playSfx('click');
-        setActiveTab(tab);
-        break;
-      }
-
-      case 'start-tutorial-now': {
-        playSfx('service_done');
-        acceptTutorialWelcome();
-        syncTutorialWelcomeModal();
-        const step = getActiveTutorialStep();
-        if (step?.targetTab) {
-          setActiveTab(step.targetTab);
-        }
-        updateTopBarDom();
-        renderActivePanel();
-        break;
-      }
-
-      case 'skip-tutorial':
-        playSfx('click');
-        skipTutorial();
-        syncTutorialWelcomeModal();
-        updateTopBarDom();
-        renderActivePanel();
-        saveGame({ flushCloud: false });
-        showToast('Обучение пропущено. Повторить можно в разделе «Профиль».', 'info');
-        break;
-
-      case 'restart-tutorial':
-        playSfx('click');
-        restartTutorial();
-        syncTutorialWelcomeModal();
-        updateTopBarDom();
-        renderActivePanel();
-        break;
-
-      case 'dismiss-order-popup': {
-        const orderId = target.getAttribute('data-order-id');
-        removeIncomingOrderPopup(orderId);
-        break;
-      }
-
-      case 'accept-order-from-popup': {
-        const orderId = target.getAttribute('data-order-id');
-        const res = acceptOrderById(orderId, { manualClick: true });
-        removeIncomingOrderPopup(orderId);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
+        if (getState().runtime.activeModal === hub && !sub) {
+          setActiveModal(null);
+          tryShowInterstitialAd();
         } else {
-          showToast('Заказ принят! Машина выехала на маршрут.', 'good');
+          setActiveModal(hub, sub);
+          if (hub === 'empire') refreshLeaderboard();
         }
-        panelDirty = true;
         break;
       }
-
-      case 'open-orders-from-popup': {
-        const orderId = target.getAttribute('data-order-id');
-        removeIncomingOrderPopup(orderId);
+      case 'close-console':
         playSfx('click');
-        setActiveTab('orders');
+        setActiveModal(null);
+        tryShowInterstitialAd();
         break;
-      }
-
-      case 'toggle-pause': {
-        const nextManual = !getState().runtime.pauseReasons.manual;
-        setPauseReason('manual', nextManual);
-        updateTopBarDom();
+      case 'hub-subtab':
+        playSfx('click');
+        setActiveModal(el.getAttribute('data-hub'), el.getAttribute('data-sub'));
+        if (el.getAttribute('data-sub') === 'rank') refreshLeaderboard();
         break;
-      }
-
-      case 'zoom-in':
-        adjustCameraZoom(0.14);
+      case 'quest-card-click':
+        handleQuestCardShortcut();
         break;
-
-      case 'zoom-out':
-        adjustCameraZoom(-0.14);
+      case 'claim-login-streak':
+        claimLoginStreakReward();
+        renderHudAll();
         break;
-
-      case 'zoom-reset':
+      case 'open-bay-minigame':
+        openMiniGameForWaitingCar(el.getAttribute('data-car-id'));
+        break;
+      case 'toggle-mute':
+        updateSettings({ soundEnabled: !getState().settings.soundEnabled });
+        renderHudAll();
+        break;
+      case 'reset-cam':
+        playSfx('click');
         resetCameraView();
         break;
-
-      case 'yandex-login': {
-        const res = await openYandexAuthDialog();
-        if (!res.ok && res.reason) {
-          showToast(res.reason, 'warn');
-        } else if (res.ok) {
-          showToast('Вы успешно авторизованы через Яндекс ID!', 'good');
-          refreshLeaderboardData();
-        }
-        panelDirty = true;
+      case 'pause-sim':
+        playSfx('click');
+        setPauseReason('manual', !getState().runtime.pauseReasons.manual);
+        renderHudAll();
         break;
-      }
-
-      case 'manual-save': {
-        await saveGame({ flushCloud: true });
-        playSfx('service_done');
-        showToast(
-          getState().runtime.auth.isAuthorized
-            ? 'Сохранено локально и в облаке Яндекс ID!'
-            : 'Сохранено локально (войдите в Яндекс ID для облака)',
-          'good'
-        );
-        panelDirty = true;
+      case 'set-speed':
+        playSfx('click');
+        setSimSpeed(Number(el.getAttribute('data-speed')) || 1);
+        renderHudAll();
         break;
-      }
-
       case 'toggle-player-online': {
-        const carId = target.getAttribute('data-car-id') || null;
-        const res = togglePlayerDriverOnLine(carId);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
-        updateTopBarDom();
-        renderOrderPopupsDom();
-        break;
-      }
-
-      case 'player-drive-this': {
-        const carId = target.getAttribute('data-car-id');
-        if (getState().playerDriver.isOnLine) {
-          togglePlayerDriverOnLine();
-        }
-        const res = togglePlayerDriverOnLine(carId);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
-        updateTopBarDom();
-        renderOrderPopupsDom();
-        break;
-      }
-
-      case 'car-service': {
-        const carId = target.getAttribute('data-car-id');
-        const srv = target.getAttribute('data-service');
-        const season = getCurrentSeasonConfig();
-        const fallbackTire = season.id === 'winter' ? 'winter' : season.id === 'summer' ? 'summer' : 'allseason';
-        const chosenTire = selectedTireByCar[carId] || fallbackTire;
-        const res = startCarService(carId, srv, srv === 'tire_change' ? chosenTire : null);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
-        break;
-      }
-
-      case 'sell-car': {
-        const carId = target.getAttribute('data-car-id');
-        const res = sellCar(carId);
+        const res = togglePlayerDriverOnLine();
         if (!res.ok) showToast(res.reason, 'warn');
-        panelDirty = true;
+        renderHudAll();
+        consoleDirty = true;
         break;
       }
-
+      case 'drive-this-car': {
+        const res = togglePlayerDriverOnLine(el.getAttribute('data-car-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        renderHudAll();
+        break;
+      }
+      case 'upgrade-zone': {
+        const res = startZoneUpgrade(el.getAttribute('data-zone'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'send-car-bay': {
+        const carId = el.getAttribute('data-car-id');
+        const srv = el.getAttribute('data-service');
+        const res = sendCarToBay(carId, srv, srv === 'tire_change' ? selectedTireByCar[carId] || 'winter' : null);
+        if (!res.ok) showToast(res.reason, 'warn');
+        else if (res.manualWait) openMiniGameForWaitingCar(carId);
+        consoleDirty = true;
+        break;
+      }
+      case 'buy-new-car': {
+        const res = buyNewCar(el.getAttribute('data-key'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'buy-used-car': {
+        const res = buyUsedCar(el.getAttribute('data-offer-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'sell-car': {
+        const res = sellCar(el.getAttribute('data-car-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
       case 'accept-order': {
-        const orderId = target.getAttribute('data-order-id');
-        const res = acceptOrderById(orderId, { manualClick: true });
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
+        const res = acceptOrderById(el.getAttribute('data-order-id'), { manualClick: true });
+        if (!res.ok) showToast(res.reason, 'warn');
+        renderHudAll();
+        consoleDirty = true;
         break;
       }
-
-      case 'hire-candidate': {
-        const candId = target.getAttribute('data-candidate-id');
-        const res = hireDriverCandidate(candId);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
+      case 'toggle-auto-dispatch':
+        if (!isAutoDispatchUnlocked()) {
+          setActiveModal('staff', 'research');
+        } else {
+          playSfx('click');
+          updateSettings({ autoAssignOrders: getState().settings.autoAssignOrders === false });
         }
-        panelDirty = true;
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      case 'order-supply': {
+        const res = placeSupplyOrder(el.getAttribute('data-res'), el.getAttribute('data-batch'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
         break;
       }
-
+      case 'buy-research': {
+        const res = buyResearchUpgrade(el.getAttribute('data-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'upgrade-staff': {
+        const res = upgradeStaffRole(el.getAttribute('data-role'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'hire-driver': {
+        const res = hireDriverCandidate(el.getAttribute('data-cand-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
       case 'auto-assign-drivers':
         autoAssignDriversToCars();
-        panelDirty = true;
+        consoleDirty = true;
         break;
-
-      case 'rest-driver': {
-        const drvId = target.getAttribute('data-driver-id');
-        const res = sendDriverToRestNow(drvId);
-        if (!res.ok) showToast(res.reason, 'warn');
-        panelDirty = true;
+      case 'rest-driver':
+        sendDriverToRestNow(el.getAttribute('data-driver-id'));
+        consoleDirty = true;
         break;
-      }
-
       case 'fire-driver': {
-        const drvId = target.getAttribute('data-driver-id');
-        const res = fireDriver(drvId);
+        const res = fireDriver(el.getAttribute('data-driver-id'));
         if (!res.ok) showToast(res.reason, 'warn');
-        panelDirty = true;
+        consoleDirty = true;
         break;
       }
-
-      case 'buy-new-car': {
-        const key = target.getAttribute('data-catalog-key');
-        const res = buyNewCar(key);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
-        break;
-      }
-
-      case 'buy-used-car': {
-        const offerId = target.getAttribute('data-offer-id');
-        const res = buyUsedCar(offerId);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
-        break;
-      }
-
-      case 'pick-build-slot': {
-        const slot = Number(target.getAttribute('data-slot'));
-        playSfx('click');
-        setSelectedSlotIndex(slot);
-        renderActivePanel();
-        break;
-      }
-
-      case 'build-slot': {
-        const slot = Number(target.getAttribute('data-slot'));
-        const btype = target.getAttribute('data-btype');
-        const res = startBuildInSlot(slot, btype);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
-        break;
-      }
-
-      case 'upgrade-slot': {
-        const slot = Number(target.getAttribute('data-slot'));
-        const res = startUpgradeInSlot(slot);
-        if (!res.ok) {
-          playSfx('warning');
-          showToast(res.reason, 'warn');
-        }
-        panelDirty = true;
-        break;
-      }
-
-      case 'demolish-slot': {
-        const slot = Number(target.getAttribute('data-slot'));
-        const res = demolishBuildingInSlot(slot);
+      case 'upgrade-marketing': {
+        const res = upgradeMarketingChannel(el.getAttribute('data-id'));
         if (!res.ok) showToast(res.reason, 'warn');
-        panelDirty = true;
+        consoleDirty = true;
         break;
       }
-
-      case 'claim-daily-task': {
-        const taskId = target.getAttribute('data-task-id');
-        const res = claimDailyTaskReward(taskId);
+      case 'take-loan': {
+        const res = takeBankLoan(el.getAttribute('data-id'));
         if (!res.ok) showToast(res.reason, 'warn');
-        panelDirty = true;
+        consoleDirty = true;
         break;
       }
-
-      case 'claim-login-streak': {
-        const res = claimLoginStreakReward();
+      case 'repay-loan': {
+        const res = repayLoanEarly(el.getAttribute('data-id'));
         if (!res.ok) showToast(res.reason, 'warn');
-        panelDirty = true;
-        updateTopBarDom();
+        consoleDirty = true;
         break;
       }
-
-      case 'ad-boost-revenue': {
-        const res = await activateRewardedRevenueBoost();
-        if (!res.ok && res.reason) showToast(res.reason, 'warn');
-        panelDirty = true;
-        updateTopBarDom();
+      case 'bank-deposit': {
+        const res = depositToBank(Number(el.getAttribute('data-amt')));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
         break;
       }
-
-      case 'ad-instant-repair': {
-        const carId = target.getAttribute('data-car-id') || null;
-        const res = await activateRewardedInstantRepair(carId);
-        if (!res.ok && res.reason) showToast(res.reason, 'warn');
-        panelDirty = true;
+      case 'bank-withdraw': {
+        const res = withdrawFromBank('all');
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
         break;
       }
-
-      case 'ad-speedup-build': {
-        const res = await activateRewardedBuildSpeedup();
-        if (!res.ok && res.reason) showToast(res.reason, 'warn');
-        panelDirty = true;
+      case 'upgrade-branch': {
+        const res = upgradeBranch(el.getAttribute('data-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
         break;
       }
-
       case 'do-prestige': {
         const res = await executePrestigeReset();
         if (!res.ok) showToast(res.reason, 'warn');
-        else showToast(`Престиж выполнен! Получено очков: +${res.gainedPoints}`, 'good');
-        panelDirty = true;
+        consoleDirty = true;
         break;
       }
-
-      case 'refresh-leaderboard':
-        playSfx('click');
-        await refreshLeaderboardData();
+      case 'buy-iap': {
+        const res = await buyIapProduct(el.getAttribute('data-id'));
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        consoleDirty = true;
         break;
-
+      }
+      case 'ad-cash-grant': {
+        const res = await activateRewardedCashGrant();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'ad-boost-rev': {
+        const res = await activateRewardedRevenueBoost();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'ad-supply-drop': {
+        const res = await activateRewardedSupplyDrop();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'ad-instant-repair': {
+        const res = await activateRewardedInstantRepair();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'ad-speedup-build': {
+        const ad = await showRewardedVideoAd();
+        if (!ad.rewarded) showToast(ad.reason, 'warn');
+        else applyAdSpeedupToConstructions();
+        consoleDirty = true;
+        break;
+      }
+      case 'refresh-lb':
+        await refreshLeaderboard();
+        break;
+      case 'yandex-login': {
+        const res = await openYandexAuthDialog();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        else if (res.ok) showToast(L('Яндекс ID подключён', 'Yandex ID connected'), 'good');
+        consoleDirty = true;
+        break;
+      }
+      case 'manual-save':
+        await saveGame({ flushCloud: true });
+        showToast(L('Прогресс сохранён', 'Progress saved'), 'good');
+        break;
+      case 'set-lang':
+        updateSettings({ lang: el.getAttribute('data-lang') });
+        await saveGame({ flushCloud: false });
+        renderHudAll();
+        renderSideConsole();
+        break;
+      case 'toggle-low-gfx':
+        updateSettings({ lowGraphics: !getState().settings.lowGraphics });
+        consoleDirty = true;
+        break;
       case 'hard-reset': {
-        if (target.dataset.confirming !== '1') {
-          target.dataset.confirming = '1';
-          target.textContent = '⚠️ Нажмите ещё раз для полного сброса';
-          setTimeout(() => {
-            if (target.isConnected) {
-              target.dataset.confirming = '0';
-              target.textContent = '🗑️ Начать новую игру с нуля';
-            }
-          }, 4000);
+        if (el.dataset.confirm !== '1') {
+          el.dataset.confirm = '1';
+          el.textContent = L('Нажмите повторно для полного сброса', 'Tap again to confirm reset');
           return;
         }
-        activeOrderPopups.length = 0;
-        renderOrderPopupsDom();
         resetStateForNewGame({ preserveMeta: false });
         generateUsedCarOffers();
-        generateDailyTasksForDay(1);
         await saveGame({ flushCloud: true });
-        syncTutorialWelcomeModal();
-        showToast('Начата новая игра!', 'info');
-        panelDirty = true;
+        setActiveModal(null);
+        showToast(L('Новая смена открыта', 'New game started'), 'good');
         break;
       }
-
       default:
         break;
+    }
+
+    if (consoleDirty) renderSideConsole();
+  });
+
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    const act = t.getAttribute('data-action');
+    if (act === 'price-offset') {
+      setClassFareOffset(t.getAttribute('data-class'), Number(t.value));
+      renderSideConsole();
+    } else if (act === 'park-commission') {
+      setParkCommission(Number(t.value));
+      renderSideConsole();
     }
   });
 
   document.addEventListener('change', (e) => {
-    const target = e.target;
-    const action = target.getAttribute('data-action');
-    if (!action) return;
-
-    if (action === 'select-tire-type') {
-      const carId = target.getAttribute('data-car-id');
-      selectedTireByCar[carId] = target.value;
-      panelDirty = true;
-      renderActivePanel();
-    } else if (action === 'assign-driver-car') {
-      const drvId = target.getAttribute('data-driver-id');
-      const res = assignDriverToCar(drvId, target.value || null);
-      if (!res.ok) showToast(res.reason, 'warn');
-      panelDirty = true;
-      renderActivePanel();
-    } else if (action === 'toggle-sound') {
-      updateSettings({ soundEnabled: target.checked });
-    } else if (action === 'toggle-order-popups') {
-      updateSettings({ orderPopupsEnabled: target.checked });
-      if (!target.checked) {
-        activeOrderPopups.length = 0;
-      }
-      renderOrderPopupsDom();
-    } else if (action === 'toggle-auto-orders') {
-      updateSettings({ autoAssignOrders: target.checked });
-      panelDirty = true;
+    const t = e.target;
+    const act = t.getAttribute('data-action');
+    if (act === 'pick-tire') {
+      selectedTireByCar[t.getAttribute('data-car-id')] = t.value;
+    } else if (act === 'assign-driver') {
+      assignDriverToCar(t.getAttribute('data-driver-id'), t.value || null);
+      renderSideConsole();
     }
   });
-}
-
-function buildNavBarsDom() {
-  const sideNav = document.getElementById('desktop-side-nav');
-  const bottomNav = document.getElementById('mobile-bottom-nav');
-
-  const html = NAV_ITEMS.map(
-    (item) => `
-      <button class="nav-btn" data-nav-tab="${item.id}">
-        <span class="nav-icon">${item.icon}</span>
-        <span class="nav-label">${item.label}</span>
-        ${
-          item.id === 'orders' || item.id === 'achievements'
-            ? `<span class="nav-badge" data-nav-badge="${item.id}" style="display:none"></span>`
-            : ''
-        }
-      </button>
-    `
-  ).join('');
-
-  if (sideNav) sideNav.innerHTML = html;
-  if (bottomNav) bottomNav.innerHTML = html;
 }
 
 export function initUi() {
-  buildNavBarsDom();
-  setupDelegatedEvents();
+  setupUiEvents();
 
-  const markDirty = () => {
-    panelDirty = true;
-  };
-
-  subscribe('tab_changed', () => {
-    renderActivePanel();
-    resizeTerritoryCanvas();
+  subscribe('modal_changed', () => {
+    renderHudAll();
+    renderSideConsole();
   });
 
-  subscribe('canvas_slot_clicked', ({ slotIndex }) => {
-    if (getState().runtime.activeTab !== 'construction') return;
-    playSfx('click');
-    setSelectedSlotIndex(slotIndex);
-    renderActivePanel();
+  subscribe('orders_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
   });
 
-  subscribe('orders_changed', (payload) => {
-    markDirty();
-    if (payload?.action === 'add' && payload.order && !payload.silent) {
-      enqueueIncomingOrderPopup(payload.order);
-    } else if (payload?.action === 'remove' && payload.order) {
-      removeIncomingOrderPopup(payload.order.id);
-    }
+  subscribe('season_changed', ({ seasonIndex }) => {
+    const s = getCurrentSeasonConfig(seasonIndex);
+    const tip = s.id === 'winter'
+      ? L('Наступила зима — переобуйте авто в зимние шины!', 'Winter arrived — equip winter tires!')
+      : `${L('Новый сезон:', 'New season:')} ${L(s.ru, s.en)}`;
+    showToast(tip, s.id === 'winter' ? 'warn' : 'good');
+    renderHudAll();
   });
 
-  subscribe('tutorial_completed', () => {
-    playSfx('achievement');
-    showToast('🎉 Обучение завершено! Теперь развивайте таксопарк до 10 000 000 ₽!', 'good');
+  onLangChange(() => {
+    renderHudAll();
+    renderSideConsole();
   });
 
-  subscribe('cars_changed', markDirty);
-  subscribe('car_service_started', markDirty);
-  subscribe('car_service_completed', markDirty);
-  subscribe('drivers_changed', markDirty);
-  subscribe('player_driver_changed', markDirty);
-  subscribe('buildings_changed', markDirty);
-  subscribe('building_completed', markDirty);
-  subscribe('trips_changed', markDirty);
-  subscribe('daily_tasks_changed', markDirty);
-  subscribe('achievement_unlocked', markDirty);
-  subscribe('auth_changed', () => {
-    updateTopBarDom();
-    markDirty();
-  });
-  subscribe('tutorial_changed', () => {
-    updateTopBarDom();
-    markDirty();
-  });
-  subscribe('season_changed', ({ season }) => {
-    showToast(`${season.icon} Наступил новый сезон: ${season.name}!`, 'info');
-  });
-  subscribe('aggregator_blocked', ({ durationSec }) => {
-    showToast(`⛔ Рейтинг ниже 3.0! Агрегатор заблокировал заказы на ${durationSec} сек.`, 'bad');
-  });
-
-  updateTopBarDom();
-  renderActivePanel();
-  renderOrderPopupsDom();
+  renderHudAll();
+  renderSideConsole();
 }
 
-export function tickUi(dtSec) {
-  // Таймеры жизни всплывающих уведомлений о новых заказах
-  if (activeOrderPopups.length > 0 && !getState().runtime.isPaused) {
-    let changedPopup = false;
-    for (let i = activeOrderPopups.length - 1; i >= 0; i -= 1) {
-      activeOrderPopups[i].ageSec += dtSec;
-      const stillInQueue = getState().orders.some((o) => o.id === activeOrderPopups[i].orderId);
-      if (!stillInQueue || activeOrderPopups[i].ageSec >= activeOrderPopups[i].ttlSec) {
-        activeOrderPopups.splice(i, 1);
-        changedPopup = true;
-      }
-    }
-    if (changedPopup || hudTickerSec >= 0.35) {
-      orderPopupsDirty = true;
-    }
-  }
-
-  hudTickerSec += dtSec;
-  if (orderPopupsDirty) {
-    renderOrderPopupsDom();
-  }
-
-  if (hudTickerSec < 0.35 && !panelDirty) return;
-
-  const shouldRefreshLiveTab =
-    hudTickerSec >= 0.75 &&
-    ['orders', 'garage', 'construction', 'drivers', 'stats', 'territory'].includes(
-      getState().runtime.activeTab
-    );
-
-  const activeElTag = document.activeElement?.tagName;
-  const selectFocused = activeElTag === 'SELECT';
+export function tickUi(realDtSec) {
+  hudTickerSec += realDtSec;
+  if (hudTickerSec < 0.35 && !consoleDirty) return;
 
   if (hudTickerSec >= 0.35) {
     hudTickerSec = 0;
-    updateTopBarDom();
+    renderHudAll();
   }
 
-  if ((panelDirty || shouldRefreshLiveTab) && !selectFocused) {
-    renderActivePanel();
+  const focusedTag = document.activeElement?.tagName;
+  const interactingInput = focusedTag === 'SELECT' || focusedTag === 'INPUT';
+  if (getState().runtime.activeModal && !interactingInput) {
+    renderSideConsole();
   }
 }

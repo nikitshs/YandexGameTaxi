@@ -1,7 +1,8 @@
 // js/main.js
-// Точка входа, фиксированный игровой цикл (accumulator 100 мс), автосохранение и обработка сворачивания
+// Точка входа v2: фиксированный игровой цикл со скоростями 1x / 2x / 4x, Three.js 3D-сцена, тактильные посты и Yandex SDK v2
 
 import { CONFIG } from './config.js';
+import { L } from './i18n.js';
 import {
   getState,
   setPauseReason,
@@ -11,6 +12,8 @@ import { tickGameTime } from './time.js';
 import { initAudio, syncAudioMuteState } from './audio.js';
 import { initEconomy } from './economy.js';
 import { tickBuildings } from './buildings.js';
+import { tickWarehouse } from './warehouse.js';
+import { tickBranches } from './tycoon.js';
 import { tickCars, ensureUsedMarketPopulated } from './cars.js';
 import { tickDrivers, ensureDriverCandidatesPopulated } from './drivers.js';
 import { initTasksAndProgression } from './tasks.js';
@@ -18,22 +21,16 @@ import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
 import { initYandexSdk, notifyLoadingReady } from './sdk.js';
 import { loadInitialGameSave, saveGame } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
-import { initUi, tickUi } from './ui.js';
+import { initMiniGames, tickMiniGames } from './minigames.js';
+import { initUi, tickUi, showToast } from './ui.js';
 
 let lastFrameTimestamp = 0;
 let accumulatorMs = 0;
 let autosaveTimerSec = 0;
 
 function setupBrowserModerationGuards() {
-  // Требование модерации Яндекс Игр: запрет контекстного меню и перетаскивания элементов
-  document.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-  });
-
-  document.addEventListener('dragstart', (e) => {
-    e.preventDefault();
-  });
-
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('dragstart', (e) => e.preventDefault());
   document.addEventListener('selectstart', (e) => {
     const tag = e.target?.tagName;
     if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') {
@@ -43,7 +40,6 @@ function setupBrowserModerationGuards() {
 }
 
 function setupLifecycleAndVisibilityHandlers() {
-  // Никакого офлайн-прогресса: при потере фокуса или закрытии вкладки ставим паузу и сохраняем сейв
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       setPauseReason('hidden', true);
@@ -80,38 +76,30 @@ function setupLifecycleAndVisibilityHandlers() {
 
 function stepFixedSimulation(dtSec) {
   const { dtGameHours } = tickGameTime(dtSec);
-  tickBuildings(dtSec);
+  tickBuildings(dtSec, dtGameHours);
+  tickWarehouse(dtSec, dtGameHours);
+  tickBranches(dtGameHours);
   tickCars(dtSec);
   tickDrivers(dtSec, dtGameHours);
   tickOrdersAndTrips(dtSec, dtGameHours);
-  tickFloatingFeedbacks(dtSec);
-
-  autosaveTimerSec += dtSec;
-  if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
-    autosaveTimerSec = 0;
-    saveGame({ flushCloud: false });
-  }
 }
 
 function gameLoop(nowMs) {
-  if (!lastFrameTimestamp) {
-    lastFrameTimestamp = nowMs;
-  }
+  if (!lastFrameTimestamp) lastFrameTimestamp = nowMs;
 
   let rawDeltaMs = nowMs - lastFrameTimestamp;
   lastFrameTimestamp = nowMs;
 
-  // Защита от spiral of death при подвисании вкладки
-  if (rawDeltaMs > CONFIG.SIMULATION.MAX_FRAME_DT_MS) {
-    rawDeltaMs = CONFIG.SIMULATION.MAX_FRAME_DT_MS;
-  }
-  if (rawDeltaMs < 0) {
-    rawDeltaMs = 0;
-  }
+  if (rawDeltaMs > CONFIG.SIMULATION.MAX_FRAME_DT_MS) rawDeltaMs = CONFIG.SIMULATION.MAX_FRAME_DT_MS;
+  if (rawDeltaMs < 0) rawDeltaMs = 0;
 
+  const realDtSec = rawDeltaMs / 1000;
   const state = getState();
+
   if (!state.runtime.isPaused) {
-    accumulatorMs += rawDeltaMs;
+    const speedMult = state.runtime.simSpeed || 1;
+    accumulatorMs += rawDeltaMs * speedMult;
+
     let steps = 0;
     while (
       accumulatorMs >= CONFIG.SIMULATION.FIXED_DT_MS &&
@@ -124,13 +112,20 @@ function gameLoop(nowMs) {
     if (steps >= CONFIG.SIMULATION.MAX_STEPS_PER_FRAME) {
       accumulatorMs = 0;
     }
+
+    tickFloatingFeedbacks(realDtSec);
+    autosaveTimerSec += realDtSec;
+    if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
+      autosaveTimerSec = 0;
+      saveGame({ flushCloud: false });
+    }
   } else {
     accumulatorMs = 0;
   }
 
-  const frameSec = rawDeltaMs / 1000;
-  renderTerritoryFrame(frameSec);
-  tickUi(frameSec);
+  tickMiniGames(realDtSec);
+  renderTerritoryFrame(realDtSec);
+  tickUi(realDtSec);
 
   window.requestAnimationFrame(gameLoop);
 }
@@ -141,20 +136,19 @@ async function bootstrapGame() {
   initEconomy();
 
   await initYandexSdk();
-  await loadInitialGameSave();
+  const saveRes = await loadInitialGameSave();
 
   ensureUsedMarketPopulated();
   ensureDriverCandidatesPopulated();
   initTasksAndProgression();
 
-  // На старте кладем 1 заказ тихо и ставим быстрый приход следующего, чтобы игрок сразу увидел живое уведомление
   if (getState().orders.length === 0) {
     spawnSingleOrder({ silent: true });
-    getState().orderSpawnTimerSec = 1.6;
+    getState().orderSpawnTimerSec = 1.8;
   }
 
-  const canvasEl = document.getElementById('territory-canvas');
-  initRenderer(canvasEl);
+  initRenderer(document.getElementById('territory-canvas'));
+  initMiniGames();
   initUi();
   setupLifecycleAndVisibilityHandlers();
 
@@ -164,12 +158,14 @@ async function bootstrapGame() {
   const bootLoader = document.getElementById('boot-loader');
   if (bootLoader) {
     bootLoader.classList.add('hidden');
-    setTimeout(() => bootLoader.remove(), 350);
+    setTimeout(() => bootLoader.remove(), 320);
   }
 
-  // Сообщаем Яндекс Играм, что игра полностью загружена и готова к взаимодействию
-  notifyLoadingReady();
+  if (saveRes.loaded) {
+    showToast(L('Прогресс загружен ✅', 'Progress loaded ✅'), 'good');
+  }
 
+  notifyLoadingReady();
   lastFrameTimestamp = performance.now();
   window.requestAnimationFrame(gameLoop);
 }

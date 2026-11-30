@@ -1,5 +1,5 @@
 // js/economy.js
-// Экономические расчёты: множители выручки, стоимость автопарка, суточный upkeep и P&L отчётность
+// Экономические расчёты v2: множители дохода, полная капитализация сети и базы, полуночный расчёт и P&L
 
 import { CONFIG } from './config.js';
 import {
@@ -11,110 +11,92 @@ import {
   pushFloatingFeedback,
   subscribe
 } from './state.js';
+import { L, formatNumber } from './i18n.js';
+import { calculateCarValuation } from './cars.js';
+import { calculateZonesValuation } from './buildings.js';
+import { calculateWarehouseValuation } from './warehouse.js';
+import { getNetworkSummary, hasResearch, processMidnightBankRollover } from './tycoon.js';
 
 export function formatRubles(amount) {
   const num = Math.round(Number(amount) || 0);
   const sign = num < 0 ? '−' : '';
-  const formatted = Math.abs(num)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return `${sign}${formatted} ₽`;
+  return `${sign}${formatNumber(Math.abs(num))} ₽`;
 }
 
 export function isAdRevenueBoostActive(nowTimestamp = Date.now()) {
-  const state = getState();
-  return state.adBoosts.untilTimestamp > nowTimestamp;
+  return getState().adBoosts.untilTimestamp > nowTimestamp;
 }
 
 export function getAdBoostRemainingSec(nowTimestamp = Date.now()) {
-  const state = getState();
-  const remMs = state.adBoosts.untilTimestamp - nowTimestamp;
+  const remMs = getState().adBoosts.untilTimestamp - nowTimestamp;
   return remMs > 0 ? Math.ceil(remMs / 1000) : 0;
 }
 
 export function getPrestigeRevenueMultiplier() {
-  const state = getState();
-  return 1 + state.prestigePoints * CONFIG.PROGRESSION.PRESTIGE.REVENUE_BONUS_PER_POINT;
+  return 1 + getState().prestigePoints * CONFIG.PROGRESSION.PRESTIGE.REVENUE_BONUS_PER_POINT;
 }
 
 export function getTotalRevenueMultiplier(nowTimestamp = Date.now()) {
+  const state = getState();
   const prestigeMult = getPrestigeRevenueMultiplier();
-  const adMult = isAdRevenueBoostActive(nowTimestamp)
-    ? CONFIG.PROGRESSION.REWARDED_AD.REVENUE_MULTIPLIER
-    : 1.0;
-  return Math.round(prestigeMult * adMult * 100) / 100;
-}
-
-export function calculateCarValuation(car) {
-  if (!car) return 0;
-  const conditionFactor = 0.35 + 0.65 * (car.condition / 100);
-  const brokenFactor = car.isBroken ? 0.65 : 1.0;
-  const baseVal = car.purchasePrice * CONFIG.CARS.DEPRECIATION_FACTOR_FOR_VALUATION;
-  return Math.round(baseVal * conditionFactor * brokenFactor);
-}
-
-export function calculateBuildingsValuation(buildings = getState().buildings) {
-  let total = 0;
-  for (const b of buildings) {
-    if (!b) continue;
-    total += Math.round((b.investedCost || 0) * CONFIG.ECONOMY.BUILDING_RESALE_VALUATION_FACTOR);
-  }
-  return total;
+  const netMult = 1 + getNetworkSummary().revenueBonus;
+  const vipIapMult = state.purchases?.vipMagnate ? 1.25 : 1.0;
+  const contractMult = hasResearch('vip_contracts') ? 1.15 : 1.0;
+  const adMult = isAdRevenueBoostActive(nowTimestamp) ? CONFIG.PROGRESSION.REWARDED_AD.REVENUE_MULTIPLIER : 1.0;
+  return Math.round(prestigeMult * netMult * vipIapMult * contractMult * adMult * 100) / 100;
 }
 
 export function calculateParkValuation() {
   const state = getState();
   let carsSum = 0;
-  for (const car of state.cars) {
-    carsSum += calculateCarValuation(car);
-  }
-  const buildingsSum = calculateBuildingsValuation(state.buildings);
-  return Math.max(0, Math.round(state.money + carsSum + buildingsSum));
+  for (const c of state.cars) carsSum += calculateCarValuation(c);
+
+  const zonesSum = calculateZonesValuation();
+  const stockSum = calculateWarehouseValuation();
+  const netSum = Math.round(getNetworkSummary().totalInvested * 0.85);
+  const deposit = state.bank.depositBalance || 0;
+  const debt = state.bank.activeLoans.reduce((s, l) => s + (l.remainingAmount || 0), 0);
+
+  return Math.max(0, Math.round(state.money + carsSum + zonesSum + stockSum + netSum + deposit - debt));
 }
 
 export function calculateDailyUpkeepTotal() {
-  const state = getState();
-  let sum = 0;
-  for (const car of state.cars) {
-    sum += car.dailyUpkeep || 0;
-  }
-  return sum;
-}
-
-export function canAfford(cost) {
-  return getState().money >= Math.round(cost);
+  return getState().cars.reduce((s, c) => s + (c.dailyUpkeep || 0), 0);
 }
 
 export function getDailyPnLSummary(stats = getState().dailyStats) {
-  const totalIncome = stats.revenue + stats.bonuses;
+  const totalIncome = stats.revenue + (stats.branchIncome || 0) + stats.bonuses;
   const operatingExpenses =
     stats.fuel +
+    (stats.supplies || 0) +
     stats.wash +
     stats.salaries +
     stats.repairs +
-    stats.upkeep;
+    stats.upkeep +
+    (stats.loanPayments || 0);
   const capexExpenses = stats.construction + stats.carPurchases;
   const totalExpenses = operatingExpenses + capexExpenses;
-  const operatingProfit = totalIncome - operatingExpenses;
-  const netCashflow = totalIncome - totalExpenses;
 
   return {
     day: stats.day,
     revenue: stats.revenue,
+    branchIncome: stats.branchIncome || 0,
     bonuses: stats.bonuses,
     totalIncome,
     fuel: stats.fuel,
+    supplies: stats.supplies || 0,
     wash: stats.wash,
     salaries: stats.salaries,
     repairs: stats.repairs,
     upkeep: stats.upkeep,
+    loanPayments: stats.loanPayments || 0,
     construction: stats.construction,
     carPurchases: stats.carPurchases,
     operatingExpenses,
     capexExpenses,
     totalExpenses,
-    operatingProfit,
-    netCashflow,
+    operatingProfit: totalIncome - operatingExpenses,
+    netCashflow: totalIncome - totalExpenses,
     ordersCompleted: stats.ordersCompleted,
     ordersBroken: stats.ordersBroken,
     hourlyNet: stats.hourlyNet
@@ -130,22 +112,19 @@ export function processMidnightUpkeepAndRollover(newDay) {
       adjustMoney(-totalUpkeep, 'upkeep', { day: newDay - 1 });
       setUnpaidUpkeepState(0, false);
     } else {
-      if (state.money > 0) {
-        adjustMoney(-state.money, 'upkeep', { partial: true, day: newDay - 1 });
-      }
-      const nextUnpaidDays = state.unpaidUpkeepDays + 1;
-      setUnpaidUpkeepState(nextUnpaidDays, true);
+      if (state.money > 0) adjustMoney(-state.money, 'upkeep', { partial: true });
+      setUnpaidUpkeepState(state.unpaidUpkeepDays + 1, true);
       applyDirectRatingPenalty(CONFIG.ECONOMY.UNPAID_UPKEEP_RATING_PENALTY);
       pushFloatingFeedback({
-        text: `Просрочка содержания! −${CONFIG.ECONOMY.UNPAID_UPKEEP_RATING_PENALTY}★`,
-        subtext: 'Машины простаивают без средств',
-        color: '#ef5350'
+        text: L('⚠️ Долг по содержанию автопарка!', '⚠️ Unpaid daily fleet upkeep!'),
+        color: '#ef4444'
       });
     }
   } else {
     setUnpaidUpkeepState(0, false);
   }
 
+  processMidnightBankRollover();
   archiveAndResetDailyStats(newDay);
 }
 

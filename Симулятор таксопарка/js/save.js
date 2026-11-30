@@ -1,5 +1,5 @@
 // js/save.js
-// Сериализация, миграции версий, синхронизация локального сейва с облаком Яндекс ID и серия входов
+// Сериализация v2, мягкая миграция старых сейвов v1, облако Яндекс ID и ежедневный бонус входа
 
 import { CONFIG } from './config.js';
 import {
@@ -7,20 +7,25 @@ import {
   hydrateStateFromSave,
   setLoginStreakState,
   setAuthRuntimeState,
+  updateSettings,
   pushFloatingFeedback,
   emitEvent
 } from './state.js';
+import { L } from './i18n.js';
 import { calculateParkValuation } from './economy.js';
 import {
   isYandexAuthorized,
   getServerTimestamp,
+  getSdkDetectedLang,
   readLocalRaw,
   writeLocalRaw,
   fetchCloudSaveObject,
   pushCloudSaveObject,
   submitParkValuationLeaderboard,
+  reconcilePendingYandexPurchases,
   registerOnAuthSuccess
 } from './sdk.js';
+import { grantEntitlementFromProduct } from './tasks.js';
 
 function deepCloneJson(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -28,22 +33,17 @@ function deepCloneJson(obj) {
 
 export function formatCalendarDateKey(timestampMs = getServerTimestamp()) {
   const d = new Date(timestampMs);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function diffCalendarDays(prevDateStr, currentDateStr) {
   if (!prevDateStr || typeof prevDateStr !== 'string') return null;
-  const partsPrev = prevDateStr.split('-').map(Number);
-  const partsCurr = currentDateStr.split('-').map(Number);
-  if (partsPrev.length !== 3 || partsCurr.length !== 3) return null;
-
-  const utcPrev = Date.UTC(partsPrev[0], partsPrev[1] - 1, partsPrev[2]);
-  const utcCurr = Date.UTC(partsCurr[0], partsCurr[1] - 1, partsCurr[2]);
+  const p = prevDateStr.split('-').map(Number);
+  const c = currentDateStr.split('-').map(Number);
+  if (p.length !== 3 || c.length !== 3) return null;
+  const utcPrev = Date.UTC(p[0], p[1] - 1, p[2]);
+  const utcCurr = Date.UTC(c[0], c[1] - 1, c[2]);
   if (!Number.isFinite(utcPrev) || !Number.isFinite(utcCurr)) return null;
-
   return Math.round((utcCurr - utcPrev) / 86400000);
 }
 
@@ -56,7 +56,14 @@ export function serializeState(state = getState()) {
     lastRatings: state.lastRatings,
     cars: state.cars,
     drivers: state.drivers,
-    buildings: state.buildings,
+    zones: state.zones,
+    warehouse: state.warehouse,
+    staff: state.staff,
+    pricing: state.pricing,
+    research: state.research,
+    marketing: state.marketing,
+    bank: state.bank,
+    branches: state.branches,
     orders: state.orders,
     activeTrips: state.activeTrips,
     gameTime: state.gameTime,
@@ -66,18 +73,18 @@ export function serializeState(state = getState()) {
     playerDriver: state.playerDriver,
     usedCarMarket: state.usedCarMarket,
     driverCandidates: state.driverCandidates,
-    dailyTasks: state.dailyTasks,
+    quest: state.quest,
     achievements: state.achievements,
     loginStreak: state.loginStreak,
     lastLoginDate: state.lastLoginDate,
     pendingLoginReward: state.pendingLoginReward,
     prestigePoints: state.prestigePoints,
+    purchases: state.purchases,
     adBoosts: {
-      untilTimestamp: state.adBoosts?.untilTimestamp || 0
+      untilTimestamp: state.adBoosts?.untilTimestamp || 0,
+      nextCashAdTimestamp: state.adBoosts?.nextCashAdTimestamp || 0
     },
-    tutorial: state.tutorial,
     settings: state.settings,
-    permanentWinterTiresUnlocked: state.permanentWinterTiresUnlocked,
     unpaidUpkeepDays: state.unpaidUpkeepDays,
     upkeepHalted: state.upkeepHalted,
     aggregatorBlockRemainingSec: state.aggregatorBlockRemainingSec,
@@ -88,35 +95,28 @@ export function serializeState(state = getState()) {
 
 export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object') return null;
-
   const migrated = { ...raw };
-  let ver = Number(migrated.version) || 0;
+  const ver = Number(migrated.version) || 1;
 
-  // Миграция v0 -> v1 (на случай ранних/неполных структур)
-  if (ver < 1) {
-    migrated.version = 1;
-    if (!migrated.gameTime || typeof migrated.gameTime !== 'object') {
-      migrated.gameTime = {
-        day: CONFIG.INITIAL.START_DAY,
-        seasonIndex: CONFIG.INITIAL.START_SEASON_INDEX,
-        minuteOfDay: CONFIG.INITIAL.START_MINUTE_OF_DAY
-      };
+  // Миграция v1 -> v2: переносим капитал, машины, водителей, престиж и серию входов в новую архитектуру 3D-базы
+  if (ver < 2) {
+    const validStatuses = ['idle', 'on_trip'];
+    if (Array.isArray(migrated.cars)) {
+      for (const c of migrated.cars) {
+        if (!validStatuses.includes(c.status)) {
+          c.status = 'idle';
+          c.serviceTask = null;
+        }
+      }
     }
-    if (!Array.isArray(migrated.buildings) || migrated.buildings.length !== CONFIG.INITIAL.BUILDING_SLOTS) {
-      migrated.buildings = new Array(CONFIG.INITIAL.BUILDING_SLOTS).fill(null);
-    }
-    if (!migrated.adBoosts || typeof migrated.adBoosts !== 'object') {
-      migrated.adBoosts = { untilTimestamp: 0 };
-    }
-    ver = 1;
+    delete migrated.buildings;
+    delete migrated.dailyTasks;
+    delete migrated.tutorial;
+    migrated.version = CONFIG.SAVE_VERSION;
   }
 
-  // Защита целостности массивов
-  if (!Array.isArray(migrated.cars) || migrated.cars.length === 0) {
-    return null;
-  }
+  if (!Array.isArray(migrated.cars) || migrated.cars.length === 0) return null;
   if (!Array.isArray(migrated.drivers)) migrated.drivers = [];
-  if (!Array.isArray(migrated.lastRatings)) migrated.lastRatings = [];
   if (!Array.isArray(migrated.orders)) migrated.orders = [];
   if (!Array.isArray(migrated.activeTrips)) migrated.activeTrips = [];
 
@@ -127,14 +127,11 @@ export function migrateSaveData(raw) {
 function evaluateSaveProgressScore(saveObj) {
   if (!saveObj) return -1;
   const prestige = (Number(saveObj.prestigePoints) || 0) * 100000000;
-  const trips = (Number(saveObj.lifetimeStats?.totalTripsCompleted) || 0) * 500;
-  const carsScore = (Array.isArray(saveObj.cars) ? saveObj.cars.length : 0) * 5000;
-  const buildingsScore = (Array.isArray(saveObj.buildings)
-    ? saveObj.buildings.filter(Boolean).length
-    : 0) * 15000;
+  const trips = (Number(saveObj.lifetimeStats?.totalTripsCompleted) || 0) * 600;
+  const carsScore = (Array.isArray(saveObj.cars) ? saveObj.cars.length : 0) * 6000;
+  const questScore = (Number(saveObj.quest?.index) || 0) * 4000;
   const dayScore = (Number(saveObj.gameTime?.day) || 1) * 200;
-  const moneyScore = Math.min(500000, Math.floor((Number(saveObj.money) || 0) / 100));
-  return prestige + trips + carsScore + buildingsScore + dayScore + moneyScore;
+  return prestige + trips + carsScore + questScore + dayScore;
 }
 
 function chooseBestSave(localSave, cloudSave) {
@@ -144,93 +141,60 @@ function chooseBestSave(localSave, cloudSave) {
 
   const cloudScore = evaluateSaveProgressScore(cloudSave);
   const localScore = evaluateSaveProgressScore(localSave);
-
-  if (cloudScore > localScore) {
-    return { chosen: cloudSave, source: 'cloud' };
+  if (cloudScore !== localScore) {
+    return cloudScore > localScore ? { chosen: cloudSave, source: 'cloud' } : { chosen: localSave, source: 'local' };
   }
-  if (localScore > cloudScore) {
-    return { chosen: localSave, source: 'local' };
-  }
-
-  const cloudTs = Number(cloudSave.savedAtTimestamp) || 0;
-  const localTs = Number(localSave.savedAtTimestamp) || 0;
-  return cloudTs >= localTs
+  return (Number(cloudSave.savedAtTimestamp) || 0) >= (Number(localSave.savedAtTimestamp) || 0)
     ? { chosen: cloudSave, source: 'cloud' }
     : { chosen: localSave, source: 'local' };
 }
 
 function readAndMigrateLocalSave() {
-  const rawStr = readLocalRaw(CONFIG.STORAGE_KEY);
+  const rawStr = readLocalRaw(CONFIG.STORAGE_KEY) || readLocalRaw(CONFIG.LEGACY_STORAGE_KEY);
   if (!rawStr) return null;
   try {
-    const parsed = JSON.parse(rawStr);
-    return migrateSaveData(parsed);
+    return migrateSaveData(JSON.parse(rawStr));
   } catch {
     return null;
   }
 }
 
-// Сверка реальной календарной даты для 7-дневной серии входов (БЕЗ офлайн-дохода)
 export function evaluateCalendarLoginOnBoot() {
   const state = getState();
   const todayStr = formatCalendarDateKey(getServerTimestamp());
-
-  // Если награда уже ожидает получения сегодня, повторно не перезаписываем
-  if (state.lastLoginDate === todayStr) {
-    return;
-  }
+  if (state.lastLoginDate === todayStr) return;
 
   const daysDiff = diffCalendarDays(state.lastLoginDate, todayStr);
-  let nextStreak = 1;
-
-  if (daysDiff === 1) {
-    nextStreak = (state.loginStreak || 0) + 1;
-  } else if (daysDiff === 0) {
-    return;
-  } else {
-    // Первый вход или пропуск календарного дня — серия начинается с 1
-    nextStreak = 1;
-  }
+  const nextStreak = daysDiff === 1 ? (state.loginStreak || 0) + 1 : 1;
+  if (daysDiff === 0) return;
 
   const rewardTable = CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS;
   const scaleDayIndex = Math.min(nextStreak, rewardTable.length) - 1;
-  const rewardAmount = rewardTable[scaleDayIndex];
-
   setLoginStreakState(nextStreak, todayStr, {
     streak: nextStreak,
     scaleDay: scaleDayIndex + 1,
-    amount: rewardAmount
+    amount: rewardTable[scaleDayIndex]
   });
 }
 
 export async function saveGame({ flushCloud = false } = {}) {
   const payload = serializeState();
-  const jsonStr = JSON.stringify(payload);
-  writeLocalRaw(CONFIG.STORAGE_KEY, jsonStr);
+  writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(payload));
 
   if (isYandexAuthorized()) {
     await pushCloudSaveObject(payload, flushCloud);
-    const valuation = calculateParkValuation();
-    await submitParkValuationLeaderboard(valuation);
+    await submitParkValuationLeaderboard(calculateParkValuation());
   } else {
-    setAuthRuntimeState({
-      cloudSyncState: 'local',
-      lastSavedAt: Date.now()
-    });
+    setAuthRuntimeState({ cloudSyncState: 'local', lastSavedAt: Date.now() });
   }
 
-  emitEvent('game_saved', {
-    timestamp: Date.now(),
-    cloud: isYandexAuthorized()
-  });
+  emitEvent('game_saved', { timestamp: Date.now(), cloud: isYandexAuthorized() });
   return true;
 }
 
 export async function syncProgressAfterYandexAuth() {
   const currentSnapshot = serializeState();
-  const cloudRaw = await fetchCloudSaveObject();
-  const cloudMigrated = migrateSaveData(cloudRaw);
-
+  const cloudMigrated = migrateSaveData(await fetchCloudSaveObject());
   const { chosen, source } = chooseBestSave(currentSnapshot, cloudMigrated);
 
   if (source === 'cloud' && chosen) {
@@ -238,45 +202,37 @@ export async function syncProgressAfterYandexAuth() {
     evaluateCalendarLoginOnBoot();
     writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(serializeState()));
     pushFloatingFeedback({
-      text: 'Облачный прогресс загружен!',
-      subtext: 'Яндекс ID синхронизирован',
-      color: '#29b6f6'
+      text: L('Прогресс загружен ✅', 'Progress loaded ✅'),
+      color: '#4ade80'
     });
   } else {
-    // Текущий прогресс богаче или облако пустое — немедленно закрепляем за Яндекс ID
     await saveGame({ flushCloud: true });
-    pushFloatingFeedback({
-      text: 'Прогресс сохранён в Яндекс ID!',
-      subtext: 'Доступен на всех ваших устройствах',
-      color: '#66bb6a'
-    });
   }
 
-  const valuation = calculateParkValuation();
-  await submitParkValuationLeaderboard(valuation, { force: true });
+  await reconcilePendingYandexPurchases(grantEntitlementFromProduct);
+  await submitParkValuationLeaderboard(calculateParkValuation(), { force: true });
 }
 
 export async function loadInitialGameSave() {
-  // Регистрируем автоматическую синхронизацию сейва при входе через Яндекс ID в любой момент игры
   registerOnAuthSuccess(syncProgressAfterYandexAuth);
 
   const localSave = readAndMigrateLocalSave();
   let cloudSave = null;
-
   if (isYandexAuthorized()) {
-    const rawCloud = await fetchCloudSaveObject();
-    cloudSave = migrateSaveData(rawCloud);
+    cloudSave = migrateSaveData(await fetchCloudSaveObject());
   }
 
   const { chosen, source } = chooseBestSave(localSave, cloudSave);
-
   if (chosen) {
     hydrateStateFromSave(chosen);
+  } else {
+    // Если новая игра — подставляем язык из окружения Яндекс Игр
+    updateSettings({ lang: getSdkDetectedLang() });
   }
 
+  await reconcilePendingYandexPurchases(grantEntitlementFromProduct);
   evaluateCalendarLoginOnBoot();
 
-  // Если загрузили более свежий локальный сейв при активном Яндекс ID — обновляем облако
   if (isYandexAuthorized() && source === 'local') {
     await saveGame({ flushCloud: true });
   } else {

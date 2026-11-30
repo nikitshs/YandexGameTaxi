@@ -1,338 +1,262 @@
 // js/buildings.js
-// Управление 8 слотами застройки территории, апгрейдами зданий до 3 уровня и расчётом бонусов услуг
+// Управление спланированными 3D-зонами базы (навес парковки, АЗС/EV, мойка, СТО и 4 участка за забором) и персоналом постов
 
 import { CONFIG } from './config.js';
 import {
   getState,
   adjustMoney,
-  setBuildingSlot,
-  updateBuildingSlot,
-  unlockPermanentWinterTires,
   pushFloatingFeedback,
   emitEvent
 } from './state.js';
+import { L, formatNumber } from './i18n.js';
+import { hasResearch } from './tycoon.js';
 import { playSfx } from './audio.js';
 
-export function getBuildingConfig(type) {
-  return CONFIG.BUILDINGS.TYPES[type] || null;
+export function getZoneConfig(zoneId) {
+  return CONFIG.ZONES[zoneId] || null;
 }
 
-// Возвращает максимальный уровень готового (достроенного) здания указанного типа
-export function getHighestActiveBuildingLevel(type) {
-  const state = getState();
-  let maxLevel = 0;
-  for (const b of state.buildings) {
-    if (!b || b.type !== type) continue;
-    const effectiveLevel = b.isConstructing ? (b.level || 0) : b.level;
-    if (effectiveLevel > maxLevel) {
-      maxLevel = effectiveLevel;
-    }
-  }
-  return maxLevel;
+export function getZoneState(zoneId) {
+  return getState().zones[zoneId] || null;
 }
 
-// Считает суммарное число постов обслуживания данного типа здания (несколько одинаковых зданий = параллельные боксы)
-export function getServiceBaysCapacity(type) {
-  const state = getState();
-  let bays = 0;
-  for (const b of state.buildings) {
-    if (!b || b.type !== type) continue;
-    const activeLvl = b.isConstructing ? (b.level || 0) : b.level;
-    if (activeLvl >= 1) {
-      bays += activeLvl === 3 ? 2 : 1;
-    }
-  }
-  return bays;
+export function getZoneLevel(zoneId) {
+  const z = getZoneState(zoneId);
+  if (!z) return 0;
+  return z.level || 0;
 }
 
-export function getActiveServiceTasksCountForBuilding(buildingType) {
-  const state = getState();
-  let count = 0;
-  for (const car of state.cars) {
-    if ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask) {
-      const srvCfg = CONFIG.SERVICES[car.serviceTask.type];
-      if (srvCfg && srvCfg.buildingType === buildingType && car.serviceTask.usedOwnBuilding) {
-        count += 1;
-      }
-    }
-  }
-  return count;
+export function getParkingCapacity() {
+  const lvl = Math.max(1, getZoneLevel('parking_canopy'));
+  return CONFIG.ZONES.parking_canopy.baysByLevel[lvl] || 3;
 }
 
-// Расчёт стоимости и длительности сервисной услуги (своя база или внешний подрядчик)
-export function calculateServiceTerms(serviceType, { fuelMissingRatio = 1, includeTireSetPurchase = false } = {}) {
-  const srv = CONFIG.SERVICES[serviceType];
-  if (!srv) {
-    return { cost: 0, durationSec: 10, usedOwnBuilding: false, discountPercent: 0, busyOwnBays: false };
-  }
+export function getServiceBayCapacity(zoneId) {
+  const cfg = getZoneConfig(zoneId);
+  const lvl = getZoneLevel(zoneId);
+  if (!cfg || !cfg.baysByLevel) return 1;
+  return cfg.baysByLevel[lvl] || 1;
+}
 
-  const buildingType = srv.buildingType;
-  const maxLvl = getHighestActiveBuildingLevel(buildingType);
-  const totalBays = getServiceBaysCapacity(buildingType);
-  const busyBays = getActiveServiceTasksCountForBuilding(buildingType);
-  const hasFreeOwnBay = maxLvl >= 1 && busyBays < totalBays;
-
-  let baseMoney = 0;
-  if (serviceType === 'refuel') {
-    baseMoney = Math.max(srv.minCost, Math.round(srv.baseCostFull * fuelMissingRatio));
-  } else {
-    baseMoney = srv.baseCost;
-  }
-
-  let extraSetCost = 0;
-  if (serviceType === 'tire_change' && includeTireSetPurchase) {
-    extraSetCost = srv.tireSetCost;
-  }
-
-  if (hasFreeOwnBay) {
-    const discount = CONFIG.BUILDINGS.LEVEL_DISCOUNTS[maxLvl] || 0.5;
-    const speedMult = CONFIG.BUILDINGS.LEVEL_SPEED_MULTIPLIERS[maxLvl] || 1.0;
-    const discountedServiceCost = Math.round(baseMoney * (1 - discount));
-    const discountedSetCost = Math.round(extraSetCost * (1 - discount * 0.5));
-    const durationSec = Math.max(4, Math.round((srv.baseDurationSec / speedMult) * 10) / 10);
-
-    return {
-      cost: discountedServiceCost + discountedSetCost,
-      durationSec,
-      usedOwnBuilding: true,
-      buildingLevel: maxLvl,
-      discountPercent: Math.round(discount * 100),
-      busyOwnBays: false
-    };
-  }
-
-  return {
-    cost: Math.round(baseMoney + extraSetCost),
-    durationSec: Math.round(srv.baseDurationSec * CONFIG.SERVICES.CONTRACTOR_TIME_MULTIPLIER),
-    usedOwnBuilding: false,
-    buildingLevel: 0,
-    discountPercent: 0,
-    busyOwnBays: maxLvl >= 1 && busyBays >= totalBays
-  };
+export function getStationSpeedMultiplier(zoneId) {
+  const cfg = getZoneConfig(zoneId);
+  const lvl = Math.max(1, getZoneLevel(zoneId));
+  const baseMult = cfg?.speedMult?.[lvl] || 1.0;
+  const techMult = hasResearch('fast_nozzles') ? 1.6 : 1.0;
+  return baseMult * techMult;
 }
 
 export function getCafeBonuses() {
-  const lvl = getHighestActiveBuildingLevel('driver_cafe');
-  if (lvl <= 0) {
-    return {
-      hasCafe: false,
-      level: 0,
-      restSpeedMultiplier: 1.0,
-      salaryDiscountRatio: 0.0
-    };
-  }
+  const lvl = getZoneLevel('driver_cafe');
   return {
-    hasCafe: true,
+    hasCafe: lvl >= 1,
     level: lvl,
-    restSpeedMultiplier: CONFIG.BUILDINGS.CAFE_REST_SPEED_BY_LEVEL[lvl] || 2.0,
-    salaryDiscountRatio: CONFIG.BUILDINGS.CAFE_SALARY_DISCOUNT_BY_LEVEL[lvl] || 0.10
+    restSpeedMultiplier: CONFIG.ZONES.driver_cafe.restSpeed[lvl] || 1.0,
+    salaryDiscountRatio: CONFIG.ZONES.driver_cafe.salaryDisc[lvl] || 0.0
   };
 }
 
 export function hasWorkshopDiagnostic() {
-  return getHighestActiveBuildingLevel('workshop') >= 1;
+  return getZoneLevel('workshop') >= 2;
 }
 
-export function hasTireShopBuilt() {
-  return getHighestActiveBuildingLevel('tire_shop') >= 1;
+export function getNextZoneUpgradeCost(zoneId) {
+  const cfg = getZoneConfig(zoneId);
+  const z = getZoneState(zoneId);
+  if (!cfg || !z) return 0;
+  if (z.level >= cfg.maxLevel) return 0;
+
+  // Для стартовых зон (startLevel=1) индекс апгрейда = z.level (1 -> costs[1]); для участков (startLevel=0) индекс = z.level (0 -> costs[0])
+  const idx = cfg.startLevel === 1 ? z.level : z.level;
+  return cfg.costs[idx] || 0;
 }
 
-export function getBuildCost(type) {
-  const cfg = getBuildingConfig(type);
-  return cfg ? cfg.baseCost : 0;
+export function getNextZoneBuildDuration(zoneId) {
+  const cfg = getZoneConfig(zoneId);
+  const z = getZoneState(zoneId);
+  if (!cfg || !z) return 20;
+  const idx = cfg.startLevel === 1 ? z.level : z.level;
+  return cfg.buildSec[idx] || 22;
 }
 
-export function getUpgradeCost(slotBuilding) {
-  if (!slotBuilding) return 0;
-  const cfg = getBuildingConfig(slotBuilding.type);
-  if (!cfg) return 0;
-  const nextLevel = slotBuilding.level + 1;
-  if (nextLevel > CONFIG.BUILDINGS.MAX_LEVEL) return 0;
-  const factor = CONFIG.BUILDINGS.UPGRADE_COST_FACTORS[nextLevel] || 1.0;
-  return Math.round(cfg.baseCost * factor);
-}
-
-export function canStartBuildInSlot(slotIndex, type) {
+export function canUpgradeZone(zoneId) {
   const state = getState();
-  if (slotIndex < 0 || slotIndex >= CONFIG.INITIAL.BUILDING_SLOTS) {
-    return { ok: false, reason: 'Некорректный слот территории' };
+  const cfg = getZoneConfig(zoneId);
+  const z = getZoneState(zoneId);
+  if (!cfg || !z) return { ok: false, reason: L('Зона не найдена', 'Zone not found') };
+  if (z.isConstructing) {
+    return { ok: false, reason: L('Уже идёт стройка на этом участке', 'Construction in progress') };
   }
-  if (state.buildings[slotIndex] !== null) {
-    return { ok: false, reason: 'Слот уже занят другим зданием' };
+  if (z.level >= cfg.maxLevel) {
+    return { ok: false, reason: L('Максимальный уровень', 'Max level reached') };
   }
-  const cfg = getBuildingConfig(type);
-  if (!cfg) {
-    return { ok: false, reason: 'Неизвестный тип постройки' };
-  }
-  if (state.money < cfg.baseCost) {
-    return { ok: false, reason: `Не хватает ${Math.round(cfg.baseCost - state.money).toLocaleString('ru-RU')} ₽` };
-  }
-  return { ok: true, reason: '' };
-}
 
-export function startBuildInSlot(slotIndex, type) {
-  const check = canStartBuildInSlot(slotIndex, type);
-  if (!check.ok) return check;
-
-  const cfg = getBuildingConfig(type);
-  adjustMoney(-cfg.baseCost, 'construction', { slotIndex, type, level: 1 });
-
-  setBuildingSlot(slotIndex, {
-    slotIndex,
-    type,
-    level: 0,
-    targetLevel: 1,
-    isConstructing: true,
-    buildRemainingSec: cfg.buildDurationSec,
-    buildTotalSec: cfg.buildDurationSec,
-    investedCost: cfg.baseCost
-  });
-
-  playSfx('click');
-  pushFloatingFeedback({
-    text: `Стройка: ${cfg.name}`,
-    subtext: `Слот #${slotIndex + 1}`,
-    color: '#ffb74d'
-  });
-
-  return { ok: true, reason: '' };
-}
-
-export function canUpgradeSlot(slotIndex) {
-  const state = getState();
-  const b = state.buildings[slotIndex];
-  if (!b) return { ok: false, reason: 'В слоте нет здания' };
-  if (b.isConstructing) return { ok: false, reason: 'Строительные работы ещё не завершены' };
-  if (b.level >= CONFIG.BUILDINGS.MAX_LEVEL) return { ok: false, reason: 'Достигнут максимальный 3-й уровень' };
-
-  const cost = getUpgradeCost(b);
+  const cost = getNextZoneUpgradeCost(zoneId);
   if (state.money < cost) {
-    return { ok: false, reason: `Не хватает ${Math.round(cost - state.money).toLocaleString('ru-RU')} ₽` };
+    return {
+      ok: false,
+      cost,
+      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`)
+    };
   }
-  return { ok: true, cost, reason: '' };
+
+  return { ok: true, cost, nextLevel: z.level + 1, reason: '' };
 }
 
-export function startUpgradeInSlot(slotIndex) {
-  const check = canUpgradeSlot(slotIndex);
+export function startZoneUpgrade(zoneId) {
+  const check = canUpgradeZone(zoneId);
   if (!check.ok) return check;
 
-  const state = getState();
-  const b = state.buildings[slotIndex];
-  const cfg = getBuildingConfig(b.type);
-  const nextLevel = b.level + 1;
-  const durationSec = Math.round(cfg.buildDurationSec * (0.85 + nextLevel * 0.25));
+  const cfg = getZoneConfig(zoneId);
+  const z = getZoneState(zoneId);
+  const durationSec = getNextZoneBuildDuration(zoneId);
 
-  adjustMoney(-check.cost, 'construction', { slotIndex, type: b.type, level: nextLevel });
+  adjustMoney(-check.cost, 'construction', { zoneId, targetLevel: check.nextLevel });
 
-  updateBuildingSlot(slotIndex, (slot) => {
-    slot.targetLevel = nextLevel;
-    slot.isConstructing = true;
-    slot.buildRemainingSec = durationSec;
-    slot.buildTotalSec = durationSec;
-    slot.investedCost = (slot.investedCost || 0) + check.cost;
-  });
+  z.targetLevel = check.nextLevel;
+  z.isConstructing = true;
+  z.buildRemainingSec = durationSec;
+  z.buildTotalSec = durationSec;
+  z.investedCost = (z.investedCost || 0) + check.cost;
 
   playSfx('click');
   pushFloatingFeedback({
-    text: `Улучшение до ур. ${nextLevel}`,
-    subtext: cfg.name,
-    color: '#4fc3f7'
+    text: `🏗️ ${L(cfg.ru, cfg.en)} → ${L('Ур.', 'Lvl')} ${check.nextLevel}`,
+    subtext: `${durationSec} ${L('сек', 's')}`,
+    color: '#fbbf24'
   });
-
-  return { ok: true, reason: '' };
+  emitEvent('zones_changed', { zoneId });
+  return { ok: true, cost: check.cost };
 }
 
-export function demolishBuildingInSlot(slotIndex) {
-  const state = getState();
-  const b = state.buildings[slotIndex];
-  if (!b) return { ok: false, reason: 'Слот уже пуст' };
-  if (b.isConstructing) return { ok: false, reason: 'Дождитесь окончания стройки' };
-
-  const cfg = getBuildingConfig(b.type);
-  const refund = Math.round((b.investedCost || 0) * CONFIG.ECONOMY.DEMOLISH_REFUND_FACTOR);
-  setBuildingSlot(slotIndex, null);
-  if (refund > 0) {
-    adjustMoney(refund, 'bonus', { reason: 'demolish', slotIndex });
-  }
-  playSfx('warning');
-  pushFloatingFeedback({
-    text: `Снос: +${refund.toLocaleString('ru-RU')} ₽`,
-    subtext: cfg ? cfg.name : '',
-    color: '#cfd8dc'
-  });
-  return { ok: true, refund };
-}
-
-// Ускорение всех активных строек на 50% за просмотр Rewarded Video
 export function hasAnyActiveConstruction() {
-  return getState().buildings.some((b) => Boolean(b && b.isConstructing && b.buildRemainingSec > 1));
+  return Object.values(getState().zones).some((z) => z.isConstructing && z.buildRemainingSec > 1);
 }
 
 export function applyAdSpeedupToConstructions() {
-  const state = getState();
-  let affected = 0;
-  for (let i = 0; i < state.buildings.length; i += 1) {
-    const b = state.buildings[i];
-    if (b && b.isConstructing && b.buildRemainingSec > 0) {
-      updateBuildingSlot(i, (slot) => {
-        slot.buildRemainingSec = Math.max(
-          0.5,
-          slot.buildRemainingSec * (1 - CONFIG.PROGRESSION.REWARDED_AD.BUILD_SPEEDUP_FACTOR)
-        );
-      });
-      affected += 1;
+  let count = 0;
+  for (const z of Object.values(getState().zones)) {
+    if (z.isConstructing && z.buildRemainingSec > 0) {
+      z.buildRemainingSec = Math.max(0.5, z.buildRemainingSec * 0.45);
+      count += 1;
     }
   }
-  if (affected > 0) {
-    emitEvent('buildings_changed', { speedup: true });
+  if (count > 0) {
+    emitEvent('zones_changed', { speedup: true });
     pushFloatingFeedback({
-      text: 'Стройка ускорена на 50%!',
-      subtext: `Ускорено объектов: ${affected}`,
-      color: '#ffd54f'
+      text: L('⚡ Стройка ускорена!', '⚡ Construction sped up!'),
+      color: '#fbbf24'
     });
   }
-  return affected;
+  return count;
 }
 
-export function tickBuildings(dtSec) {
+// --- ПЕРСОНАЛ ПОСТОВ БАЗЫ (ЗАПРАВЩИК, МОЙЩИК, МЕХАНИК, ДИСПЕТЧЕР) ---
+
+export function getStaffLevel(roleId) {
+  return getState().staff[roleId]?.level || 0;
+}
+
+export function getBaseStaffHiredCount() {
+  return Object.values(getState().staff).filter((s) => s.level >= 1).length;
+}
+
+export function getStaffUpgradeCost(roleId) {
+  const cfg = CONFIG.STAFF_ROLES[roleId];
+  const lvl = getStaffLevel(roleId);
+  if (!cfg || lvl >= 3) return 0;
+  return cfg.costs[lvl] || 0;
+}
+
+export function canUpgradeStaffRole(roleId) {
   const state = getState();
-  for (let i = 0; i < state.buildings.length; i += 1) {
-    const b = state.buildings[i];
-    if (!b || !b.isConstructing) continue;
+  const cfg = CONFIG.STAFF_ROLES[roleId];
+  if (!cfg) return { ok: false, reason: L('Специалист не найден', 'Role not found') };
+  const lvl = getStaffLevel(roleId);
+  if (lvl >= 3) return { ok: false, reason: L('Макс. квалификация 3★', 'Max rank 3★') };
 
-    const nextRem = b.buildRemainingSec - dtSec;
-    if (nextRem <= 0) {
-      const cfg = getBuildingConfig(b.type);
-      const finishedLevel = b.targetLevel || 1;
-      updateBuildingSlot(i, (slot) => {
-        slot.level = finishedLevel;
-        slot.isConstructing = false;
-        slot.buildRemainingSec = 0;
-      });
+  const cost = getStaffUpgradeCost(roleId);
+  if (state.money < cost) {
+    return {
+      ok: false,
+      cost,
+      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`)
+    };
+  }
+  return { ok: true, cost, nextLevel: lvl + 1, reason: '' };
+}
 
-      // Если построили Автомастерскую — все скрытые дефекты текущих б/у машин парка выявляются бесплатно
-      if (b.type === 'workshop') {
+export function upgradeStaffRole(roleId) {
+  const check = canUpgradeStaffRole(roleId);
+  if (!check.ok) return check;
+
+  const state = getState();
+  const cfg = CONFIG.STAFF_ROLES[roleId];
+  adjustMoney(-check.cost, 'salaries', { staffRole: roleId, level: check.nextLevel });
+  state.staff[roleId].level = check.nextLevel;
+
+  playSfx('achievement');
+  pushFloatingFeedback({
+    text: `${cfg.icon} ${L(cfg.ru, cfg.en)} (${check.nextLevel}★)`,
+    subtext: check.nextLevel === 1 ? L('Пост теперь работает автоматически!', 'Post is now automated!') : L('Скорость работы выросла!', 'Service speed increased!'),
+    color: '#4ade80'
+  });
+  emitEvent('staff_changed', { roleId, level: check.nextLevel });
+  return { ok: true, level: check.nextLevel };
+}
+
+export function calculateZonesValuation() {
+  let total = 0;
+  for (const z of Object.values(getState().zones)) {
+    total += Math.round((z.investedCost || 0) * CONFIG.ECONOMY.ZONE_VALUATION_FACTOR);
+  }
+  return total;
+}
+
+export function tickBuildings(dtSec, dtGameHours) {
+  const state = getState();
+
+  // 1. Завершение строек и апгрейдов зон 3D-территории
+  for (const z of Object.values(state.zones)) {
+    if (!z.isConstructing) continue;
+    z.buildRemainingSec -= dtSec;
+    if (z.buildRemainingSec <= 0) {
+      const cfg = getZoneConfig(z.id);
+      z.level = z.targetLevel;
+      z.isConstructing = false;
+      z.buildRemainingSec = 0;
+
+      if (z.id === 'workshop' && z.level >= 2) {
         for (const car of state.cars) {
           car.defectRevealed = true;
-        }
-      }
-      // Если построили Шиномонтаж и уже покупали зимнюю резину хотя бы одной машине — закрепляем комплект навсегда
-      if (b.type === 'tire_shop') {
-        const anyWinter = state.cars.some((c) => c.ownedTireSets?.winter || c.tires.type === 'winter');
-        if (anyWinter && !state.permanentWinterTiresUnlocked) {
-          unlockPermanentWinterTires();
         }
       }
 
       playSfx('service_done');
       pushFloatingFeedback({
-        text: `${cfg ? cfg.name : 'Здание'} готово! (Ур. ${finishedLevel})`,
-        subtext: `Слот #${i + 1}`,
-        color: '#81c784'
+        text: `${cfg.icon} ${L(cfg.ru, cfg.en)} — ${L('Ур.', 'Lvl')} ${z.level}!`,
+        subtext: L('Строительство завершено', 'Construction complete'),
+        color: '#4ade80'
       });
-      emitEvent('building_completed', { slotIndex: i, type: b.type, level: finishedLevel });
-    } else {
-      b.buildRemainingSec = nextRem;
+      emitEvent('zone_completed', { zoneId: z.id, level: z.level });
+      emitEvent('zones_changed', { zoneId: z.id });
+    }
+  }
+
+  // 2. Почасовая зарплата персонала базы
+  if (dtGameHours > 0) {
+    for (const [roleId, sObj] of Object.entries(state.staff)) {
+      if (sObj.level <= 0) continue;
+      const cfg = CONFIG.STAFF_ROLES[roleId];
+      const hourly = cfg.hourlyWage * (1 + (sObj.level - 1) * 0.35);
+      sObj.wageAcc = (sObj.wageAcc || 0) + hourly * dtGameHours;
+      if (sObj.wageAcc >= 8) {
+        const pay = Math.min(state.money, Math.floor(sObj.wageAcc));
+        sObj.wageAcc -= Math.floor(sObj.wageAcc);
+        if (pay > 0) {
+          adjustMoney(-pay, 'salaries', { staffRole: roleId });
+        }
+      }
     }
   }
 }

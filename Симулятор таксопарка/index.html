@@ -2,109 +2,56 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Симулятор таксопарка</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23fbbf24'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle'%3E%F0%9F%9A%95%3C/text%3E%3C/svg%3E">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Симулятор таксопарка 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121316'/%3E%3Crect x='8' y='24' width='48' height='18' rx='5' fill='%23ffb800'/%3E%3Crect x='22' y='16' width='20' height='8' rx='3' fill='%23ffb800'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./css/style.css">
-  <!-- Yandex Games SDK v2 (при локальном запуске без SDK игра работает автономно) -->
   <script src="/sdk.js" onerror="void 0"></script>
 </head>
 <body>
-  <!-- Загрузочный экран до вызова LoadingAPI.ready() -->
+  <!-- Загрузочный экран до LoadingAPI.ready() -->
   <div id="boot-loader" class="boot-loader">
     <div class="boot-box">
-      <div class="boot-logo">🚕</div>
+      <div class="boot-beacon" aria-hidden="true">
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#ffb800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 11l2-5h10l2 5"/><rect x="3" y="11" width="18" height="7" rx="2"/><circle cx="7.5" cy="15" r="1"/><circle cx="16.5" cy="15" r="1"/><path d="M9 6V4h6v2"/>
+        </svg>
+      </div>
       <h1>Симулятор таксопарка</h1>
-      <p>Запуск диспетчерской и синхронизация Яндекс ID...</p>
+      <p>Инициализация бортового пульта и Яндекс ID...</p>
     </div>
   </div>
 
-  <!-- Приветственное модальное окно обучения при первом входе -->
-  <div id="tutorial-welcome-modal" class="modal-backdrop" style="display:none;">
-    <div class="modal-card">
-      <div class="modal-badge">🎓 ОБУЧЕНИЕ ВЛАДЕЛЬЦА (5 ШАГОВ)</div>
-      <h2>Добро пожаловать в ваш таксопарк!</h2>
-      <p class="modal-lead">
-        На счету <b>5 000 ₽</b>, а во дворе стоит ваша первая б/у <b>Лада Гранта</b> (бак заполнен наполовину, кузов слегка запылился).
-      </p>
-      <ol class="modal-steps-preview">
-        <li>⛽ <b>Заправьте</b> машину до полного бака в «Гараже»</li>
-        <li>🚿 <b>Помойте</b> кузов, чтобы пассажиры ставили 5.0★</li>
-        <li>🚕 Нажмите большую жёлтую кнопку <b>«Выйти на линию»</b></li>
-        <li>📱 Примите и выполните свой <b>первый заказ</b></li>
-        <li>👨‍✈️ <b>Наймите водителя</b>, чтобы парк приносил доход сам!</li>
-      </ol>
-      <div class="modal-actions">
-        <button class="btn-go-online-hero" data-action="start-tutorial-now">
-          <span class="hero-main">🚀 Начать обучение</span>
-          <span class="hero-sub">Перейти к Шагу 1 в Гараже</span>
-        </button>
-        <button class="btn ghost" data-action="skip-tutorial">Пропустить обучение</button>
-      </div>
+  <!-- Полноэкранный живой 3D WebGL-мир таксопарка -->
+  <main class="viewport-3d">
+    <canvas id="territory-canvas"></canvas>
+    <div id="scene-markers-layer" class="scene-markers-layer"></div>
+  </main>
+
+  <!-- Авторский интерфейс «Бортовой пульт и Таксометр» -->
+  <div class="cockpit-ui">
+    <!-- Сверху по центру: единая капсула телеметрии таксометра и коробки скоростей времени -->
+    <header id="telemetry-pod" class="telemetry-pod" role="banner"></header>
+
+    <!-- Слева: выезжающая боковая консоль управления без затемнения 3D-сцены -->
+    <aside id="side-console" class="side-console" aria-label="Консоль управления таксопарком"></aside>
+
+    <!-- Справа: живая лента рации заказов и текущей цели парка -->
+    <aside id="dispatch-feed" class="dispatch-feed" aria-label="Рация эфира и цель парка"></aside>
+
+    <!-- Снизу: круговые приборные датчики склада + автомобильный Док из 5 хабов с центральной шашкой «НА ЛИНИЮ» -->
+    <div class="cockpit-bottom">
+      <div id="bay-alert-pill" class="bay-alert-pill"></div>
+      <div id="instrument-gauges" class="instrument-gauges" role="region" aria-label="Приборные датчики склада"></div>
+      <nav id="cockpit-dock" class="cockpit-dock" aria-label="Главные разделы парка"></nav>
     </div>
   </div>
 
-  <div class="app-shell">
-    <!-- Верхняя постоянная панель показателей -->
-    <header id="top-hud-bar" class="top-hud-bar">
-      <div class="hud-group">
-        <div class="hud-pill money-pill" id="hud-money">5 000 ₽</div>
-        <div class="hud-pill rating-pill" id="hud-rating">★ 5.00</div>
-        <div class="hud-pill mult-pill" id="hud-multiplier">×1.0 выручка</div>
-      </div>
+  <!-- Приборный оверлей тактильных мини-механик на постах -->
+  <div id="minigame-overlay" class="minigame-overlay" style="display:none;"></div>
 
-      <div class="hud-pill time-pill" id="hud-time">🌱 Весна • Д.1 • 08:00</div>
-
-      <div class="hud-group right">
-        <button id="hud-auth-btn" class="hud-btn auth-btn" data-action="yandex-login">
-          🔑 <span>Войти в Яндекс ID</span>
-        </button>
-        <button id="hud-pause-btn" class="hud-btn pause-btn" data-action="toggle-pause">
-          ⏸ Пауза
-        </button>
-      </div>
-    </header>
-
-    <!-- Заметная карточка активного шага обучения (или награды за вход) с кнопкой «Пропустить обучение» -->
-    <div id="tutorial-banner" class="tutorial-banner" style="display:none;"></div>
-
-    <!-- Основная рабочая область: боковое меню (ПК) + 3D-подобная изометрическая сцена + панель управления -->
-    <div class="workspace-area">
-      <nav id="desktop-side-nav" class="desktop-side-nav" aria-label="Разделы игры"></nav>
-
-      <main class="stage-container">
-        <canvas id="territory-canvas"></canvas>
-
-        <!-- Управление камерой изометрической сцены -->
-        <div class="camera-controls">
-          <button class="cam-btn" data-action="zoom-in" title="Приблизить">＋</button>
-          <button class="cam-btn" data-action="zoom-out" title="Отдалить">－</button>
-          <button class="cam-btn" data-action="zoom-reset" title="Центрировать базу">⟲</button>
-        </div>
-
-        <!-- Быстрые бонусные кнопки сверху сцены -->
-        <div id="territory-floating-controls" class="territory-floating-controls"></div>
-
-        <!-- Крупная главная кнопка «ВЫЙТИ НА ЛИНИЮ» по центру внизу экрана базы -->
-        <div id="go-online-dock" class="go-online-dock"></div>
-
-        <!-- Компактная белая инфо-сводка в левом нижнем углу (как на референсе) -->
-        <div id="territory-corner-summary" class="territory-corner-summary"></div>
-
-        <!-- Выдвижная панель активного раздела (Гараж, Заказы, Водители, Стройка и т.д.) -->
-        <section id="panel-drawer" class="panel-drawer" aria-live="polite"></section>
-      </main>
-    </div>
-
-    <!-- Нижняя навигация для смартфонов и портретного режима -->
-    <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Мобильная навигация"></nav>
-  </div>
-
-  <!-- Стек всплывающих уведомлений о новых входящих заказах -->
-  <div id="order-alerts-stack" class="order-alerts-stack" aria-live="polite"></div>
-
-  <!-- Всплывающие системные уведомления -->
-  <div id="toast-banner" class="toast-banner"></div>
+  <!-- Уведомления статуса -->
+  <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
 
   <script type="module" src="./js/main.js"></script>
 </body>

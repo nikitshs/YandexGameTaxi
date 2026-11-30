@@ -1,5 +1,5 @@
 // js/orders.js
-// Генерация заказов, классовый матчинг, выполнение поездок, формула оценки пассажира и пороги агрегатора
+// Генерация заказов (включая Эко EV и VIP), учёт маркетинга/тарифов/диспетчерской, выполнение поездок и оценки пассажиров
 
 import { CONFIG } from './config.js';
 import {
@@ -7,6 +7,7 @@ import {
   generateId,
   clamp,
   getCarById,
+  getCarDisplayName,
   updateCar,
   addOrder,
   removeOrder,
@@ -17,9 +18,9 @@ import {
   adjustMoney,
   pushPassengerRating,
   incrementDailyTripCounters,
-  advanceTutorialByStepId,
   pushFloatingFeedback
 } from './state.js';
+import { L, getLang } from './i18n.js';
 import {
   getCurrentPeriodConfig,
   getCurrentSeasonConfig,
@@ -30,15 +31,21 @@ import {
 import { getTotalRevenueMultiplier, formatRubles } from './economy.js';
 import {
   checkCarReadyForTrip,
+  isElectricCar,
   evaluateTireSeasonFit,
   applyTripStepWearToCar
 } from './cars.js';
+import { getDriverAssignedToCar, isDriverTired, getDriverSpeedFactor } from './drivers.js';
+import { getZoneLevel, getStaffLevel } from './buildings.js';
 import {
-  getDriverAssignedToCar,
-  isDriverTired,
-  getDriverSpeedFactor
-} from './drivers.js';
-import { recordDailyTaskProgress, checkAllAchievements } from './tasks.js';
+  getClassFarePriceMultiplier,
+  getPricingDemandMultiplier,
+  getParkTakeRateForTrip,
+  getPricingRatingDelta,
+  getMarketingBonuses,
+  hasResearch
+} from './tycoon.js';
+import { checkAllAchievements } from './tasks.js';
 import { playSfx } from './audio.js';
 
 let autoAssignAccumulatorSec = 0;
@@ -49,6 +56,11 @@ function randomRange(min, max) {
 
 function randomInt(min, max) {
   return Math.floor(randomRange(min, max + 1));
+}
+
+export function getMaxOrderQueueSize() {
+  const hubLvl = getZoneLevel('dispatch_hub');
+  return CONFIG.ORDERS.BASE_MAX_QUEUE_SIZE + (CONFIG.ZONES.dispatch_hub.extraQueue[hubLvl] || 0);
 }
 
 export function getOrderClassConfig(orderClass) {
@@ -66,97 +78,81 @@ export function getParkRatingDemandFactor(parkRating = getState().parkRating) {
 }
 
 export function isVipUnlocked() {
-  const state = getState();
-  return state.parkRating >= CONFIG.ORDERS.RATING.VIP_THRESHOLD;
+  return getState().parkRating >= CONFIG.ORDERS.RATING.VIP_THRESHOLD;
 }
 
-// Проверка: подходит ли конкретная машина под класс заказа (дорогая машина не возит эконом!)
+export function isAutoDispatchUnlocked() {
+  return hasResearch('auto_dispatch');
+}
+
+export function isAutoDispatchActive() {
+  return isAutoDispatchUnlocked() && getState().settings.autoAssignOrders !== false;
+}
+
 export function canCarTakeOrderClass(car, order) {
-  if (!car || !order) return { allowed: false, reason: 'Некорректные данные' };
+  if (!car || !order) return { allowed: false, reason: L('Некорректные данные', 'Invalid data') };
 
   if (order.isVip) {
-    if (car.class !== 'comfort' && car.class !== 'business') {
-      return { allowed: false, reason: 'VIP-заказы доступны только для Комфорт+ и Бизнес' };
+    if (!['comfort', 'business', 'electro'].includes(car.class)) {
+      return { allowed: false, reason: L('VIP доступен для Комфорт, Бизнес и Электро EV', 'VIP requires Comfort, Business or EV') };
     }
     if (
       car.class === 'comfort' &&
       (car.condition < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CONDITION ||
         car.cleanliness < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CLEANLINESS)
     ) {
-      return {
-        allowed: false,
-        reason: 'Для VIP на Комфорте нужна исправность ≥65% и чистота ≥60%'
-      };
+      return { allowed: false, reason: L('Для VIP нужна чистота ≥60% и исправность ≥65%', 'VIP needs ≥60% clean & ≥65% condition') };
     }
   }
 
   switch (order.orderClass) {
     case 'economy':
-      if (car.class !== 'economy') {
-        return { allowed: false, reason: 'Машина выше классом не возит «Эконом»' };
-      }
-      return { allowed: true, reason: '' };
+      return car.class === 'economy'
+        ? { allowed: true, reason: '' }
+        : { allowed: false, reason: L('Авто выше классом не возит Эконом', 'Higher class cars skip Economy') };
 
     case 'comfort':
-      if (car.class !== 'comfort') {
-        return {
-          allowed: false,
-          reason: car.class === 'economy'
-            ? 'Нужен автомобиль класса «Комфорт»'
-            : 'Бизнес-авто не берёт обычный «Комфорт»'
-        };
-      }
-      return { allowed: true, reason: '' };
+      return car.class === 'comfort' || car.class === 'electro'
+        ? { allowed: true, reason: '' }
+        : { allowed: false, reason: L('Нужен класс Комфорт или Электро EV', 'Needs Comfort or Electro EV') };
 
     case 'comfort_plus':
-      if (car.class === 'comfort') {
+      if (car.class === 'comfort' || car.class === 'electro' || car.class === 'business') {
         if (
           car.condition < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CONDITION ||
           car.cleanliness < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CLEANLINESS
         ) {
-          return {
-            allowed: false,
-            reason: 'Для «Комфорт+» поддерживайте чистоту ≥60% и исправность ≥65%'
-          };
+          return { allowed: false, reason: L('Нужна чистота ≥60% и исправность ≥65%', 'Needs ≥60% clean & ≥65% condition') };
         }
         return { allowed: true, reason: '' };
       }
-      if (car.class === 'business' && order.isVip) {
-        return { allowed: true, reason: '' };
-      }
-      return {
-        allowed: false,
-        reason: car.class === 'economy'
-          ? 'Нужен ухоженный «Комфорт» (или VIP Бизнес)'
-          : 'Бизнес-авто берёт «Комфорт+» только со статусом VIP'
-      };
+      return { allowed: false, reason: L('Нужен ухоженный Комфорт / EV / Бизнес', 'Needs clean Comfort, EV or Business') };
+
+    case 'electro':
+      return car.class === 'electro'
+        ? { allowed: true, reason: '' }
+        : { allowed: false, reason: L('Нужен электромобиль (Электро EV)', 'Requires Electro EV taxi') };
 
     case 'business':
-      if (car.class !== 'business') {
-        return { allowed: false, reason: 'Нужен автомобиль класса «Бизнес»' };
-      }
-      return { allowed: true, reason: '' };
+      return car.class === 'business'
+        ? { allowed: true, reason: '' }
+        : { allowed: false, reason: L('Нужен класс Бизнес', 'Requires Business class') };
 
     default:
-      return { allowed: false, reason: 'Неизвестный тариф заказа' };
+      return { allowed: false, reason: L('Неизвестный тариф', 'Unknown tariff') };
   }
 }
 
-// Поиск лучшего свободного экипажа (машина + водитель/владелец на линии) под заказ
 export function findEligibleCrewForOrder(order, { allowPlayer = true } = {}) {
   const state = getState();
   const candidates = [];
 
   for (const car of state.cars) {
-    const readyCheck = checkCarReadyForTrip(car);
-    if (!readyCheck.ready) continue;
-
-    const classCheck = canCarTakeOrderClass(car, order);
-    if (!classCheck.allowed) continue;
+    if (!checkCarReadyForTrip(car).ready) continue;
+    if (!canCarTakeOrderClass(car, order).allowed) continue;
 
     const driver = getDriverAssignedToCar(car.id, allowPlayer);
     if (!driver) continue;
-
     if (!driver.isPlayer && driver.status !== 'working') continue;
 
     candidates.push({ car, driver });
@@ -164,103 +160,86 @@ export function findEligibleCrewForOrder(order, { allowPlayer = true } = {}) {
 
   if (candidates.length === 0) return null;
 
-  // Приоритет более свежему водителю и чистой машине
   candidates.sort((a, b) => {
-    const scoreA = a.car.cleanliness + a.car.condition + (a.driver.politeness || 3) * 10;
-    const scoreB = b.car.cleanliness + b.car.condition + (b.driver.politeness || 3) * 10;
+    const exactA = a.car.class === order.orderClass ? 80 : 0;
+    const exactB = b.car.class === order.orderClass ? 80 : 0;
+    const scoreA = exactA + a.car.cleanliness + a.car.condition + (a.driver.politeness || 3) * 10;
+    const scoreB = exactB + b.car.cleanliness + b.car.condition + (b.driver.politeness || 3) * 10;
     return scoreB - scoreA;
   });
-
   return candidates[0];
 }
 
 export function checkOrderAcceptability(order) {
   const state = getState();
   if (state.upkeepHalted) {
-    return { ok: false, reason: 'Парк остановлен из-за долга по содержанию' };
+    return { ok: false, reason: L('Парк остановлен из-за долга', 'Fleet halted due to unpaid upkeep') };
   }
 
   const crew = findEligibleCrewForOrder(order, { allowPlayer: true });
-  if (crew) {
-    return { ok: true, crew, reason: '' };
+  if (crew) return { ok: true, crew, reason: '' };
+
+  const matchingCars = state.cars.filter((c) => canCarTakeOrderClass(c, order).allowed);
+  if (matchingCars.length === 0) {
+    const cls = getOrderClassConfig(order.orderClass);
+    return { ok: false, reason: L(`Нет подходящего авто «${cls.ru}»`, `No eligible ${cls.en} car`) };
   }
 
-  // Формируем точную и понятную причину недоступности для игрока
-  const matchingClassCars = state.cars.filter((c) => canCarTakeOrderClass(c, order).allowed);
-  if (matchingClassCars.length === 0) {
-    const clsName = getOrderClassConfig(order.orderClass).name;
-    const hasSomeClassCar = state.cars.some((c) =>
-      order.orderClass === 'comfort_plus' ? c.class === 'comfort' : c.class === order.orderClass
-    );
-    if (hasSomeClassCar && order.orderClass === 'comfort_plus') {
-      return { ok: false, reason: 'Помойте и обслужите «Комфорт» (испр. ≥65%, чист. ≥60%)' };
-    }
-    return { ok: false, reason: `Нет подходящего авто под тариф «${clsName}»` };
-  }
-
-  for (const car of matchingClassCars) {
+  for (const car of matchingCars) {
     const ready = checkCarReadyForTrip(car);
-    if (!ready.ready) {
-      return { ok: false, reason: `${car.name}: ${ready.reason}` };
-    }
+    if (!ready.ready) return { ok: false, reason: `${getCarDisplayName(car)}: ${ready.reason}` };
     const drv = getDriverAssignedToCar(car.id, true);
-    if (!drv) {
-      return { ok: false, reason: `На ${car.name} нет водителя (выйдите на линию или наймите)` };
-    }
+    if (!drv) return { ok: false, reason: L('Нет водителя на смене (выйдите на линию)', 'No driver on shift (go online)') };
     if (!drv.isPlayer && drv.status === 'resting') {
-      return { ok: false, reason: `Водитель ${drv.name} на обязательном отдыхе` };
+      return { ok: false, reason: L(`${drv.name} отдыхает`, `${drv.name} is resting`) };
     }
   }
-
-  return { ok: false, reason: 'Нет свободного экипажа на линии' };
+  return { ok: false, reason: L('Все экипажи заняты', 'All crews busy') };
 }
 
 function pickSpawnOrderClass() {
   const state = getState();
-  // На первых шагах обучения всегда выдаём «Эконом», чтобы игрок гарантированно мог взять первый заказ
-  if (!state.tutorial.completed && state.tutorial.stepIndex <= 3) {
+  if (state.lifetimeStats.totalTripsCompleted < 2 && state.cars.length === 1) {
     return 'economy';
   }
 
   const ownedClasses = new Set(state.cars.map((c) => c.class));
-
-  // 70% заказов генерируем под классы машин, которые уже есть в парке, 30% — общий пул города (мотивация к росту)
-  if (Math.random() < 0.70 && ownedClasses.size > 0) {
+  if (Math.random() < 0.72 && ownedClasses.size > 0) {
     const pool = [];
     if (ownedClasses.has('economy')) pool.push('economy', 'economy');
     if (ownedClasses.has('comfort')) pool.push('comfort', 'comfort', 'comfort_plus');
+    if (ownedClasses.has('electro')) pool.push('electro', 'electro', 'comfort_plus');
     if (ownedClasses.has('business')) pool.push('business', 'business');
-    if (pool.length > 0) {
-      return pool[randomInt(0, pool.length - 1)];
-    }
+    if (pool.length > 0) return pool[randomInt(0, pool.length - 1)];
   }
 
   const entries = Object.values(CONFIG.ORDERS.CLASSES);
-  const totalWeight = entries.reduce((sum, e) => sum + e.weight, 0);
+  const totalWeight = entries.reduce((s, e) => s + e.weight, 0);
   let roll = Math.random() * totalWeight;
-  for (const entry of entries) {
-    roll -= entry.weight;
-    if (roll <= 0) return entry.id;
+  for (const e of entries) {
+    roll -= e.weight;
+    if (roll <= 0) return e.id;
   }
   return 'economy';
 }
 
 function computeNextOrderSpawnDelaySec() {
-  const demandMult = getCombinedDemandMultiplier();
+  const state = getState();
+  const timeDemand = getCombinedDemandMultiplier();
   const ratingFactor = getParkRatingDemandFactor();
-  const baseSec = randomRange(
-    CONFIG.ORDERS.SPAWN_INTERVAL_MIN_SEC,
-    CONFIG.ORDERS.SPAWN_INTERVAL_MAX_SEC
-  );
-  return clamp(baseSec / Math.max(0.12, demandMult * ratingFactor), 1.4, 28);
+  const mkt = getMarketingBonuses().demandMultiplier;
+  const priceDemand = getPricingDemandMultiplier();
+  const fleetVisibility = 1 + Math.min(2.8, (state.cars.length - 1) * 0.34);
+
+  const baseSec = randomRange(CONFIG.ORDERS.SPAWN_INTERVAL_MIN_SEC, CONFIG.ORDERS.SPAWN_INTERVAL_MAX_SEC);
+  return clamp(baseSec / Math.max(0.15, timeDemand * ratingFactor * mkt * priceDemand * fleetVisibility), 0.45, 24);
 }
 
 export function spawnSingleOrder({ silent = false } = {}) {
   const state = getState();
-  if (state.orders.length >= CONFIG.ORDERS.MAX_QUEUE_SIZE) return null;
+  if (state.orders.length >= getMaxOrderQueueSize()) return null;
   if (state.aggregatorBlockRemainingSec > 0) return null;
 
-  // При рейтинге < 3.5 агрегатор блокирует 40% входящих заказов
   if (
     state.lifetimeStats.totalTripsCompleted >= CONFIG.INITIAL.NOVICE_TRIPS_COUNT &&
     state.parkRating < CONFIG.ORDERS.RATING.LOW_RATING_THRESHOLD &&
@@ -273,49 +252,52 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const clsCfg = getOrderClassConfig(orderClass);
   const season = getCurrentSeasonConfig();
   const period = getCurrentPeriodConfig();
+  const mkt = getMarketingBonuses();
+  const hubLvl = getZoneLevel('dispatch_hub');
+  const hubVipBonus = CONFIG.ZONES.dispatch_hub.vipBonus[hubLvl] || 0;
+  const contractVipBonus = hasResearch('vip_contracts') ? 0.1 : 0;
 
-  const rawKm = randomRange(clsCfg.minKm, clsCfg.maxKm) * season.distanceMultiplier;
-  const distanceKm = Math.max(2.0, Math.round(rawKm * 10) / 10);
+  const distanceKm = Math.max(2.0, Math.round(randomRange(clsCfg.minKm, clsCfg.maxKm) * season.distanceMultiplier * 10) / 10);
 
-  const canBeVip =
-    isVipUnlocked() &&
-    (orderClass === 'comfort_plus' || orderClass === 'business');
-  const isVip = canBeVip && Math.random() < CONFIG.ORDERS.RATING.VIP_CHANCE;
+  const canBeVip = isVipUnlocked() && ['comfort_plus', 'business', 'electro'].includes(orderClass);
+  const vipChance = CONFIG.ORDERS.RATING.VIP_BASE_CHANCE + mkt.vipExtraChance + hubVipBonus + contractVipBonus;
+  const isVip = canBeVip && Math.random() < vipChance;
 
+  const dispLvl = getStaffLevel('dispatcher');
+  const dispBonus = 1 + (CONFIG.STAFF_ROLES.dispatcher.fareBonus[dispLvl] || 0);
+  const tariffMult = getClassFarePriceMultiplier(orderClass);
   const timeMult = getTimeFareMultiplier();
   const ratingMult = getParkRatingFareMultiplier();
   const vipMult = isVip ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0;
 
-  const baseFare = Math.round(
-    clsCfg.baseFarePerKm * distanceKm * timeMult * ratingMult * vipMult
-  );
+  const rawFare = (clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm;
+  const baseFare = Math.round(rawFare * tariffMult * dispBonus * timeMult * ratingMult * vipMult);
 
-  const fromIdx = randomInt(0, CONFIG.ORDERS.STREETS_FROM.length - 1);
-  let toIdx = randomInt(0, CONFIG.ORDERS.STREETS_TO.length - 1);
-  if (CONFIG.ORDERS.STREETS_FROM[fromIdx] === CONFIG.ORDERS.STREETS_TO[toIdx]) {
-    toIdx = (toIdx + 1) % CONFIG.ORDERS.STREETS_TO.length;
-  }
+  const fromArr = getLang() === 'en' ? CONFIG.ORDERS.STREETS_FROM_EN : CONFIG.ORDERS.STREETS_FROM_RU;
+  const toArr = getLang() === 'en' ? CONFIG.ORDERS.STREETS_TO_EN : CONFIG.ORDERS.STREETS_TO_RU;
+  const fromIdx = randomInt(0, fromArr.length - 1);
+  let toIdx = randomInt(0, toArr.length - 1);
+  if (fromArr[fromIdx] === toArr[toIdx]) toIdx = (toIdx + 1) % toArr.length;
 
-  const unpleasantChance =
-    CONFIG.ORDERS.BASE_UNPLEASANT_CHANCE * period.unpleasantChanceMultiplier;
   const isNightUnpleasant =
-    isNightPeriod() && Math.random() < unpleasantChance;
+    isNightPeriod() && Math.random() < CONFIG.ORDERS.BASE_UNPLEASANT_CHANCE * period.unpleasantChanceMultiplier;
+
+  const ttlSec = CONFIG.ORDERS.ORDER_TTL_SEC + (CONFIG.STAFF_ROLES.dispatcher.ttlBonusSec?.[dispLvl] || 0);
 
   const order = {
     id: generateId('ord'),
     orderClass,
     isVip,
-    from: CONFIG.ORDERS.STREETS_FROM[fromIdx],
-    to: CONFIG.ORDERS.STREETS_TO[toIdx],
+    from: fromArr[fromIdx],
+    to: toArr[toIdx],
     distanceKm,
     fare: baseFare,
-    ttlSec: CONFIG.ORDERS.ORDER_TTL_SEC,
-    maxTtlSec: CONFIG.ORDERS.ORDER_TTL_SEC,
+    ttlSec,
+    maxTtlSec: ttlSec,
     isNightUnpleasant
   };
 
-  const added = addOrder(order, { silent });
-  if (added && !silent) {
+  if (addOrder(order, { silent }) && !silent) {
     playSfx('order_new');
   }
   return order;
@@ -324,7 +306,7 @@ export function spawnSingleOrder({ silent = false } = {}) {
 export function acceptOrderById(orderId, { manualClick = false } = {}) {
   const state = getState();
   const order = state.orders.find((o) => o.id === orderId);
-  if (!order) return { ok: false, reason: 'Заказ уже истёк или взят' };
+  if (!order) return { ok: false, reason: L('Заказ уже ушёл', 'Order expired') };
 
   const check = checkOrderAcceptability(order);
   if (!check.ok) return check;
@@ -332,11 +314,8 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   const { car, driver } = check.crew;
   removeOrder(orderId);
 
-  const speedFactor = getDriverSpeedFactor(driver);
-  const durationSec = Math.max(
-    4.0,
-    Math.round(((order.distanceKm * CONFIG.ORDERS.REAL_SEC_PER_KM) / speedFactor) * 10) / 10
-  );
+  const speedFactor = getDriverSpeedFactor(driver) * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
+  const durationSec = Math.max(3.5, Math.round(((order.distanceKm * CONFIG.ORDERS.REAL_SEC_PER_KM) / speedFactor) * 10) / 10);
 
   updateCar(car.id, { status: 'on_trip' });
 
@@ -361,13 +340,10 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   };
 
   addActiveTrip(trip);
-  if (manualClick) {
-    playSfx('click');
-  }
+  if (manualClick) playSfx('click');
   return { ok: true, trip };
 }
 
-// Строгий расчёт оценки пассажира по формуле ТЗ
 export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown }) {
   const r = CONFIG.ORDERS.RATING;
   let score = r.BASE_SCORE;
@@ -375,55 +351,51 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown 
 
   if (brokeDown) {
     score -= r.PENALTY_BREAKDOWN;
-    reasons.push('поломка в пути');
+    reasons.push(L('поломка в пути', 'breakdown'));
   }
 
   if (car.cleanliness < CONFIG.CARS.THRESHOLDS.DIRTY_PENALTY_SEVERE) {
     score -= r.PENALTY_DIRTY_SEVERE;
-    reasons.push('очень грязный салон');
+    reasons.push(L('грязный салон', 'filthy cabin'));
   } else if (car.cleanliness < CONFIG.CARS.THRESHOLDS.DIRTY_PENALTY_MILD) {
     score -= r.PENALTY_DIRTY_MILD;
-    reasons.push('грязный кузов');
+    reasons.push(L('пыльный кузов', 'dusty car'));
   }
 
   if (car.parts.engine < CONFIG.CARS.THRESHOLDS.ENGINE_PENALTY_CONDITION) {
     score -= r.PENALTY_LOW_ENGINE;
-    reasons.push('стук двигателя');
+    reasons.push(L('шум мотора', 'engine rattle'));
   }
 
   const tireFit = evaluateTireSeasonFit(car.tires.type);
   if (tireFit.wrongSeason) {
     score -= r.PENALTY_WRONG_SEASON_TIRES;
-    reasons.push('шины не по сезону');
+    reasons.push(L('шины не по сезону', 'wrong tires'));
   }
   if (tireFit.missingWinterInWinter) {
     score -= r.PENALTY_WINTER_WITHOUT_WINTER_TIRES;
-    reasons.push('зимой без зимней резины');
+    reasons.push(L('нет зимней резины', 'no winter tires'));
   }
 
-  const politenessDelta = r.POLITENESS_FACTOR * ((driverSnapshot.politeness - 3) / 2);
-  score += politenessDelta;
+  score += r.POLITENESS_FACTOR * ((driverSnapshot.politeness - 3) / 2);
+  if (isElectricCar(car)) score += r.EV_ECO_BONUS;
+  if (hasResearch('driver_academy')) score += 0.2;
+  score += getPricingRatingDelta(order.orderClass);
 
   if (driverSnapshot.wasTiredAtStart) {
     score -= r.PENALTY_TIRED_DRIVER;
-    reasons.push('уставший водитель');
+    reasons.push(L('уставший водитель', 'tired driver'));
   }
-
   if (order.isNightUnpleasant) {
     score -= r.PENALTY_NIGHT_UNPLEASANT;
-    reasons.push('капризный ночной пассажир');
+    reasons.push(L('ночной пассажир', 'grumpy passenger'));
   }
 
-  const noise = randomRange(-r.NOISE_AMPLITUDE, r.NOISE_AMPLITUDE);
-  score += noise;
+  score += randomRange(-r.NOISE_AMPLITUDE, r.NOISE_AMPLITUDE);
 
   let finalScore = clamp(score, r.MIN_SCORE, r.MAX_SCORE);
-  if (brokeDown) {
-    finalScore = Math.min(r.MAX_SCORE_ON_BREAKDOWN, finalScore);
-  }
-  finalScore = Math.round(finalScore * 10) / 10;
-
-  return { score: finalScore, reasons };
+  if (brokeDown) finalScore = Math.min(r.MAX_SCORE_ON_BREAKDOWN, finalScore);
+  return { score: Math.round(finalScore * 10) / 10, reasons };
 }
 
 function finalizeTrip(trip) {
@@ -431,7 +403,6 @@ function finalizeTrip(trip) {
   const car = getCarById(trip.carId);
   if (!car) return;
 
-  // Актуализируем усталость наёмного водителя к концу поездки
   const liveDriver = getState().drivers.find((d) => d.id === trip.driverId);
   if (liveDriver && isDriverTired(liveDriver)) {
     trip.driverSnapshot.wasTiredAtStart = true;
@@ -447,17 +418,13 @@ function finalizeTrip(trip) {
   pushPassengerRating(score);
 
   if (trip.brokeDown) {
-    // Поломка: заказ теряется, машина эвакуируется в ожидание аварийного капремонта
-    updateCar(car.id, {
-      isBroken: true,
-      status: 'idle'
-    });
+    updateCar(car.id, { isBroken: true, status: 'idle' });
     incrementDailyTripCounters({ broken: true });
     playSfx('breakdown');
     pushFloatingFeedback({
-      text: `Поломка ${car.name}! (${score.toFixed(1)}★)`,
-      subtext: 'Заказ сорван — нужен ремонт',
-      color: '#ef5350'
+      text: `💥 ${getCarDisplayName(car)} (${score.toFixed(1)}★)`,
+      subtext: L('Поломка! Эвакуация на пост СТО', 'Breakdown! Towed to Workshop'),
+      color: '#ef4444'
     });
     return;
   }
@@ -465,54 +432,35 @@ function finalizeTrip(trip) {
   updateCar(car.id, { status: 'idle' });
 
   const totalMult = getTotalRevenueMultiplier();
-  const payout = Math.round(trip.order.fare * totalMult);
+  const parkTake = getParkTakeRateForTrip(trip.driverSnapshot.isPlayer);
+  const payout = Math.max(40, Math.round(trip.order.fare * parkTake * totalMult));
 
-  adjustMoney(payout, 'trip_revenue', {
-    orderId: trip.order.id,
-    carId: car.id,
-    score
-  });
+  adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });
 
   const season = getCurrentSeasonConfig();
-  const winterOnWinterTires = season.id === 'winter' && car.tires.type === 'winter';
-
   incrementDailyTripCounters({
     broken: false,
     distanceKm: trip.order.distanceKm,
-    winterOnWinterTires
+    winterOnWinterTires: season.id === 'winter' && car.tires.type === 'winter'
   });
 
-  recordDailyTaskProgress('complete_orders', 1);
-  if (score >= 4.8) {
-    recordDailyTaskProgress('high_rating_trips', 1);
-  }
-  advanceTutorialByStepId('complete_first_order');
   checkAllAchievements();
-
   playSfx('cash');
-  const starColor = score >= 4.5 ? '#66bb6a' : score >= 3.5 ? '#ffd54f' : '#ff7043';
   pushFloatingFeedback({
-    text: `+${formatRubles(payout)}  •  ${score.toFixed(1)}★`,
-    subtext: reasons.length > 0 ? reasons[0] : `${car.name}`,
-    color: starColor
+    text: `+${formatRubles(payout)} • ${score.toFixed(1)}★`,
+    subtext: reasons.length > 0 ? reasons[0] : getCarDisplayName(car),
+    color: score >= 4.5 ? '#4ade80' : score >= 3.5 ? '#fbbf24' : '#f87171',
+    worldPos: { x: 2.5, y: 0, z: 7.5 }
   });
 }
 
 function tryAutoDispatchOrders() {
   const state = getState();
-  if (state.orders.length === 0 || state.upkeepHalted) return;
+  if (!isAutoDispatchActive() || state.orders.length === 0 || state.upkeepHalted) return;
 
-  // На шаге 4 туториала оставляем взятие первого заказа вручную, чтобы научить игрока экрану «Заказы»
-  const allowAutoForPlayer =
-    Boolean(state.settings.autoAssignOrders) &&
-    (state.tutorial.completed || state.tutorial.stepIndex > 3);
-
-  // Сначала сортируем заказы по убыванию выручки (VIP и дорогие заказы берутся первыми)
   const sortedOrders = [...state.orders].sort((a, b) => b.fare - a.fare);
-
   for (const order of sortedOrders) {
-    // Штатные водители всегда берут подходящие заказы автоматически; игрок — если включён автоприём
-    const crew = findEligibleCrewForOrder(order, { allowPlayer: allowAutoForPlayer });
+    const crew = findEligibleCrewForOrder(order, { allowPlayer: true });
     if (crew) {
       acceptOrderById(order.id, { manualClick: false });
     }
@@ -521,19 +469,15 @@ function tryAutoDispatchOrders() {
 
 export function tickOrdersAndTrips(dtSec, dtGameHours) {
   const state = getState();
-
   tickAggregatorTimers(dtSec);
 
-  // 1. Таймеры жизни заказов в очереди (90 сек)
   for (let i = state.orders.length - 1; i >= 0; i -= 1) {
-    const ord = state.orders[i];
-    ord.ttlSec -= dtSec;
-    if (ord.ttlSec <= 0) {
-      removeOrder(ord.id);
+    state.orders[i].ttlSec -= dtSec;
+    if (state.orders[i].ttlSec <= 0) {
+      removeOrder(state.orders[i].id);
     }
   }
 
-  // 2. Генерация новых заказов по Пуассон-подобному таймеру
   if (state.aggregatorBlockRemainingSec <= 0) {
     const nextSpawn = state.orderSpawnTimerSec - dtSec;
     if (nextSpawn <= 0) {
@@ -544,14 +488,18 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
     }
   }
 
-  // 3. Автораспределение очереди свободным водителям на смене
-  autoAssignAccumulatorSec += dtSec;
-  if (autoAssignAccumulatorSec >= 0.8) {
+  if (isAutoDispatchActive()) {
+    const dispLvl = getStaffLevel('dispatcher');
+    const dispatchInterval = CONFIG.STAFF_ROLES.dispatcher.dispatchIntervalSec[dispLvl] || 1.6;
+    autoAssignAccumulatorSec += dtSec;
+    if (autoAssignAccumulatorSec >= dispatchInterval) {
+      autoAssignAccumulatorSec = 0;
+      tryAutoDispatchOrders();
+    }
+  } else {
     autoAssignAccumulatorSec = 0;
-    tryAutoDispatchOrders();
   }
 
-  // 4. Продвижение активных поездок, расчёт износа и проверок поломки
   for (let i = state.activeTrips.length - 1; i >= 0; i -= 1) {
     const trip = state.activeTrips[i];
     const car = getCarById(trip.carId);
@@ -566,13 +514,7 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
     trip.elapsedSec += dtSec;
     trip.kmDrivenSoFar += deltaKm;
 
-    const brokeNow = applyTripStepWearToCar(
-      car,
-      deltaKm,
-      trip.driverSnapshot.skill,
-      dtGameHours
-    );
-
+    const brokeNow = applyTripStepWearToCar(car, deltaKm, trip.driverSnapshot.skill, dtGameHours);
     if (brokeNow) {
       trip.brokeDown = true;
       finalizeTrip(trip);

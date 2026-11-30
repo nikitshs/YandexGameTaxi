@@ -1,1342 +1,1411 @@
 // js/render.js
-// Изометрический low-poly 3D-подобный рендер территории таксопарка на чистом Canvas 2D
+// Авторский 3D WebGL-мир таксопарка на Three.js в корпоративной графитово-янтарной эстетике:
+// городские стройплощадки с жёлто-чёрными отбойниками и конусами, стеклянная остановка со сквером через дорогу,
+// графитово-янтарные павильоны ТРК/EV, мойки и СТО, вращающиеся пилоны с шашечкой такси и 3D-маячки в форме плафона
 
+import * as THREE from './vendor/three.module.min.js';
 import { CONFIG } from './config.js';
 import {
   getState,
   clamp,
-  setSelectedSlotIndex,
-  emitEvent
+  setActiveModal,
+  subscribe
 } from './state.js';
+import { L } from './i18n.js';
+import { svgIcon } from './icons.js';
 import { getSkyLightingState } from './time.js';
-
-const ISO_COS = 0.88;
-const ISO_SIN = 0.45;
-
-// Координаты 8 фиксированных слотов застройки на изометрической площадке (wx, wy, w, d)
-const SLOT_LAYOUT = [
-  { index: 0, wx: -13.5, wy: -12.5, w: 5.8, d: 4.8, row: 'back' },
-  { index: 1, wx: -6.5,  wy: -12.5, w: 5.8, d: 4.8, row: 'back' },
-  { index: 2, wx: 0.5,   wy: -12.5, w: 5.8, d: 4.8, row: 'back' },
-  { index: 3, wx: 7.5,   wy: -12.5, w: 5.8, d: 4.8, row: 'back' },
-  { index: 4, wx: -13.5, wy: -5.2,  w: 5.8, d: 5.0, row: 'mid' },
-  { index: 5, wx: -6.2,  wy: -5.2,  w: 6.2, d: 5.0, row: 'mid' },
-  { index: 6, wx: 1.2,   wy: -5.2,  w: 5.8, d: 5.0, row: 'mid' },
-  { index: 7, wx: 8.2,   wy: -5.2,  w: 5.4, d: 5.0, row: 'mid' }
-];
-
-// Декоративные low-poly деревья по периметру базы
-const PERIMETER_TREES = [
-  { wx: -16.8, wy: -13.5, scale: 1.05 },
-  { wx: -16.5, wy: -7.0,  scale: 0.9 },
-  { wx: -16.5, wy: 0.5,   scale: 1.1 },
-  { wx: -10.0, wy: -15.6, scale: 0.95 },
-  { wx: -2.0,  wy: -15.8, scale: 1.15 },
-  { wx: 5.5,   wy: -15.6, scale: 0.92 },
-  { wx: 13.5,  wy: -15.2, scale: 1.08 },
-  { wx: 15.6,  wy: -9.5,  scale: 1.0 },
-  { wx: 15.8,  wy: -2.0,  scale: 1.12 },
-  { wx: 15.8,  wy: 4.2,   scale: 0.95 }
-];
-
-// Уличные Г-образные фонари (как на референсе)
-const STREET_LAMPS = [
-  { wx: -11.5, wy: 6.4, dirX: 0, dirY: 1 },
-  { wx: -2.5,  wy: 6.4, dirX: 0, dirY: 1 },
-  { wx: 6.5,   wy: 6.4, dirX: 0, dirY: 1 },
-  { wx: -9.2,  wy: -0.2, dirX: 0, dirY: 1 },
-  { wx: 4.5,   wy: -0.2, dirX: 0, dirY: 1 }
-];
+import { getZoneLevel, getStaffLevel } from './buildings.js';
+import { isElectricCar, openMiniGameForWaitingCar } from './cars.js';
 
 let canvas = null;
-let ctx = null;
-let dpr = 1;
-let viewW = 800;
-let viewH = 500;
+let markersLayer = null;
+let renderer = null;
+let scene = null;
+let camera = null;
+let sunLight = null;
+let hemiLight = null;
+let groundMesh = null;
 
-const camera = {
-  panX: 0,
-  panY: 18,
-  zoom: 1.0,
-  baseScale: 20,
+let worldStaticGroup = null;
+let dynamicZonesGroup = null;
+let zonesSignature = '';
+
+const taxiActors = new Map();
+const deliveryActors = new Map();
+const ambientTraffic = [];
+const spinningBeacons = [];
+const lampBulbs = [];
+const fasciaMaterials = [];
+let barrierArmPivot = null;
+let radarDishMesh = null;
+let weatherPoints = null;
+let animClock = 0;
+
+const camCtrl = {
+  targetX: 0,
+  targetZ: 1.2,
+  distance: 37,
+  yaw: 0.38,
+  pitch: 0.60,
   isDragging: false,
   dragMoved: false,
-  startClientX: 0,
-  startClientY: 0,
-  startPanX: 0,
-  startPanY: 0,
-  hoveredSlot: -1
+  button: 0,
+  startX: 0,
+  startY: 0,
+  startTargetX: 0,
+  startTargetZ: 0,
+  startYaw: 0.38,
+  pinchDist: 0
 };
 
-// Фоновый городской трафик на внешнем проспекте и погодные частицы (всего < 45 объектов)
-const ambientVehicles = [
-  { kind: 'truck', wx: -22, wy: 9.2, speed: 3.1, dir: 1, cabColor: '#1b5e20', boxColor: '#b0bec5', roofColor: '#8d5518' },
-  { kind: 'sedan', wx: 20,  wy: 11.4, speed: 4.6, dir: -1, bodyColor: '#1e40af' }
+const raycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
+const clickablePickTargets = [];
+
+const PARKING_BAYS = [
+  { x: -6.2, z: 0.5, yaw: Math.PI },
+  { x: -3.7, z: 0.5, yaw: Math.PI },
+  { x: -1.2, z: 0.5, yaw: Math.PI },
+  { x: 1.3, z: 0.5, yaw: Math.PI },
+  { x: 3.8, z: 0.5, yaw: Math.PI },
+  { x: 6.3, z: 0.5, yaw: Math.PI },
+  { x: -6.2, z: -3.6, yaw: Math.PI },
+  { x: -3.7, z: -3.6, yaw: Math.PI },
+  { x: -1.2, z: -3.6, yaw: Math.PI },
+  { x: 1.3, z: -3.6, yaw: Math.PI },
+  { x: 3.8, z: -3.6, yaw: Math.PI },
+  { x: 6.3, z: -3.6, yaw: Math.PI },
+  { x: -8.7, z: 0.5, yaw: Math.PI },
+  { x: 8.8, z: 0.5, yaw: Math.PI }
 ];
 
-const weatherParticles = [];
-let animClockSec = 0;
+const SERVICE_BAY_SPOTS = {
+  fuel_station: [
+    { x: -14.2, z: -3.2, yaw: Math.PI },
+    { x: -11.4, z: -3.2, yaw: Math.PI },
+    { x: -14.2, z: -7.2, yaw: Math.PI }
+  ],
+  car_wash: [
+    { x: 13.6, z: 0.6, yaw: Math.PI },
+    { x: 16.6, z: 0.6, yaw: Math.PI }
+  ],
+  workshop: [
+    { x: 11.8, z: -8.2, yaw: 0 },
+    { x: 15.0, z: -8.2, yaw: 0 }
+  ]
+};
 
-function shadeHex(hex, factor) {
-  const clean = hex.replace('#', '');
-  const num = parseInt(clean, 16);
-  const r = clamp(Math.round(((num >> 16) & 255) * factor), 0, 255);
-  const g = clamp(Math.round(((num >> 8) & 255) * factor), 0, 255);
-  const b = clamp(Math.round((num & 255) * factor), 0, 255);
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
-function getEffectiveScale() {
-  return camera.baseScale * camera.zoom;
-}
-
-function isoProject(wx, wy, wz = 0) {
-  const s = getEffectiveScale();
-  const originX = viewW * 0.5 + camera.panX;
-  const originY = viewH * 0.50 + camera.panY;
-  return {
-    x: originX + (wx - wy) * ISO_COS * s,
-    y: originY + (wx + wy) * ISO_SIN * s - wz * s
-  };
-}
-
-function screenToWorldGround(sx, sy) {
-  const s = getEffectiveScale();
-  const originX = viewW * 0.5 + camera.panX;
-  const originY = viewH * 0.50 + camera.panY;
-  const dx = (sx - originX) / (ISO_COS * s);
-  const dy = (sy - originY) / (ISO_SIN * s);
-  return {
-    wx: (dx + dy) * 0.5,
-    wy: (dy - dx) * 0.5
-  };
-}
-
-function fillIsoQuad(p1, p2, p3, p4, fillStyle, strokeStyle = null, lineWidth = 1) {
-  ctx.beginPath();
-  ctx.moveTo(p1.x, p1.y);
-  ctx.lineTo(p2.x, p2.y);
-  ctx.lineTo(p3.x, p3.y);
-  ctx.lineTo(p4.x, p4.y);
-  ctx.closePath();
-  ctx.fillStyle = fillStyle;
-  ctx.fill();
-  if (strokeStyle) {
-    ctx.strokeStyle = strokeStyle;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
-  }
-}
-
-// Рисует объёмный изометрический параллелепипед (wx..wx+w, wy..wy+d, z0..z0+h)
-function drawIsoBox(wx, wy, z0, w, d, h, baseColor, { topColor = null, leftColor = null, rightColor = null, outline = false } = {}) {
-  const z1 = z0 + h;
-  const topCol = topColor || shadeHex(baseColor, 1.12);
-  const leftCol = leftColor || shadeHex(baseColor, 0.78);
-  const rightCol = rightColor || shadeHex(baseColor, 0.62);
-  const stroke = outline ? 'rgba(0,0,0,0.22)' : null;
-
-  const t00 = isoProject(wx, wy, z1);
-  const t10 = isoProject(wx + w, wy, z1);
-  const t11 = isoProject(wx + w, wy + d, z1);
-  const t01 = isoProject(wx, wy + d, z1);
-
-  const b10 = isoProject(wx + w, wy, z0);
-  const b11 = isoProject(wx + w, wy + d, z0);
-  const b01 = isoProject(wx, wy + d, z0);
-
-  // Передняя левая грань (wy + d)
-  fillIsoQuad(t01, t11, b11, b01, leftCol, stroke);
-  // Передняя правая грань (wx + w)
-  fillIsoQuad(t11, t10, b10, b11, rightCol, stroke);
-  // Верхняя грань (крыша)
-  fillIsoQuad(t00, t10, t11, t01, topCol, stroke);
-}
-
-// Рисует плоский прямоугольник на высоте z
-function drawGroundRect(wx, wy, w, d, fillStyle, z = 0, strokeStyle = null, lineWidth = 1) {
-  const p00 = isoProject(wx, wy, z);
-  const p10 = isoProject(wx + w, wy, z);
-  const p11 = isoProject(wx + w, wy + d, z);
-  const p01 = isoProject(wx, wy + d, z);
-  fillIsoQuad(p00, p10, p11, p01, fillStyle, strokeStyle, lineWidth);
-}
-
-// Изометрическая стрелка разметки на асфальте (как белые стрелки на скрине)
-function drawAsphaltArrow(wx, wy, dir = 'up') {
-  ctx.save();
-  const color = 'rgba(220, 228, 236, 0.48)';
-  if (dir === 'up') {
-    // Направление к глубине двора (-wy)
-    drawGroundRect(wx - 0.16, wy - 0.4, 0.32, 0.95, color, 0.01);
-    const tip = isoProject(wx, wy - 0.95, 0.01);
-    const l = isoProject(wx - 0.48, wy - 0.35, 0.01);
-    const r = isoProject(wx + 0.48, wy - 0.35, 0.01);
-    ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
-    ctx.lineTo(l.x, l.y);
-    ctx.lineTo(r.x, r.y);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-  } else if (dir === 'right') {
-    // Направление вдоль +wx
-    drawGroundRect(wx - 0.55, wy - 0.15, 0.95, 0.30, color, 0.01);
-    const tip = isoProject(wx + 0.95, wy, 0.01);
-    const l = isoProject(wx + 0.35, wy - 0.45, 0.01);
-    const r = isoProject(wx + 0.35, wy + 0.45, 0.01);
-    ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
-    ctx.lineTo(l.x, l.y);
-    ctx.lineTo(r.x, r.y);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-// Белая П-образная парковочная разметка (как справа на скрине)
-function drawParkingBayLines(wx, wy, w, d) {
-  const lineCol = 'rgba(226, 232, 240, 0.42)';
-  const a = isoProject(wx, wy + d, 0.01);
-  const b = isoProject(wx, wy, 0.01);
-  const c = isoProject(wx + w, wy, 0.01);
-  const e = isoProject(wx + w, wy + d, 0.01);
-
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(b.x, b.y);
-  ctx.lineTo(c.x, c.y);
-  ctx.lineTo(e.x, e.y);
-  ctx.strokeStyle = lineCol;
-  ctx.lineWidth = Math.max(1.2, getEffectiveScale() * 0.08);
-  ctx.stroke();
-}
-
-// Деревянный забор вокруг незастроенного участка земли (точь-в-точь как на скрине)
-// Интерактивные пины «+1..+8» и рамки выбора показываются СТРОГО в режиме «Стройка»
-function drawWoodenFencePlot(slot, isHovered, isSelected, buildMode = false) {
-  const { wx, wy, w, d, index } = slot;
-  const borderCol = buildMode
-    ? isSelected
-      ? '#ffd54f'
-      : isHovered
-        ? '#38bdf8'
-        : 'rgba(251, 191, 36, 0.45)'
-    : 'rgba(0,0,0,0.35)';
-  const borderWidth = buildMode && isSelected ? 2.8 : buildMode ? 1.6 : 1.2;
-
-  // Вспаханная земля со следами борозд
-  drawGroundRect(wx, wy, w, d, '#4b3621', 0.02, borderCol, borderWidth);
-  for (let i = 1; i < 6; i += 1) {
-    const fy = wy + (d * i) / 6;
-    const p1 = isoProject(wx + 0.25, fy, 0.03);
-    const p2 = isoProject(wx + w - 0.25, fy, 0.03);
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.lineTo(p2.x, p2.y);
-    ctx.strokeStyle = 'rgba(38, 25, 13, 0.55)';
-    ctx.lineWidth = Math.max(1, getEffectiveScale() * 0.06);
-    ctx.stroke();
-  }
-
-  // Столбики и перекладины по периметру
-  const postColor = '#5d4037';
-  const railColor = '#6d4c41';
-  const postH = 0.52;
-
-  const corners = [
-    [wx, wy], [wx + w * 0.5, wy], [wx + w - 0.14, wy],
-    [wx, wy + d * 0.5], [wx + w - 0.14, wy + d * 0.5],
-    [wx, wy + d - 0.14], [wx + w * 0.35, wy + d - 0.14], [wx + w - 0.14, wy + d - 0.14]
-  ];
-
-  // Горизонтальные рейки забора
-  const drawRail = (x1, y1, x2, y2, z) => {
-    const a = isoProject(x1, y1, z);
-    const b = isoProject(x2, y2, z);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.strokeStyle = railColor;
-    ctx.lineWidth = Math.max(1.4, getEffectiveScale() * 0.08);
-    ctx.stroke();
-  };
-
-  for (const rz of [0.22, 0.42]) {
-    drawRail(wx, wy, wx + w, wy, rz);
-    drawRail(wx, wy, wx, wy + d, rz);
-    drawRail(wx + w, wy, wx + w, wy + d, rz);
-    // Оставляем проём-ворота спереди по центру
-    drawRail(wx, wy + d, wx + w * 0.36, wy + d, rz);
-    drawRail(wx + w * 0.64, wy + d, wx + w, wy + d, rz);
-  }
-
-  for (const [px, py] of corners) {
-    drawIsoBox(px, py, 0, 0.14, 0.14, postH, postColor);
-  }
-
-  // Пин выбора участка отображается только после включения режима «Стройка»
-  if (buildMode) {
-    const center = isoProject(wx + w * 0.5, wy + d * 0.5, 0.68);
-    drawPinBubble(
-      center.x,
-      center.y,
-      `+${index + 1}`,
-      isSelected ? '#fbbf24' : isHovered ? '#bae6fd' : '#f8fafc',
-      '#0f172a',
-      0.9
+const matCache = new Map();
+function getLambertMat(hex, opts = {}) {
+  const key = `${hex}_${opts.transparent ? opts.opacity : 1}`;
+  if (!matCache.has(key)) {
+    matCache.set(
+      key,
+      new THREE.MeshLambertMaterial({
+        color: hex,
+        transparent: Boolean(opts.transparent),
+        opacity: opts.opacity ?? 1
+      })
     );
   }
+  return matCache.get(key);
 }
 
-// Круглый белый/цветной пин-баббл над зданием (как белый пин с чашкой кофе на скрине)
-function drawPinBubble(sx, sy, text, bgColor = '#f8fafc', textColor = '#1e293b', scaleFactor = 1.0) {
-  const r = clamp(getEffectiveScale() * 0.62 * scaleFactor, 10, 18);
-  ctx.save();
+// Вывеска с фирменной шашечной окантовкой таксопарка
+function makeSignTexture(text, bgHex = '#14161b', fgHex = '#ffb800', width = 280, height = 64) {
+  const cvs = document.createElement('canvas');
+  cvs.width = width;
+  cvs.height = height;
+  const c = cvs.getContext('2d');
+  c.fillStyle = bgHex;
+  c.fillRect(0, 0, width, height);
 
-  ctx.shadowColor = 'rgba(0,0,0,0.4)';
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 2;
-
-  ctx.beginPath();
-  ctx.arc(sx, sy, r, 0, Math.PI * 2);
-  ctx.fillStyle = bgColor;
-  ctx.fill();
-
-  // Острый хвостик снизу пина
-  ctx.beginPath();
-  ctx.moveTo(sx - r * 0.38, sy + r * 0.78);
-  ctx.lineTo(sx + r * 0.38, sy + r * 0.78);
-  ctx.lineTo(sx, sy + r * 1.32);
-  ctx.closePath();
-  ctx.fillStyle = bgColor;
-  ctx.fill();
-
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = textColor;
-  ctx.font = `700 ${Math.round(r * 0.92)}px system-ui, -apple-system, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, sx, sy + 0.5);
-
-  ctx.restore();
-}
-
-// Световая вывеска на фасаде здания (как «АЗС СВОЯ» и «КОФЕ» на скрине)
-function drawGlowingFasciaSign(wx1, wy1, wx2, wy2, zBottom, zTop, bgColor, glowColor, labelText) {
-  const p1 = isoProject(wx1, wy1, zTop);
-  const p2 = isoProject(wx2, wy2, zTop);
-  const p3 = isoProject(wx2, wy2, zBottom);
-  const p4 = isoProject(wx1, wy1, zBottom);
-
-  ctx.save();
-  ctx.shadowColor = glowColor;
-  ctx.shadowBlur = 10;
-  fillIsoQuad(p1, p2, p3, p4, bgColor);
-  ctx.shadowBlur = 0;
-
-  // Надпись вдоль наклона изометрической грани
-  const cx = (p1.x + p3.x) * 0.5;
-  const cy = (p1.y + p3.y) * 0.5;
-  const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-  const widthPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-
-  if (widthPx > 26) {
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-    ctx.fillStyle = '#ffffff';
-    const fontSize = clamp(Math.round(widthPx * 0.16), 7, 12);
-    ctx.font = `800 ${fontSize}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(labelText, 0, 0);
+  // Фирменная шашечная полоска сверху
+  const sq = 8;
+  for (let x = 0; x < width; x += sq) {
+    c.fillStyle = (x / sq) % 2 === 0 ? '#ffb800' : '#14161b';
+    c.fillRect(x, 0, sq, 6);
   }
-  ctx.restore();
+
+  c.fillStyle = fgHex;
+  c.font = `800 ${Math.round(height * 0.44)}px system-ui, -apple-system, sans-serif`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, width * 0.5, height * 0.56);
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
-// Отрисовка стройплощадки во время строительства или апгрейда
-function drawConstructingBuilding(slot, building) {
-  const { wx, wy, w, d } = slot;
-  drawGroundRect(wx, wy, w, d, '#3e352f', 0.03, '#ffb74d', 1.8);
+function addBox(parent, w, h, d, hex, x, y, z, { castShadow = true, receiveShadow = true, ry = 0 } = {}) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), getLambertMat(hex));
+  mesh.position.set(x, y + h * 0.5, z);
+  mesh.rotation.y = ry;
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
+  parent.add(mesh);
+  return mesh;
+}
 
-  // Бетонный фундамент и строительные леса
-  drawIsoBox(wx + 0.4, wy + 0.4, 0.03, w - 0.8, d - 0.8, 0.35, '#607d8b');
-  const progress = clamp(1 - building.buildRemainingSec / Math.max(1, building.buildTotalSec), 0.1, 0.98);
-  const frameH = 0.5 + progress * 1.4;
+function addGroundPlane(parent, w, d, hex, x, y, z, ry = 0) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), getLambertMat(hex));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.rotation.z = ry;
+  mesh.position.set(x, y, z);
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
 
-  // Оранжевые стойки каркаса
-  for (const [cx, cy] of [
-    [wx + 0.6, wy + 0.6],
-    [wx + w - 0.8, wy + 0.6],
-    [wx + 0.6, wy + d - 0.8],
-    [wx + w - 0.8, wy + d - 0.8]
+function addRoadArrow(parent, x, z, yaw = 0, hex = '#ffb800') {
+  const grp = new THREE.Group();
+  grp.position.set(x, 0.035, z);
+  grp.rotation.y = yaw;
+  addGroundPlane(grp, 0.32, 1.3, hex, 0, 0, 0.25);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.85, 3), getLambertMat(hex));
+  tip.rotation.x = -Math.PI / 2;
+  tip.scale.set(1, 1, 0.05);
+  tip.position.set(0, 0.01, -0.52);
+  grp.add(tip);
+  parent.add(grp);
+}
+
+function addSignBoard(parent, text, w, h, bgHex, fgHex, x, y, z, ry = 0) {
+  const tex = makeSignTexture(text, bgHex, fgHex);
+  const mat = new THREE.MeshBasicMaterial({ map: tex });
+  fasciaMaterials.push(mat);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = ry;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addUrbanTree(parent, x, z, scale = 1.0, seasonIndex = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  addBox(g, 0.9 * scale, 0.14, 0.9 * scale, '#3f4652', 0, 0, 0); // приствольная решётка
+  addBox(g, 0.28 * scale, 1.15 * scale, 0.28 * scale, '#4a3728', 0, 0.1, 0);
+
+  const palettes = ['#5c9454', '#468238', '#c4782b', '#d4dee8'];
+  const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.12 * scale, 0), getLambertMat(palettes[seasonIndex] || palettes[0]));
+  crown.position.y = 1.9 * scale;
+  crown.castShadow = true;
+  g.add(crown);
+  parent.add(g);
+}
+
+function addStaffWorkerFigure(parent, x, z, accentHex, yaw = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = yaw;
+  addBox(g, 0.36, 0.55, 0.24, '#181a20', 0, 0, 0);
+  addBox(g, 0.44, 0.56, 0.28, '#262a33', 0, 0.55, 0);
+  addBox(g, 0.46, 0.14, 0.30, accentHex, 0, 0.82, 0); // сигнальный жилет
+  addBox(g, 0.32, 0.32, 0.32, '#fed7aa', 0, 1.14, 0);
+  addBox(g, 0.36, 0.12, 0.38, '#ffb800', 0, 1.44, 0.03);
+  parent.add(g);
+  return g;
+}
+
+// Городская резервная площадка под застройку: щебёночно-бетонное основание, жёлто-чёрные отбойники и дорожные конусы
+function buildUrbanConstructionPad(parent, cx, cz, w, d, zoneId) {
+  const g = new THREE.Group();
+  g.position.set(cx, 0, cz);
+
+  const pad = addBox(g, w, 0.09, d, '#3a404a', 0, 0, 0, { castShadow: false });
+  clickablePickTargets.push({ mesh: pad, kind: 'zone', zoneId });
+
+  // Диагональная сигнальная разметка внутри резервного участка
+  addGroundPlane(g, w - 0.9, d - 0.9, '#2c313a', 0, 0.1, 0);
+  addGroundPlane(g, w * 0.5, 0.22, '#ffb800', 0, 0.105, 0, 0.35);
+
+  const hw = w * 0.5 - 0.22;
+  const hd = d * 0.5 - 0.22;
+
+  // Бетонные блоки-отбойники с янтарными полосами по углам
+  const barriers = [
+    [-hw * 0.65, -hd, 2.0, 0.28],
+    [hw * 0.65, -hd, 2.0, 0.28],
+    [-hw, 0, 0.28, 2.2],
+    [hw, 0, 0.28, 2.2],
+    [-hw * 0.72, hd, 1.6, 0.28],
+    [hw * 0.72, hd, 1.6, 0.28]
+  ];
+  for (const [bx, bz, bw, bd] of barriers) {
+    addBox(g, bw, 0.48, bd, '#64748b', bx, 0.08, bz);
+    addBox(g, bw * 0.6, 0.14, bd + 0.02, '#ffb800', bx, 0.38, bz);
+  }
+
+  // Оранжевые дорожные конусы у въезда на площадку
+  for (const cxOff of [-0.95, 0.95]) {
+    addBox(g, 0.32, 0.06, 0.32, '#ea580c', cxOff, 0.09, hd);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.46, 8), getLambertMat('#f97316'));
+    cone.position.set(cxOff, 0.36, hd);
+    cone.castShadow = true;
+    g.add(cone);
+  }
+
+  parent.add(g);
+}
+
+function rebuildStaticEnvironment() {
+  if (!scene) return;
+  if (worldStaticGroup) scene.remove(worldStaticGroup);
+  lampBulbs.length = 0;
+
+  worldStaticGroup = new THREE.Group();
+  const state = getState();
+
+  // 1. Тёмно-графитовый асфальт территории таксопарка с янтарным контуром периметра
+  addBox(worldStaticGroup, 39.2, 0.07, 25.6, '#ffb800', 0, 0, -2.5, { castShadow: false });
+  addBox(worldStaticGroup, 38.6, 0.08, 25.0, '#22262e', 0, 0, -2.5, { castShadow: false });
+
+  // 2. Городской проспект (Z = 14.2)
+  addBox(worldStaticGroup, 150, 0.08, 8.8, '#1b1f26', 0, 0, 14.2, { castShadow: false });
+  addBox(worldStaticGroup, 4.8, 0.085, 4.2, '#22262e', -6.5, 0, 10.6, { castShadow: false });
+  addBox(worldStaticGroup, 4.8, 0.085, 4.2, '#22262e', 8.5, 0, 10.6, { castShadow: false });
+
+  // Городские гранитные тротуары
+  addBox(worldStaticGroup, 58, 0.2, 1.4, '#525b69', -38, 0.02, 9.6, { castShadow: false });
+  addBox(worldStaticGroup, 10.2, 0.2, 1.4, '#525b69', 1.0, 0.02, 9.6, { castShadow: false });
+  addBox(worldStaticGroup, 58, 0.2, 1.4, '#525b69', 40, 0.02, 9.6, { castShadow: false });
+
+  for (let rx = -60; rx <= 60; rx += 5.5) {
+    addGroundPlane(worldStaticGroup, 2.6, 0.2, '#e2e8f0', rx, 0.095, 14.2);
+  }
+  // Выделенная полоса общественного транспорта и такси (А-полоса с жёлтой линией!)
+  addGroundPlane(worldStaticGroup, 130, 0.14, '#ffb800', 0, 0.094, 11.4);
+
+  // Фирменные жёлтые направляющие стрелки по двору таксопарка
+  addRoadArrow(worldStaticGroup, -6.5, 9.2, 0, '#ffb800');
+  addRoadArrow(worldStaticGroup, -6.5, 4.6, 0, '#ffb800');
+  addRoadArrow(worldStaticGroup, 8.5, 5.2, Math.PI, '#ffb800');
+  addRoadArrow(worldStaticGroup, 8.5, 9.4, Math.PI, '#ffb800');
+  addRoadArrow(worldStaticGroup, -11.0, 3.6, Math.PI / 2, '#94a3b8');
+  addRoadArrow(worldStaticGroup, 11.2, 3.6, -Math.PI / 2, '#94a3b8');
+
+  // 3. Современный модульный КПП таксопарка со шлагбаумом
+  const gateX = -3.1;
+  const gateZ = 8.4;
+  addBox(worldStaticGroup, 2.9, 2.35, 2.1, '#181b22', gateX, 0.08, gateZ);
+  addBox(worldStaticGroup, 3.25, 0.32, 2.45, '#ffb800', gateX, 2.43, gateZ);
+  addBox(worldStaticGroup, 1.9, 0.9, 0.08, '#38bdf8', gateX, 1.1, gateZ + 1.04);
+  addSignBoard(worldStaticGroup, L('КПП ТАКСОПАРКА', 'TAXI DISPATCH'), 2.8, 0.34, '#14161b', '#ffb800', gateX, 2.6, gateZ + 1.25);
+
+  addBox(worldStaticGroup, 0.38, 1.15, 0.38, '#ffb800', -4.5, 0.08, 9.2);
+  barrierArmPivot = new THREE.Group();
+  barrierArmPivot.position.set(-4.5, 1.1, 9.2);
+  addBox(barrierArmPivot, 3.4, 0.14, 0.14, '#181b22', -1.7, -0.07, 0);
+  addBox(barrierArmPivot, 0.75, 0.15, 0.15, '#ffb800', -0.9, -0.07, 0);
+  addBox(barrierArmPivot, 0.75, 0.15, 0.15, '#ffb800', -2.4, -0.07, 0);
+  worldStaticGroup.add(barrierArmPivot);
+
+  // 4. Через дорогу — современный городской сквер и стеклянная остановка такси/транспорта (никаких красных ларьков!)
+  addBox(worldStaticGroup, 22.0, 0.14, 6.2, '#475569', -2.0, 0.02, 21.8, { castShadow: false });
+  // Стеклянный павильон городской остановки такси
+  addBox(worldStaticGroup, 5.4, 2.3, 0.14, '#38bdf8', -5.5, 0.16, 20.6);
+  addBox(worldStaticGroup, 5.8, 0.22, 2.1, '#181b22', -5.5, 2.46, 19.9);
+  addBox(worldStaticGroup, 5.85, 0.08, 0.12, '#10b981', -5.5, 2.58, 18.88); // изумрудная полоса «Такси Сити»
+  addBox(worldStaticGroup, 3.6, 0.45, 0.55, '#92400e', -5.5, 0.16, 20.1); // скамья ожидания
+  // Городские скамейки и газонные клумбы сквера
+  addBox(worldStaticGroup, 4.2, 0.25, 3.2, '#3f6212', 4.2, 0.14, 22.2);
+  addUrbanTree(worldStaticGroup, 4.2, 22.2, 0.95, state.gameTime.seasonIndex);
+  addUrbanTree(worldStaticGroup, -11.2, 22.4, 0.9, state.gameTime.seasonIndex);
+
+  // 5. Современные LED-мачты освещения
+  const lampPositions = [
+    [-19, 9.6, 0], [-10, 9.6, 0], [4.2, 9.6, 0], [16, 9.6, 0],
+    [-17.5, -1.5, Math.PI / 2], [18.5, -2.5, -Math.PI / 2]
+  ];
+  for (const [lx, lz, lyaw] of lampPositions) {
+    const lg = new THREE.Group();
+    lg.position.set(lx, 0, lz);
+    lg.rotation.y = lyaw;
+    addBox(lg, 0.16, 4.4, 0.16, '#1e222b', 0, 0, 0);
+    addBox(lg, 0.18, 0.12, 1.25, '#2d3340', 0, 4.35, 0.5);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.5), new THREE.MeshBasicMaterial({ color: 0xffe58f }));
+    bulb.position.set(0, 4.3, 0.92);
+    lg.add(bulb);
+    lampBulbs.push(bulb);
+    worldStaticGroup.add(lg);
+  }
+
+  // 6. Городское озеленение по периметру
+  const treeCoords = [
+    [-25, -14, 1.1], [-18, -18, 0.95], [-8, -19, 1.15], [3, -19, 1.0],
+    [14, -18, 1.08], [23, -13, 1.0], [25, -3, 0.9], [24, 5, 1.05],
+    [-26, -4, 1.0], [-29, 4, 1.1]
+  ];
+  for (const [tx, tz, sc] of treeCoords) {
+    addUrbanTree(worldStaticGroup, tx, tz, sc, state.gameTime.seasonIndex);
+  }
+
+  scene.add(worldStaticGroup);
+}
+
+function rebuildDynamicZones() {
+  if (!scene) return;
+  if (dynamicZonesGroup) scene.remove(dynamicZonesGroup);
+  clickablePickTargets.length = 0;
+  spinningBeacons.length = 0;
+  radarDishMesh = null;
+
+  dynamicZonesGroup = new THREE.Group();
+
+  // --- A. ФИРМЕННЫЙ ГРАФИТОВО-ЯНТАРНЫЙ НАВЕС ТАКСОПАРКА (3..14 мест) ---
+  const canopyLvl = Math.max(1, getZoneLevel('parking_canopy'));
+  const baysCount = CONFIG.ZONES.parking_canopy.baysByLevel[canopyLvl] || 3;
+
+  for (let i = 0; i < baysCount; i += 1) {
+    const bp = PARKING_BAYS[i];
+    if (!bp) continue;
+    addGroundPlane(dynamicZonesGroup, 0.1, 3.1, '#ffb800', bp.x - 1.1, 0.092, bp.z);
+    addGroundPlane(dynamicZonesGroup, 0.1, 3.1, '#ffb800', bp.x + 1.1, 0.092, bp.z);
+    addGroundPlane(dynamicZonesGroup, 2.3, 0.12, '#10b981', bp.x, 0.092, bp.z - 1.5);
+  }
+
+  const frontSpanW = canopyLvl === 1 ? 8.8 : canopyLvl <= 3 ? 16.2 : 21.4;
+  const frontCenterX = canopyLvl === 1 ? -3.7 : 0.0;
+  const pillarCount = canopyLvl === 1 ? 3 : 5;
+  for (let p = 0; p < pillarCount; p += 1) {
+    const px = frontCenterX - frontSpanW * 0.44 + (frontSpanW * 0.88 * p) / (pillarCount - 1);
+    addBox(dynamicZonesGroup, 0.28, 3.35, 0.28, '#2d3340', px, 0.08, 0.5);
+    addBox(dynamicZonesGroup, 0.30, 0.5, 0.30, '#ffb800', px, 0.12, 0.5);
+  }
+  const roof1 = addBox(dynamicZonesGroup, frontSpanW, 0.38, 4.1, '#181b22', frontCenterX, 3.38, 0.5);
+  addBox(dynamicZonesGroup, frontSpanW + 0.14, 0.18, 4.2, '#ffb800', frontCenterX, 3.76, 0.5);
+  addSignBoard(
+    dynamicZonesGroup,
+    `${L('ТЕРМИНАЛ ТАКСИ', 'TAXI TERMINAL')} • ${baysCount}`,
+    Math.min(11, frontSpanW * 0.72),
+    0.36,
+    '#14161b',
+    '#ffb800',
+    frontCenterX,
+    3.62,
+    2.62
+  );
+  clickablePickTargets.push({ mesh: roof1, kind: 'zone', zoneId: 'parking_canopy' });
+
+  if (canopyLvl >= 3) {
+    const backSpanW = 16.2;
+    for (let p = 0; p < 4; p += 1) {
+      addBox(dynamicZonesGroup, 0.26, 3.35, 0.26, '#2d3340', -6.8 + p * 4.5, 0.08, -3.6);
+    }
+    addBox(dynamicZonesGroup, backSpanW, 0.36, 3.8, '#181b22', 0, 3.38, -3.6);
+    addBox(dynamicZonesGroup, backSpanW + 0.1, 0.14, 3.9, '#ffb800', 0, 3.74, -3.6);
+  }
+
+  // --- B. ТОПЛИВНО-ЭНЕРГЕТИЧЕСКИЙ МОДУЛЬ ПАРКА (ТРК + EV) ---
+  const fuelLvl = Math.max(1, getZoneLevel('fuel_station'));
+  const fuelGrp = new THREE.Group();
+  const fuelPad = addBox(fuelGrp, 7.6, 0.06, 9.2, '#1c2028', -13.0, 0.06, -4.8, { castShadow: false });
+  clickablePickTargets.push({ mesh: fuelPad, kind: 'bay', zoneId: 'fuel_station' });
+
+  const pumpSpots = [[-15.5, -3.2]];
+  if (fuelLvl >= 2) pumpSpots.push([-12.7, -3.2]);
+  for (const [px, pz] of pumpSpots) {
+    addBox(fuelGrp, 0.9, 0.18, 2.4, '#3a414e', px, 0.1, pz);
+    const pumpMesh = addBox(fuelGrp, 0.55, 1.55, 0.75, '#181b22', px, 0.28, pz);
+    addBox(fuelGrp, 0.58, 0.42, 0.78, '#ffb800', px, 1.42, pz);
+    clickablePickTargets.push({ mesh: pumpMesh, kind: 'bay', zoneId: 'fuel_station' });
+  }
+
+  const tankCount = fuelLvl === 1 ? 1 : fuelLvl === 2 ? 3 : 4;
+  for (let t = 0; t < tankCount; t += 1) {
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 2.6, 12), getLambertMat('#2d3340'));
+    cyl.rotation.z = Math.PI / 2;
+    cyl.position.set(-14.8 + (t % 2) * 3.1, 0.78, -8.5 - Math.floor(t / 2) * 1.5);
+    cyl.castShadow = true;
+    fuelGrp.add(cyl);
+  }
+
+  if (fuelLvl >= 2) {
+    addBox(fuelGrp, 0.26, 3.5, 0.26, '#2d3340', -15.8, 0.1, -3.2);
+    addBox(fuelGrp, 0.26, 3.5, 0.26, '#2d3340', -10.2, 0.1, -3.2);
+    const fRoof = addBox(fuelGrp, 7.2, 0.42, 5.4, '#181b22', -13.0, 3.55, -4.2);
+    addBox(fuelGrp, 7.3, 0.12, 5.5, '#10b981', -13.0, 3.97, -4.2);
+    addSignBoard(fuelGrp, L('ТОПЛИВО И ЗАРЯД EV', 'TAXI FUEL & EV'), 6.4, 0.36, '#14161b', '#10b981', -13.0, 3.76, -1.48);
+    clickablePickTargets.push({ mesh: fRoof, kind: 'bay', zoneId: 'fuel_station' });
+  }
+
+  if (fuelLvl >= 3) {
+    addGroundPlane(fuelGrp, 2.2, 3.0, '#065f46', -14.2, 0.13, -7.2);
+    addBox(fuelGrp, 0.52, 1.7, 0.46, '#10b981', -15.6, 0.12, -7.2);
+  }
+
+  if (getStaffLevel('fueler') >= 1) {
+    addStaffWorkerFigure(fuelGrp, -15.5, -1.8, '#10b981', 0.4);
+  }
+  dynamicZonesGroup.add(fuelGrp);
+
+  // --- C. ДЕТЕЙЛИНГ-МОЙКА ТАКСОПАРКА (графит + бирюзовое стекло вместо фиолетовой!) ---
+  const washLvl = Math.max(1, getZoneLevel('car_wash'));
+  const washGrp = new THREE.Group();
+  const washPad = addBox(washGrp, 6.8, 0.06, 6.2, '#1c232d', 14.8, 0.06, 0.6, { castShadow: false });
+  clickablePickTargets.push({ mesh: washPad, kind: 'bay', zoneId: 'car_wash' });
+
+  if (washLvl === 1) {
+    addBox(washGrp, 0.24, 2.8, 0.24, '#181b22', 12.2, 0.1, 0.6);
+    addBox(washGrp, 0.24, 2.8, 0.24, '#181b22', 15.0, 0.1, 0.6);
+    const arch = addBox(washGrp, 3.1, 0.3, 0.34, '#38bdf8', 13.6, 2.85, 0.6);
+    clickablePickTargets.push({ mesh: arch, kind: 'bay', zoneId: 'car_wash' });
+  } else {
+    const tunW = washLvl >= 3 ? 6.4 : 3.8;
+    const tunX = washLvl >= 3 ? 15.1 : 13.6;
+    addBox(washGrp, 0.32, 3.1, 5.4, '#181b22', tunX - tunW * 0.5, 0.1, 0.6);
+    addBox(washGrp, 0.32, 3.1, 5.4, '#181b22', tunX + tunW * 0.5, 0.1, 0.6);
+    const wRoof = addBox(washGrp, tunW + 0.5, 0.48, 5.6, '#1e2430', tunX, 3.15, 0.6);
+    addBox(washGrp, tunW + 0.56, 0.14, 5.66, '#38bdf8', tunX, 3.63, 0.6);
+    addSignBoard(washGrp, L('АКВА-БОКС ТАКСИ', 'TAXI AQUA-WASH'), tunW, 0.36, '#14161b', '#38bdf8', tunX, 3.4, 3.42);
+    clickablePickTargets.push({ mesh: wRoof, kind: 'bay', zoneId: 'car_wash' });
+  }
+
+  if (getStaffLevel('washer') >= 1) {
+    addStaffWorkerFigure(washGrp, 11.9, 2.2, '#38bdf8', -0.5);
+  }
+  dynamicZonesGroup.add(washGrp);
+
+  // --- D. РЕМОНТНЫЙ ЦЕХ И ШИНОМОНТАЖ (графит + янтарный кант) ---
+  const wsLvl = Math.max(1, getZoneLevel('workshop'));
+  const wsGrp = new THREE.Group();
+  const wsPad = addBox(wsGrp, 7.6, 0.06, 6.4, '#1d2129', 13.4, 0.06, -8.5, { castShadow: false });
+  clickablePickTargets.push({ mesh: wsPad, kind: 'bay', zoneId: 'workshop' });
+
+  addBox(wsGrp, 0.65, 0.9, 0.65, '#111318', 9.9, 0.1, -6.5);
+  addBox(wsGrp, 0.65, 0.6, 0.65, '#111318', 10.7, 0.1, -6.5);
+
+  if (wsLvl === 1) {
+    addBox(wsGrp, 0.24, 2.35, 0.24, '#ffb800', 10.6, 0.1, -8.2);
+    addBox(wsGrp, 0.24, 2.35, 0.24, '#ffb800', 13.0, 0.1, -8.2);
+    addBox(wsGrp, 1.2, 1.2, 0.55, '#262b36', 14.2, 0.1, -9.8);
+  } else {
+    const garBody = addBox(wsGrp, 7.2, 3.2, 5.2, '#181b22', 13.4, 0.1, -9.2);
+    addBox(wsGrp, 7.5, 0.45, 5.5, '#262b36', 13.4, 3.3, -9.2);
+    addBox(wsGrp, 7.56, 0.16, 5.56, '#ffb800', 13.4, 3.75, -9.2);
+    addBox(wsGrp, 2.5, 2.4, 0.12, '#0b0d11', 11.8, 0.12, -6.58);
+    addBox(wsGrp, 2.5, 2.4, 0.12, '#0b0d11', 15.0, 0.12, -6.58);
+    addSignBoard(wsGrp, L('ТЕХЦЕНТР ПАРКА', 'FLEET WORKSHOP'), 6.2, 0.36, '#14161b', '#ffb800', 13.4, 3.55, -6.42);
+    clickablePickTargets.push({ mesh: garBody, kind: 'bay', zoneId: 'workshop' });
+  }
+
+  if (getStaffLevel('mechanic') >= 1) {
+    addStaffWorkerFigure(wsGrp, 10.2, -5.8, '#ffb800', 0.2);
+  }
+  dynamicZonesGroup.add(wsGrp);
+
+  // --- E. 4 ГОРОДСКИХ РЕЗЕРВНЫХ УЧАСТКА ---
+
+  const cafeLvl = getZoneLevel('driver_cafe');
+  if (cafeLvl <= 0) {
+    buildUrbanConstructionPad(dynamicZonesGroup, -3.8, -10.5, 7.4, 5.2, 'driver_cafe');
+  } else {
+    const cg = new THREE.Group();
+    const cBody = addBox(cg, 4.6, 2.5, 3.4, '#1e222b', -4.8, 0.1, -10.8);
+    addBox(cg, 4.9, 0.35, 3.8, '#ffb800', -4.8, 2.6, -10.8);
+    addBox(cg, 2.2, 1.15, 0.1, '#fde68a', -4.8, 1.0, -9.06);
+    addSignBoard(cg, L('ЛАУНЖ ВОДИТЕЛЕЙ', 'DRIVER LOUNGE'), 4.0, 0.34, '#14161b', '#ffb800', -4.8, 2.8, -8.86);
+    addBox(cg, 1.3, 0.65, 1.1, '#334155', -1.4, 0.1, -10.2);
+    if (cafeLvl >= 2) addBox(cg, 1.3, 0.65, 1.1, '#334155', -1.4, 0.1, -11.8);
+    clickablePickTargets.push({ mesh: cBody, kind: 'zone', zoneId: 'driver_cafe' });
+    dynamicZonesGroup.add(cg);
+  }
+
+  const hubLvl = getZoneLevel('dispatch_hub');
+  if (hubLvl <= 0) {
+    buildUrbanConstructionPad(dynamicZonesGroup, 4.4, -10.5, 7.2, 5.2, 'dispatch_hub');
+  } else {
+    const hg = new THREE.Group();
+    const hFloors = 2.9 + (hubLvl - 1) * 0.85;
+    const hBody = addBox(hg, 5.6, hFloors, 3.8, '#14171f', 4.4, 0.1, -10.6);
+    addBox(hg, 5.8, 0.28, 4.0, '#10b981', 4.4, hFloors + 0.1, -10.6);
+    addBox(hg, 4.6, hFloors * 0.55, 0.1, '#38bdf8', 4.4, hFloors * 0.35, -8.66);
+    addSignBoard(hg, `IT-DISPATCH ${'★'.repeat(hubLvl)}`, 4.6, 0.34, '#14161b', '#10b981', 4.4, hFloors + 0.28, -8.58);
+
+    radarDishMesh = new THREE.Group();
+    radarDishMesh.position.set(5.6, hFloors + 0.45, -10.6);
+    addBox(radarDishMesh, 0.18, 0.7, 0.18, '#cbd5e1', 0, 0, 0);
+    addBox(radarDishMesh, 1.1, 0.45, 0.16, '#ffb800', 0, 0.65, 0);
+    hg.add(radarDishMesh);
+
+    if (getStaffLevel('dispatcher') >= 1) {
+      addStaffWorkerFigure(hg, 2.2, -8.1, '#10b981', 0);
+    }
+    clickablePickTargets.push({ mesh: hBody, kind: 'zone', zoneId: 'dispatch_hub' });
+    dynamicZonesGroup.add(hg);
+  }
+
+  const depLvl = getZoneLevel('logistics_depot');
+  if (depLvl <= 0) {
+    buildUrbanConstructionPad(dynamicZonesGroup, -13.0, -12.6, 8.2, 4.4, 'logistics_depot');
+  } else {
+    const dg = new THREE.Group();
+    const dBody = addBox(dg, 4.6, 2.7, 3.6, '#1e222b', -14.6, 0.1, -12.6);
+    addBox(dg, 4.9, 0.28, 3.9, '#ffb800', -14.6, 2.8, -12.6);
+    for (let s = 0; s < depLvl + 1; s += 1) {
+      const panel = addBox(dg, 1.5, 0.1, 2.2, '#0284c7', -11.4 + (s % 2) * 1.8, 0.85, -11.8 - Math.floor(s / 2) * 1.9);
+      panel.rotation.x = 0.42;
+    }
+    clickablePickTargets.push({ mesh: dBody, kind: 'zone', zoneId: 'logistics_depot' });
+    dynamicZonesGroup.add(dg);
+  }
+
+  // Промо-стела таксопарка с вращающимися светящимися плафонами-шашечками у шоссе (вместо надувных фигурок референса!)
+  const promoLvl = getZoneLevel('promo_plaza');
+  if (promoLvl <= 0) {
+    buildUrbanConstructionPad(dynamicZonesGroup, -24.5, 6.2, 9.2, 4.4, 'promo_plaza');
+  } else {
+    const pg = new THREE.Group();
+    addBox(pg, 10.5, 0.12, 4.2, '#282d38', -25.0, 0.05, 6.8, { castShadow: false });
+
+    const totem = addBox(pg, 1.5, 4.8, 0.48, '#14161b', -19.4, 0.1, 7.5);
+    addSignBoard(pg, 'TAXI 24/7', 1.35, 0.6, '#ffb800', '#111827', -19.4, 4.2, 7.76);
+    addSignBoard(pg, 'ECO / EV', 1.35, 0.5, '#10b981', '#052e16', -19.4, 3.4, 7.76);
+    addSignBoard(pg, 'VIP LINE', 1.35, 0.5, '#38bdf8', '#082f49', -19.4, 2.65, 7.76);
+    clickablePickTargets.push({ mesh: totem, kind: 'zone', zoneId: 'promo_plaza' });
+
+    const count = Math.min(3, promoLvl);
+    for (let i = 0; i < count; i += 1) {
+      const px = -22.6 - i * 2.8;
+      addBox(pg, 0.24, 3.0, 0.24, '#2d3340', px, 0.12, 7.2);
+      const beacon = new THREE.Group();
+      beacon.position.set(px, 3.25, 7.2);
+      addBox(beacon, 1.15, 0.48, 0.55, '#ffb800', 0, 0, 0);
+      addBox(beacon, 0.35, 0.50, 0.57, '#14161b', 0, 0, 0);
+      pg.add(beacon);
+      spinningBeacons.push({ beacon, speed: 1.4 + i * 0.25 });
+    }
+    dynamicZonesGroup.add(pg);
+  }
+
+  scene.add(dynamicZonesGroup);
+}
+
+function createTaxiMeshGroup(bodyHex, isTaxi = true, isEv = false) {
+  const g = new THREE.Group();
+  const bodyMesh = addBox(g, 1.48, 0.52, 3.05, bodyHex, 0, 0.24, 0);
+  addBox(g, 1.24, 0.44, 1.65, '#14171f', 0, 0.76, -0.1);
+  addBox(g, 1.18, 0.06, 1.5, bodyHex, 0, 1.2, -0.1);
+
+  const wheels = [];
+  const wheelGeo = new THREE.CylinderGeometry(0.23, 0.23, 0.20, 12);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelMat = getLambertMat('#0b0d11');
+  for (const [wx, wy, wz] of [
+    [-0.75, 0.23, 0.95], [0.75, 0.23, 0.95],
+    [-0.75, 0.23, -0.95], [0.75, 0.23, -0.95]
   ]) {
-    drawIsoBox(cx, cy, 0.38, 0.18, 0.18, frameH, '#f59e0b');
+    const wMesh = new THREE.Mesh(wheelGeo, wheelMat);
+    wMesh.position.set(wx, wy, wz);
+    g.add(wMesh);
+    wheels.push(wMesh);
   }
 
-  const pinPos = isoProject(wx + w * 0.5, wy + d * 0.5, frameH + 0.95);
-  const pct = Math.round(progress * 100);
-  drawPinBubble(pinPos.x, pinPos.y, `${pct}%`, '#fbbf24', '#1e293b', 0.95);
-}
-
-// Отрисовка готовых изометрических low-poly 3D-зданий (в стиле скриншота!)
-function drawCompletedBuilding(slot, building, streetLightsOn, isSelected) {
-  const { wx, wy, w, d } = slot;
-  const lvl = building.level || 1;
-  const bobOffset = Math.sin(animClockSec * 2.4 + slot.index) * 0.12;
-
-  // Асфальтовая площадка слота
-  drawGroundRect(
-    wx - 0.15,
-    wy - 0.15,
-    w + 0.3,
-    d + 0.3,
-    '#252b33',
-    0.02,
-    isSelected ? '#ffd54f' : 'rgba(255,255,255,0.1)',
-    isSelected ? 2.2 : 1
-  );
-
-  if (building.type === 'gas_station') {
-    // АЗС как на референсе: длинный серый навес на белых колоннах, зелёная светящаяся полоса «АЗС СВОЯ» и колонки
-    const colPositions = [wx + 0.7, wx + w * 0.5 - 0.12, wx + w - 0.9];
-    for (const cx of colPositions) {
-      drawIsoBox(cx, wy + 0.7, 0.02, 0.22, 0.22, 2.05, '#cbd5e1');
-      drawIsoBox(cx, wy + d - 1.0, 0.02, 0.22, 0.22, 2.05, '#cbd5e1');
-    }
-
-    // Топливные колонки на островках
-    for (const px of [wx + w * 0.28, wx + w * 0.65]) {
-      drawIsoBox(px - 0.2, wy + d * 0.45, 0.02, 0.75, 0.55, 0.12, '#64748b');
-      drawIsoBox(px, wy + d * 0.48, 0.14, 0.38, 0.32, 0.78, '#e2e8f0');
-      drawIsoBox(px + 0.02, wy + d * 0.49, 0.62, 0.34, 0.30, 0.26, '#ea580c');
-    }
-
-    // Горизонтальные белые цистерны ГСМ сбоку (как слева вверху на скрине)
-    if (lvl >= 2) {
-      drawIsoBox(wx + 0.2, wy + 0.15, 0.05, 1.4, 0.65, 0.55, '#cfd8dc');
-      drawIsoBox(wx + 0.5, wy + 0.35, 0.60, 0.18, 0.18, 0.12, '#ef4444');
-      drawIsoBox(wx + 0.9, wy + 0.35, 0.60, 0.18, 0.18, 0.12, '#3b82f6');
-    }
-
-    // Плоская крыша-навес АЗС с зелёным фризом
-    drawIsoBox(wx + 0.2, wy + 0.35, 2.05, w - 0.4, d - 0.55, 0.34, '#78828c', {
-      topColor: '#858f99',
-      leftColor: '#1b5e20',
-      rightColor: '#144518'
-    });
-
-    drawGlowingFasciaSign(
-      wx + 0.35,
-      wy + d - 0.19,
-      wx + w - 0.35,
-      wy + d - 0.19,
-      2.08,
-      2.36,
-      '#22c55e',
-      streetLightsOn ? 'rgba(74, 222, 128, 0.85)' : 'rgba(34, 197, 94, 0.35)',
-      `АЗС «СВОЯ» ${'★'.repeat(lvl)}`
-    );
-
-    const pin = isoProject(wx + w * 0.5, wy + d * 0.5, 3.05 + bobOffset);
-    drawPinBubble(pin.x, pin.y, '⛽', '#f8fafc', '#16a34a', 0.92);
-    return;
-  }
-
-  if (building.type === 'driver_cafe') {
-    // Уютный коричневый павильон с красной крышей, вывеской «КОФЕ», лавочками и белым бабблом ☕ (как на скрине!)
-    drawIsoBox(wx + 1.1, wy + 0.9, 0.02, w - 2.2, d - 1.8, 1.65, '#5c341d');
-    // Светящееся окно раздачи
-    const winGlow = streetLightsOn ? '#fde047' : '#bae6fd';
-    drawGlowingFasciaSign(
-      wx + 1.65,
-      wy + d - 0.89,
-      wx + w - 1.65,
-      wy + d - 0.89,
-      0.52,
-      1.15,
-      winGlow,
-      streetLightsOn ? 'rgba(253, 224, 71, 0.7)' : 'transparent',
-      ''
-    );
-    // Красный козырёк крыши
-    drawIsoBox(wx + 0.85, wy + 0.65, 1.65, w - 1.7, d - 1.3, 0.32, '#991b1b', {
-      topColor: '#b91c1c',
-      leftColor: '#7f1d1d',
-      rightColor: '#631717'
-    });
-    // Вытяжная труба на крыше
-    drawIsoBox(wx + w * 0.62, wy + d * 0.38, 1.97, 0.32, 0.32, 0.38, '#cbd5e1');
-
-    // Лавочки перед кафе
-    drawIsoBox(wx + 0.45, wy + d - 1.2, 0.02, 0.5, 0.95, 0.28, '#78350f');
-    drawIsoBox(wx + w - 0.95, wy + d - 1.2, 0.02, 0.5, 0.95, 0.28, '#78350f');
-
-    drawGlowingFasciaSign(
-      wx + 1.4,
-      wy + d - 0.64,
-      wx + w - 1.4,
-      wy + d - 0.64,
-      1.67,
-      1.96,
-      '#ef4444',
-      'rgba(248, 113, 113, 0.85)',
-      `КОФЕ ${'★'.repeat(lvl)}`
-    );
-
-    const pin = isoProject(wx + w * 0.5, wy + d * 0.5, 2.75 + bobOffset);
-    drawPinBubble(pin.x, pin.y, '☕', '#ffffff', '#78350f', 0.96);
-    return;
-  }
-
-  if (building.type === 'tire_shop') {
-    // Бокс Шиномонтажа с тёмно-зелёной крышей и стопками чёрных покрышек у входа (как вверху на скрине!)
-    drawIsoBox(wx + 0.8, wy + 0.7, 0.02, w - 1.6, d - 1.5, 1.7, '#7c857e');
-    // Тёмный проём ворот бокса
-    drawGlowingFasciaSign(
-      wx + 1.45,
-      wy + d - 0.79,
-      wx + w - 1.45,
-      wy + d - 0.79,
-      0.04,
-      1.22,
-      '#111827',
-      'transparent',
-      ''
-    );
-    // Зелёная выступающая крыша
-    drawIsoBox(wx + 0.6, wy + 0.5, 1.7, w - 1.2, d - 1.1, 0.32, '#14532d', {
-      topColor: '#166534',
-      leftColor: '#14532d',
-      rightColor: '#0f3f22'
-    });
-    // Стопки шин снаружи бокса
-    drawIsoBox(wx + 0.35, wy + d - 1.25, 0.02, 0.45, 0.45, 0.58, '#1e293b');
-    drawIsoBox(wx + w - 0.8, wy + d - 1.25, 0.02, 0.45, 0.45, 0.42, '#1e293b');
-
-    drawGlowingFasciaSign(
-      wx + 1.0,
-      wy + d - 0.59,
-      wx + w - 1.0,
-      wy + d - 0.59,
-      1.72,
-      1.98,
-      '#10b981',
-      'rgba(52, 211, 153, 0.8)',
-      `ШИНЫ ${'★'.repeat(lvl)}`
-    );
-
-    const pin = isoProject(wx + w * 0.5, wy + d * 0.5, 2.75 + bobOffset);
-    drawPinBubble(pin.x, pin.y, '🛞', '#f8fafc', '#0f766e', 0.92);
-    return;
-  }
-
-  if (building.type === 'car_wash') {
-    // Современный туннель Автомойки с голубым световым козырьком
-    drawIsoBox(wx + 0.7, wy + 0.65, 0.02, w - 1.4, d - 1.3, 1.85, '#64748b');
-    // Голубой водяной проём
-    drawGlowingFasciaSign(
-      wx + 1.35,
-      wy + d - 0.64,
-      wx + w - 1.35,
-      wy + d - 0.64,
-      0.04,
-      1.38,
-      'rgba(14, 165, 233, 0.42)',
-      streetLightsOn ? 'rgba(56, 189, 248, 0.6)' : 'transparent',
-      ''
-    );
-    drawIsoBox(wx + 0.55, wy + 0.5, 1.85, w - 1.1, d - 1.0, 0.30, '#0284c7', {
-      topColor: '#0ea5e9',
-      leftColor: '#0369a1',
-      rightColor: '#075985'
-    });
-
-    drawGlowingFasciaSign(
-      wx + 0.9,
-      wy + d - 0.49,
-      wx + w - 0.9,
-      wy + d - 0.49,
-      1.87,
-      2.13,
-      '#06b6d4',
-      'rgba(34, 211, 238, 0.85)',
-      `МОЙКА ${'★'.repeat(lvl)}`
-    );
-
-    const pin = isoProject(wx + w * 0.5, wy + d * 0.5, 2.85 + bobOffset);
-    drawPinBubble(pin.x, pin.y, '🚿', '#f8fafc', '#0284c7', 0.92);
-    return;
-  }
-
-  // Автомастерская (СТО на 2 поста с жёлтыми подъёмниками)
-  drawIsoBox(wx + 0.5, wy + 0.6, 0.02, w - 1.0, d - 1.2, 1.95, '#4b5563');
-  // Два въездных бокса
-  drawGlowingFasciaSign(wx + 0.95, wy + d - 0.59, wx + w * 0.46, wy + d - 0.59, 0.04, 1.35, '#111827', 'transparent', '');
-  drawGlowingFasciaSign(wx + w * 0.54, wy + d - 0.59, wx + w - 0.95, wy + d - 0.59, 0.04, 1.35, '#111827', 'transparent', '');
-
-  drawIsoBox(wx + 0.35, wy + 0.45, 1.95, w - 0.7, d - 0.9, 0.34, '#ca8a04', {
-    topColor: '#eab308',
-    leftColor: '#a16207',
-    rightColor: '#854d0e'
-  });
-
-  drawGlowingFasciaSign(
-    wx + 0.7,
-    wy + d - 0.44,
-    wx + w - 0.7,
-    wy + d - 0.44,
-    1.97,
-    2.25,
-    '#f59e0b',
-    'rgba(251, 191, 36, 0.85)',
-    `АВТОСЕРВИС ${'★'.repeat(lvl)}`
-  );
-
-  const pin = isoProject(wx + w * 0.5, wy + d * 0.5, 3.0 + bobOffset);
-  drawPinBubble(pin.x, pin.y, '🔧', '#f8fafc', '#b45309', 0.94);
-}
-
-// Low-poly гранёное дерево (как многогранные серые/зелёные кроны на скрине)
-function drawLowPolyTree(wx, wy, scale = 1.0, seasonIndex = 0) {
-  // Ствол
-  drawIsoBox(wx - 0.14 * scale, wy - 0.14 * scale, 0, 0.28 * scale, 0.28 * scale, 0.85 * scale, '#4e342e');
-
-  const crownPalettes = [
-    ['#688f65', '#527350', '#3f593d'], // Весна
-    ['#558b2f', '#33691e', '#264d16'], // Лето
-    ['#c67c2b', '#9e5d19', '#78440e'], // Осень
-    ['#cfd8dc', '#b0bec5', '#90a4ae']  // Зима
-  ];
-  const [topC, leftC, rightC] = crownPalettes[seasonIndex] || crownPalettes[0];
-
-  const cCenter = isoProject(wx, wy, 1.55 * scale);
-  const rPx = getEffectiveScale() * 0.88 * scale;
-
-  // Гранёный шестиугольник с 3 плоскостями освещения (low-poly вид!)
-  const pts = [];
-  for (let i = 0; i < 6; i += 1) {
-    const ang = (Math.PI / 3) * i - Math.PI / 2;
-    pts.push({
-      x: cCenter.x + Math.cos(ang) * rPx,
-      y: cCenter.y + Math.sin(ang) * rPx * 0.86
-    });
-  }
-
-  // Верхняя светлая грань
-  ctx.beginPath();
-  ctx.moveTo(cCenter.x, cCenter.y);
-  ctx.lineTo(pts[5].x, pts[5].y);
-  ctx.lineTo(pts[0].x, pts[0].y);
-  ctx.lineTo(pts[1].x, pts[1].y);
-  ctx.closePath();
-  ctx.fillStyle = topC;
-  ctx.fill();
-
-  // Левая средняя грань
-  ctx.beginPath();
-  ctx.moveTo(cCenter.x, cCenter.y);
-  ctx.lineTo(pts[3].x, pts[3].y);
-  ctx.lineTo(pts[4].x, pts[4].y);
-  ctx.lineTo(pts[5].x, pts[5].y);
-  ctx.closePath();
-  ctx.fillStyle = leftC;
-  ctx.fill();
-
-  // Правая теневая грань
-  ctx.beginPath();
-  ctx.moveTo(cCenter.x, cCenter.y);
-  ctx.lineTo(pts[1].x, pts[1].y);
-  ctx.lineTo(pts[2].x, pts[2].y);
-  ctx.lineTo(pts[3].x, pts[3].y);
-  ctx.closePath();
-  ctx.fillStyle = rightC;
-  ctx.fill();
-}
-
-// Г-образный уличный фонарь со световым пятном на асфальте в сумерки и ночью
-function drawStreetLamp(lamp, lightsOn) {
-  const { wx, wy, dirX, dirY } = lamp;
-
-  if (lightsOn) {
-    const spot = isoProject(wx + dirX * 0.9, wy + dirY * 0.9, 0.02);
-    const rad = getEffectiveScale() * 2.6;
-    const grad = ctx.createRadialGradient(spot.x, spot.y, 2, spot.x, spot.y, rad);
-    grad.addColorStop(0, 'rgba(253, 224, 71, 0.24)');
-    grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-    ctx.save();
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.ellipse(spot.x, spot.y, rad, rad * 0.55, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Мачта фонаря
-  drawIsoBox(wx - 0.07, wy - 0.07, 0, 0.14, 0.14, 2.35, '#374151');
-  // Консоль светильника
-  drawIsoBox(wx - 0.07, wy - 0.07, 2.30, 0.14 + dirX * 0.7, 0.14 + dirY * 0.7, 0.10, '#4b5563');
-
-  if (lightsOn) {
-    const bulb = isoProject(wx + dirX * 0.65, wy + dirY * 0.65, 2.26);
-    ctx.save();
-    ctx.fillStyle = '#fef08a';
-    ctx.shadowColor = '#facc15';
-    ctx.shadowBlur = 12;
-    ctx.beginPath();
-    ctx.arc(bulb.x, bulb.y, Math.max(2.5, getEffectiveScale() * 0.14), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-// Изометрический 3D легковой автомобиль такси (с фарами, красными стоп-сигналами и шашечкой!)
-function drawIsoSedanCar({ wx, wy, axis = 'y', facing = 1, bodyColor = '#eab308', isTaxi = true, lightsOn = false, isBroken = false, badge = '' }) {
-  const alongX = axis === 'x';
-  const w = alongX ? 1.95 : 1.02;
-  const d = alongX ? 1.02 : 1.95;
-  const x0 = wx - w * 0.5;
-  const y0 = wy - d * 0.5;
-
-  // Тень под кузовом
-  drawGroundRect(x0 - 0.08, y0 - 0.08, w + 0.16, d + 0.16, 'rgba(0,0,0,0.36)', 0.01);
-
-  // Колёса
-  drawIsoBox(x0 + 0.15, y0 + 0.15, 0, 0.28, 0.28, 0.22, '#111827');
-  drawIsoBox(x0 + w - 0.43, y0 + 0.15, 0, 0.28, 0.28, 0.22, '#111827');
-  drawIsoBox(x0 + 0.15, y0 + d - 0.43, 0, 0.28, 0.28, 0.22, '#111827');
-  drawIsoBox(x0 + w - 0.43, y0 + d - 0.43, 0, 0.28, 0.28, 0.22, '#111827');
-
-  // Нижняя часть кузова
-  drawIsoBox(x0, y0, 0.14, w, d, 0.36, bodyColor, { outline: true });
-
-  // Верхняя кабина с тёмным остеклением
-  const cabW = alongX ? w * 0.54 : w * 0.84;
-  const cabD = alongX ? d * 0.84 : d * 0.54;
-  drawIsoBox(
-    wx - cabW * 0.5,
-    wy - cabD * 0.5,
-    0.50,
-    cabW,
-    cabD,
-    0.30,
-    '#1e293b',
-    { topColor: shadeHex(bodyColor, 1.08) }
-  );
-
-  // Оранжевый фонарь-шашечка такси на крыше
   if (isTaxi) {
-    drawIsoBox(wx - 0.14, wy - 0.14, 0.80, 0.28, 0.28, 0.11, '#fbbf24');
+    const checkerHex = isEv ? '#10b981' : '#ffb800';
+    addBox(g, 0.52, 0.18, 0.24, checkerHex, 0, 1.26, 0.05);
   }
 
-  // Светящиеся габариты и фары (как красные стоп-огни на синем седане со скрина)
-  const drawLampDot = (lx, ly, lz, col, glow) => {
-    const pt = isoProject(lx, ly, lz);
-    ctx.save();
-    ctx.fillStyle = col;
-    if (glow) {
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 7;
+  const headMat = new THREE.MeshBasicMaterial({ color: isEv ? 0xa7f3d0 : 0xffe58f });
+  const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.06), headMat);
+  const h2 = h1.clone();
+  h1.position.set(-0.48, 0.5, -1.54);
+  h2.position.set(0.48, 0.5, -1.54);
+  g.add(h1, h2);
+
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.06), tailMat);
+  const t2 = t1.clone();
+  t1.position.set(-0.48, 0.52, 1.54);
+  t2.position.set(0.48, 0.52, 1.54);
+  g.add(t1, t2);
+
+  const smoke = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.38, 0),
+    getLambertMat('#94a3b8', { transparent: true, opacity: 0.75 })
+  );
+  smoke.position.set(0, 1.3, -1.0);
+  smoke.visible = false;
+  g.add(smoke);
+
+  return { group: g, bodyMesh, wheels, headlights: [h1, h2], smoke };
+}
+
+function createSupplyTruckGroup(isTanker = true) {
+  const g = new THREE.Group();
+  addBox(g, 1.85, 1.65, 1.65, '#181b22', 0, 0.28, -2.0);
+  addBox(g, 1.88, 0.26, 1.68, '#ffb800', 0, 0.65, -2.0);
+  addBox(g, 1.65, 0.65, 0.1, '#38bdf8', 0, 1.15, -2.84);
+
+  if (isTanker) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 4.1, 14), getLambertMat('#e2e8f0'));
+    tank.rotation.x = Math.PI / 2;
+    tank.position.set(0, 1.28, 0.95);
+    tank.castShadow = true;
+    g.add(tank);
+    addBox(g, 1.9, 0.22, 4.0, '#ffb800', 0, 1.22, 0.95);
+  } else {
+    addBox(g, 1.95, 2.05, 4.1, '#262b36', 0, 0.35, 0.95);
+    addBox(g, 1.98, 0.3, 4.12, '#10b981', 0, 1.4, 0.95);
+  }
+
+  for (const wz of [-2.0, 0.1, 2.1]) {
+    addBox(g, 0.24, 0.56, 0.56, '#0b0d11', -0.92, 0.28, wz);
+    addBox(g, 0.24, 0.56, 0.56, '#0b0d11', 0.92, 0.28, wz);
+  }
+  return g;
+}
+
+function getPaintHexForCar(car) {
+  if (isElectricCar(car)) return '#10b981';
+  if (car.class === 'business') return '#181b22';
+  if (car.class === 'comfort') return '#f4f5f7';
+  return '#ffb800';
+}
+
+function angleDiff(a, b) {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+function lerpAngle(a, b, t) {
+  return a + angleDiff(a, b) * clamp(t, 0, 1);
+}
+
+// Строит плавный маршрут по проездам двора (основная магистраль двора Z = 5.2) без срезания сквозь здания
+function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
+  const raw = [];
+  const laneZ = 5.2;
+
+  // Если машина ещё на шоссе — сначала заводим её по А-полосе (Z = 12.8) через левые ворота КПП (-6.5, 5.2)
+  let startX = fromX;
+  let startZ = fromZ;
+  if (startZ > 9.5) {
+    if (Math.abs(startX + 6.5) > 1.0 || startZ > 14.0) {
+      raw.push({ x: -6.5, z: 12.8 });
     }
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, Math.max(1.8, getEffectiveScale() * 0.09), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  };
-
-  if (alongX) {
-    const frontX = facing > 0 ? x0 + w : x0;
-    const rearX = facing > 0 ? x0 : x0 + w;
-    drawLampDot(frontX, wy - 0.28, 0.34, '#fef9c3', lightsOn);
-    drawLampDot(frontX, wy + 0.28, 0.34, '#fef9c3', lightsOn);
-    drawLampDot(rearX, wy - 0.28, 0.34, '#ef4444', true);
-    drawLampDot(rearX, wy + 0.28, 0.34, '#ef4444', true);
-  } else {
-    const frontY = facing > 0 ? y0 + d : y0;
-    const rearY = facing > 0 ? y0 : y0 + d;
-    drawLampDot(wx - 0.28, frontY, 0.34, '#fef9c3', lightsOn);
-    drawLampDot(wx + 0.28, frontY, 0.34, '#fef9c3', lightsOn);
-    drawLampDot(wx - 0.28, rearY, 0.34, '#ef4444', true);
-    drawLampDot(wx + 0.28, rearY, 0.34, '#ef4444', true);
+    raw.push({ x: -6.5, z: laneZ });
+    startX = -6.5;
+    startZ = laneZ;
   }
 
-  if (isBroken) {
-    // Дымок поломки над капотом
-    const puffPhase = (animClockSec * 1.4) % 1;
-    const smokePos = isoProject(wx, wy, 0.95 + puffPhase * 0.7);
-    ctx.save();
-    ctx.fillStyle = `rgba(148, 163, 184, ${(1 - puffPhase) * 0.65})`;
-    ctx.beginPath();
-    ctx.arc(smokePos.x, smokePos.y, getEffectiveScale() * (0.18 + puffPhase * 0.22), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  if (Math.hypot(toX - startX, toZ - startZ) < 0.45 && raw.length === 0) {
+    return [{ x: toX, z: toZ, finalYaw }];
   }
 
-  if (badge) {
-    const bPos = isoProject(wx, wy, 1.38);
-    drawPinBubble(bPos.x, bPos.y, badge, isBroken ? '#ef4444' : '#ffffff', isBroken ? '#ffffff' : '#0f172a', 0.76);
+  // Выезд из глубоких зон (2-й ряд навеса или цех СТО) на главную линию двора
+  if (Math.abs(toX - startX) > 0.9 || Math.abs(toZ - startZ) > 0.9) {
+    if (startZ < -2.0 && startX > 8.5) {
+      raw.push({ x: 9.6, z: -5.2 });
+      raw.push({ x: 9.6, z: laneZ });
+    } else if (startZ < -2.0 && Math.abs(startX) <= 8.5) {
+      raw.push({ x: startX, z: -1.6 });
+      raw.push({ x: -9.8, z: -1.6 });
+      raw.push({ x: -9.8, z: laneZ });
+    } else if (Math.abs(startZ - laneZ) > 0.9) {
+      raw.push({ x: startX, z: laneZ });
+    }
+
+    // Проезд вдоль главной линии двора к нужному сектору
+    if (toZ < -2.0 && toX > 8.5) {
+      raw.push({ x: 9.6, z: laneZ });
+      raw.push({ x: 9.6, z: -5.2 });
+      raw.push({ x: toX, z: -5.2 });
+    } else if (toZ < -2.0 && Math.abs(toX) <= 8.5) {
+      raw.push({ x: -9.8, z: laneZ });
+      raw.push({ x: -9.8, z: -1.6 });
+      raw.push({ x: toX, z: -1.6 });
+    } else {
+      raw.push({ x: toX, z: laneZ });
+    }
   }
+
+  raw.push({ x: toX, z: toZ, finalYaw });
+
+  const pts = [];
+  for (const pt of raw) {
+    const prev = pts[pts.length - 1];
+    if (prev && Math.hypot(pt.x - prev.x, pt.z - prev.z) < 0.25) {
+      pts[pts.length - 1] = pt;
+    } else {
+      pts.push(pt);
+    }
+  }
+  return pts;
 }
 
-// Изометрический грузовичок-фургон для живого трафика на проспекте (как на референсе!)
-function drawIsoDeliveryTruck(v, lightsOn) {
-  const x0 = v.wx - 1.65;
-  const y0 = v.wy - 0.62;
-  drawGroundRect(x0 - 0.1, y0 - 0.1, 3.3, 1.24, 'rgba(0,0,0,0.38)', 0.01);
-
-  // Колёса
-  for (const dx of [0.4, 1.5, 2.6]) {
-    drawIsoBox(x0 + dx, y0 + 0.08, 0, 0.32, 0.32, 0.25, '#111827');
-    drawIsoBox(x0 + dx, y0 + 0.84, 0, 0.32, 0.32, 0.25, '#111827');
+// shortcut: машины не уступают друг другу внутри проезда Z=5.2; добавить дистанцию в очереди при парке >16 авто
+// Плавное движение автомобиля по точкам маршрута с округлением поворотов, разгоном и торможением (независимо от Гц монитора)
+function stepVehicleKinematics(actor, dtSec) {
+  if (dtSec <= 0 || !actor.waypoints || actor.waypoints.length === 0) {
+    actor.speed = 0;
+    return false;
   }
 
-  if (v.dir > 0) {
-    // Будка сзади, зелёная кабина спереди (+wx)
-    drawIsoBox(x0, y0, 0.2, 2.25, 1.24, 1.28, v.boxColor, { topColor: v.roofColor, outline: true });
-    drawIsoBox(x0 + 2.28, y0 + 0.06, 0.2, 0.92, 1.12, 0.95, v.cabColor, { outline: true });
-  } else {
-    drawIsoBox(x0 + 1.02, y0, 0.2, 2.25, 1.24, 1.28, v.boxColor, { topColor: v.roofColor, outline: true });
-    drawIsoBox(x0, y0 + 0.06, 0.2, 0.92, 1.12, 0.95, v.cabColor, { outline: true });
+  // Сглаживание поворотов: переключаемся на следующую промежуточную точку заранее за 1.45 м
+  while (actor.waypoints.length > 1) {
+    const wp0 = actor.waypoints[0];
+    if (Math.hypot(wp0.x - actor.x, wp0.z - actor.z) < 1.45) {
+      actor.waypoints.shift();
+    } else {
+      break;
+    }
   }
 
-  if (lightsOn) {
-    const fx = v.dir > 0 ? x0 + 3.22 : x0;
-    const p1 = isoProject(fx, v.wy - 0.35, 0.42);
-    const p2 = isoProject(fx, v.wy + 0.35, 0.42);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(p1.x - 2, p1.y - 2, 4, 4);
-    ctx.fillRect(p2.x - 2, p2.y - 2, 4, 4);
+  const wp = actor.waypoints[0];
+  const dx = wp.x - actor.x;
+  const dz = wp.z - actor.z;
+  const dist = Math.hypot(dx, dz);
+  const isFinal = actor.waypoints.length === 1;
+
+  if (isFinal && dist < 0.05) {
+    actor.x = wp.x;
+    actor.z = wp.z;
+    actor.speed = 0;
+    if (typeof wp.finalYaw === 'number') {
+      actor.yaw = lerpAngle(actor.yaw, wp.finalYaw, 1 - Math.exp(-10 * dtSec));
+      if (Math.abs(angleDiff(actor.yaw, wp.finalYaw)) < 0.02) {
+        actor.yaw = wp.finalYaw;
+        actor.waypoints.length = 0;
+      }
+    } else {
+      actor.waypoints.length = 0;
+    }
+    return false;
   }
+
+  const targetYaw = Math.atan2(-dx, -dz);
+  const turnDelta = Math.abs(angleDiff(actor.yaw, targetYaw));
+  const onHighway = actor.z > 10.5 && wp.z > 10.5;
+
+  let desiredSpeed = onHighway ? 14.2 : 8.8;
+  if (turnDelta > 0.35 && !isFinal) {
+    desiredSpeed *= clamp(1 - turnDelta * 0.28, 0.42, 0.85);
+  }
+  if (isFinal && wp.stopAtEnd !== false) {
+    desiredSpeed = Math.min(desiredSpeed, clamp(dist * 3.6, 0.45, desiredSpeed));
+  }
+
+  actor.speed += (desiredSpeed - actor.speed) * (1 - Math.exp(-7.5 * dtSec));
+  const steerRate = isFinal && dist < 1.4 ? 13.0 : 9.5;
+  actor.yaw = lerpAngle(actor.yaw, targetYaw, 1 - Math.exp(-steerRate * dtSec));
+
+  const stepDist = Math.min(dist, actor.speed * dtSec);
+  const fwdX = -Math.sin(actor.yaw);
+  const fwdZ = -Math.cos(actor.yaw);
+  const dirX = dx / Math.max(0.0001, dist);
+  const dirZ = dz / Math.max(0.0001, dist);
+  const turnBlend = turnDelta > 0.9 ? clamp((turnDelta - 0.9) / 1.2, 0, 0.75) : 0;
+  const arrivalBlend = isFinal && dist < 1.2 ? clamp(1 - dist / 1.2, 0, 1) : 0;
+  const directBlend = Math.max(turnBlend, arrivalBlend);
+
+  const moveX = fwdX * (1 - directBlend) + dirX * directBlend;
+  const moveZ = fwdZ * (1 - directBlend) + dirZ * directBlend;
+  const norm = Math.hypot(moveX, moveZ) || 1;
+
+  actor.x += (moveX / norm) * stepDist;
+  actor.z += (moveZ / norm) * stepDist;
+
+  if (actor.wheels) {
+    const spin = stepDist / 0.23;
+    for (const w of actor.wheels) {
+      w.rotation.x -= spin;
+    }
+  }
+  return stepDist > 0.001;
 }
 
-// Плавные визуальные координаты машин для живой езды по территории без рывков
-const carVisMap = new Map();
-
-function getCarPaintColor(car) {
-  if (car.class === 'business') return '#1e293b';
-  if (car.class === 'comfort') return '#e2e8f0';
-  if (car.modelKey === 'econ_sedan_old') return '#1d4ed8'; // Синий седан как на скрине!
-  if (car.modelKey === 'econ_logan') return '#0f766e';
-  return '#eab308';
-}
-
-// Будка КПП Диспетчерской, шлагбаум, знак парковки [P] и урна (делают базу живой с первой секунды!)
-function drawDispatchGatehouseAndProps(lightsOn, hasActiveTrips) {
-  // 1. КПП / Диспетчерская у въезда (wx = -0.35, wy = 4.35)
-  const gx = -0.35;
-  const gy = 4.35;
-  drawIsoBox(gx, gy, 0.02, 2.2, 1.55, 1.55, '#475569');
-  // Светящееся окно диспетчера
-  drawGlowingFasciaSign(
-    gx + 0.35,
-    gy + 1.56,
-    gx + 1.85,
-    gy + 1.56,
-    0.55,
-    1.15,
-    lightsOn ? '#fde047' : '#7dd3fc',
-    lightsOn ? 'rgba(253, 224, 71, 0.65)' : 'transparent',
-    ''
-  );
-  // Крыша КПП с жёлтым козырьком такси
-  drawIsoBox(gx - 0.15, gy - 0.15, 1.55, 2.5, 1.85, 0.26, '#ca8a04', {
-    topColor: '#eab308',
-    leftColor: '#a16207',
-    rightColor: '#854d0e'
-  });
-  drawGlowingFasciaSign(
-    gx + 0.1,
-    gy + 1.71,
-    gx + 2.1,
-    gy + 1.71,
-    1.56,
-    1.80,
-    '#f59e0b',
-    'rgba(251, 191, 36, 0.8)',
-    'ТАКСОПАРК'
-  );
-
-  // Тумба шлагбаума у выездной полосы
-  drawIsoBox(-0.65, 5.75, 0.02, 0.28, 0.28, 0.85, '#dc2626');
-  if (hasActiveTrips) {
-    // Поднятая стрела шлагбаума
-    drawIsoBox(-0.60, 5.80, 0.85, 0.12, 0.12, 1.45, '#f8fafc');
-  } else {
-    // Опущенная стрела шлагбаума над въездом
-    drawIsoBox(-2.55, 5.82, 0.72, 1.95, 0.10, 0.10, '#f8fafc');
-  }
-
-  // 2. Синий дорожный знак парковки [P] и зелёная урна (как на референсе!)
-  drawIsoBox(-8.65, 0.95, 0, 0.10, 0.10, 1.45, '#94a3b8');
-  const signPos = isoProject(-8.60, 1.0, 1.68);
-  drawPinBubble(signPos.x, signPos.y, 'P', '#1d4ed8', '#ffffff', 0.72);
-
-  // Небольшая зелёная урна слева на асфальте
-  drawIsoBox(-12.2, 2.4, 0, 0.34, 0.34, 0.48, '#166534', { topColor: '#111827' });
-}
-
-// Вычисление и плавная интерполяция мировой позиции каждой машины парка
-function buildFleetDrawables(state, lightsOn, dtSec) {
-  const drawables = [];
-  const buildings = state.buildings;
-  const moveSpeed = 9.5; // ед./сек по двору
+function updateFleetActors(state, simDtSec, streetLightsOn) {
   const activeIds = new Set(state.cars.map((c) => c.id));
-
-  for (const key of carVisMap.keys()) {
-    if (!activeIds.has(key)) carVisMap.delete(key);
+  for (const [id, actor] of taxiActors.entries()) {
+    if (!activeIds.has(id)) {
+      scene.remove(actor.group);
+      taxiActors.delete(id);
+    }
   }
 
-  const findSlotForService = (serviceType) => {
-    const bType = CONFIG.SERVICES[serviceType]?.buildingType;
-    if (!bType) return null;
-    const idx = buildings.findIndex((b) => b && !b.isConstructing && b.type === bType);
-    return idx >= 0 ? SLOT_LAYOUT[idx] : null;
-  };
-
-  let idleIndex = 0;
   for (let i = 0; i < state.cars.length; i += 1) {
     const car = state.cars[i];
-    const color = getCarPaintColor(car);
+    const paint = getPaintHexForCar(car);
+    const homeBay = PARKING_BAYS[i % PARKING_BAYS.length];
+    let actor = taxiActors.get(car.id);
 
-    let targetX = 0;
-    let targetY = 0;
-    let targetAxis = 'y';
-    let targetFacing = -1;
-    let badge = '';
-    let directTrack = false;
+    if (!actor || actor.lastPaint !== paint) {
+      const prevX = actor ? actor.x : homeBay.x;
+      const prevZ = actor ? actor.z : homeBay.z;
+      const prevYaw = actor ? actor.yaw : homeBay.yaw;
+      if (actor) scene.remove(actor.group);
+      const built = createTaxiMeshGroup(paint, true, isElectricCar(car));
+      built.bodyMesh.userData.carId = car.id;
+      scene.add(built.group);
+      actor = {
+        ...built,
+        x: prevX,
+        z: prevZ,
+        yaw: prevYaw,
+        speed: 0,
+        goalKey: '',
+        tripPhase: 'none',
+        waypoints: [],
+        lastPaint: paint
+      };
+      taxiActors.set(car.id, actor);
+    }
 
     if (car.status === 'on_trip') {
       const trip = state.activeTrips.find((t) => t.carId === car.id);
-      if (trip) {
-        directTrack = true;
-        const progress = clamp(trip.elapsedSec / Math.max(0.5, trip.durationSec), 0, 1);
-        if (progress < 0.18) {
-          const t = progress / 0.18;
-          targetX = -1.9;
-          targetY = 2.0 + t * 7.2;
-          targetAxis = 'y';
-          targetFacing = 1;
-        } else if (progress < 0.82) {
-          const t = (progress - 0.18) / 0.64;
-          targetX = -15.0 + t * 30.0;
-          targetY = 9.2;
-          targetAxis = 'x';
-          targetFacing = 1;
+      const remSec = trip ? Math.max(0, trip.durationSec - trip.elapsedSec) : 0;
+
+      if (actor.goalKey !== 'on_trip') {
+        actor.goalKey = 'on_trip';
+        actor.tripPhase = 'outbound';
+        const wps = actor.z < 14.2
+          ? buildYardWaypoints(actor.x, actor.z, 8.5, 5.2, null)
+          : [];
+        if (actor.z < 14.2) wps.push({ x: 8.5, z: 15.6 });
+        wps.push({ x: 48, z: 15.6, stopAtEnd: false });
+        actor.waypoints = wps;
+      }
+
+      // Когда такси уехало за правый край экрана (X >= 46), переводим его на обратную А-полосу справа (+48, Z = 12.8)
+      if (actor.tripPhase === 'outbound' && actor.x >= 46) {
+        actor.x = 48;
+        actor.z = 12.8;
+        actor.yaw = Math.PI / 2;
+        actor.waypoints = [];
+        actor.tripPhase = 'city_wait';
+      }
+
+      if (actor.tripPhase === 'city_wait' && remSec <= 3.8) {
+        actor.tripPhase = 'inbound';
+        actor.waypoints = [
+          { x: -6.5, z: 12.8 },
+          { x: -6.5, z: 5.2, finalYaw: Math.PI }
+        ];
+      }
+    } else {
+      // Целевая точка во дворе: либо пост сервиса, либо закреплённое за машиной парковочное место homeBay
+      let destX = homeBay.x;
+      let destZ = homeBay.z;
+      let destYaw = homeBay.yaw;
+      let nextKey = `park:${i}`;
+
+      if (
+        (car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') &&
+        car.serviceTask
+      ) {
+        const spots = SERVICE_BAY_SPOTS[car.serviceTask.zoneId] || SERVICE_BAY_SPOTS.fuel_station;
+        const idx = (car.serviceTask.baySlotIndex || 0) % spots.length;
+        destX = spots[idx].x;
+        destZ = spots[idx].z;
+        destYaw = spots[idx].yaw;
+        nextKey = `bay:${car.serviceTask.zoneId}:${idx}`;
+      }
+
+      if (actor.goalKey !== nextKey) {
+        // Если заказ завершился, пока машина ещё уезжала по проспекту вправо — даём ей плавно скрыться за экраном и вернуться по А-полосе без телепорта!
+        if (actor.goalKey === 'on_trip' && actor.z > 14.0 && actor.x < 46) {
+          // Доезжаем до X >= 46 без рывка
         } else {
-          const t = (progress - 0.82) / 0.18;
-          targetX = 3.6;
-          targetY = 9.2 - t * 7.0;
-          targetAxis = 'y';
-          targetFacing = -1;
+          if (actor.goalKey === 'on_trip' && (actor.x >= 46 || actor.tripPhase === 'city_wait')) {
+            actor.x = 48;
+            actor.z = 12.8;
+            actor.yaw = Math.PI / 2;
+          }
+          actor.goalKey = nextKey;
+          actor.tripPhase = 'none';
+          actor.waypoints = buildYardWaypoints(actor.x, actor.z, destX, destZ, destYaw);
         }
-        badge = trip.order.isVip ? 'VIP' : '';
       }
-    } else if ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask) {
-      const slot = findSlotForService(car.serviceTask.type);
-      targetX = slot ? slot.wx + slot.w * 0.5 : -11.4 + (i % 3) * 2.3;
-      targetY = slot ? slot.wy + slot.d + 0.65 : 2.9;
-      targetAxis = 'y';
-      targetFacing = -1;
-      const iconMap = {
-        refuel: '⛽',
-        wash: '🚿',
-        maintenance: '🔧',
-        repair: '🛠️',
-        tire_change: '🛞'
+    }
+
+    const isMoving = stepVehicleKinematics(actor, simDtSec);
+    actor.group.position.set(actor.x, 0.08, actor.z);
+    actor.group.rotation.y = actor.yaw;
+
+    for (const hl of actor.headlights) hl.visible = streetLightsOn || isMoving;
+
+    if (car.isBroken) {
+      actor.smoke.visible = true;
+      const puff = (animClock * 1.6) % 1;
+      actor.smoke.position.y = 1.2 + puff * 1.1;
+      actor.smoke.scale.setScalar(0.7 + puff * 0.8);
+    } else {
+      actor.smoke.visible = false;
+    }
+  }
+}
+
+function updateSupplyDeliveries(state, simDtSec) {
+  const deliveries = state.warehouse.deliveries || [];
+  const activeIds = new Set(deliveries.map((d) => d.id));
+
+  for (const [id, actor] of deliveryActors.entries()) {
+    if (!activeIds.has(id)) {
+      scene.remove(actor.group);
+      deliveryActors.delete(id);
+    }
+  }
+
+  for (const d of deliveries) {
+    let actor = deliveryActors.get(d.id);
+    if (!actor) {
+      const grp = createSupplyTruckGroup(Boolean(d.isTanker));
+      scene.add(grp);
+      actor = {
+        group: grp,
+        x: 48,
+        z: 12.8,
+        yaw: Math.PI / 2,
+        speed: 11,
+        unloaded: false,
+        waypoints: [
+          { x: -6.5, z: 12.8 },
+          { x: -6.5, z: 5.2 },
+          { x: -10.2, z: 5.2 },
+          { x: -10.2, z: -5.2, finalYaw: Math.PI }
+        ]
       };
-      badge = iconMap[car.serviceTask.type] || '🔧';
-    } else {
-      const bayCol = idleIndex % 6;
-      const bayRow = Math.floor(idleIndex / 6);
-      idleIndex += 1;
-
-      targetX = -6.8 + bayCol * 2.65;
-      targetY = 2.15 + bayRow * 2.85;
-      targetAxis = 'y';
-      targetFacing = -1;
-
-      if (car.isBroken) badge = '!';
-      else if (car.fuel <= 12) badge = '⛽';
-      else if (car.cleanliness < 25) badge = '🚿';
+      deliveryActors.set(d.id, actor);
     }
 
-    let vis = carVisMap.get(car.id);
-    if (!vis) {
-      vis = { wx: targetX, wy: targetY, axis: targetAxis, facing: targetFacing };
-      carVisMap.set(car.id, vis);
-    } else if (directTrack || state.runtime.isPaused) {
-      vis.wx = targetX;
-      vis.wy = targetY;
-      vis.axis = targetAxis;
-      vis.facing = targetFacing;
-    } else {
-      // Плавный проезд по осям площадки к целевому посту или парковочному месту
-      const dx = targetX - vis.wx;
-      const dy = targetY - vis.wy;
-      const step = moveSpeed * Math.max(0.016, dtSec);
-
-      if (Math.abs(dx) > 0.08) {
-        const moveX = Math.sign(dx) * Math.min(Math.abs(dx), step);
-        vis.wx += moveX;
-        vis.axis = 'x';
-        vis.facing = dx > 0 ? 1 : -1;
-      } else if (Math.abs(dy) > 0.08) {
-        vis.wx = targetX;
-        const moveY = Math.sign(dy) * Math.min(Math.abs(dy), step);
-        vis.wy += moveY;
-        vis.axis = 'y';
-        vis.facing = dy > 0 ? 1 : -1;
-      } else {
-        vis.wx = targetX;
-        vis.wy = targetY;
-        vis.axis = targetAxis;
-        vis.facing = targetFacing;
-      }
+    // Когда остаётся <30% времени доставки, бензовоз плавно выезжает со двора направо по проспекту
+    if (!actor.unloaded && d.remainingSec / Math.max(1, d.totalSec) < 0.32) {
+      actor.unloaded = true;
+      actor.waypoints = [
+        { x: -10.2, z: 5.2 },
+        { x: 8.5, z: 5.2 },
+        { x: 8.5, z: 15.6 },
+        { x: 50, z: 15.6, stopAtEnd: false }
+      ];
     }
 
-    const isMovingNow = Math.hypot(targetX - vis.wx, targetY - vis.wy) > 0.1 || car.status === 'on_trip';
-    const drawX = vis.wx;
-    const drawY = vis.wy;
-    const drawAxis = vis.axis;
-    const drawFacing = vis.facing;
-
-    drawables.push({
-      depth: drawX + drawY,
-      render: () =>
-        drawIsoSedanCar({
-          wx: drawX,
-          wy: drawY,
-          axis: drawAxis,
-          facing: drawFacing,
-          bodyColor: color,
-          isTaxi: true,
-          lightsOn: lightsOn || isMovingNow,
-          isBroken: car.isBroken,
-          badge
-        })
-    });
-  }
-
-  return drawables;
-}
-
-function updateAmbientWorld(dtSec, seasonIndex) {
-  animClockSec += dtSec;
-
-  for (const v of ambientVehicles) {
-    v.wx += v.dir * v.speed * dtSec;
-    if (v.dir > 0 && v.wx > 25) v.wx = -25;
-    if (v.dir < 0 && v.wx < -25) v.wx = 25;
-  }
-
-  // Лёгкие сезонные частицы (листопад осенью / снежинки зимой, максимум 28 штук)
-  const wantParticles = seasonIndex === 2 || seasonIndex === 3;
-  if (wantParticles && weatherParticles.length < 28 && Math.random() < 0.35) {
-    weatherParticles.push({
-      x: Math.random() * viewW,
-      y: -8,
-      vx: (Math.random() - 0.3) * 22,
-      vy: seasonIndex === 3 ? 28 + Math.random() * 20 : 34 + Math.random() * 24,
-      size: seasonIndex === 3 ? 2.2 + Math.random() * 2 : 3.2 + Math.random() * 2,
-      kind: seasonIndex === 3 ? 'snow' : 'leaf'
-    });
-  }
-
-  for (let i = weatherParticles.length - 1; i >= 0; i -= 1) {
-    const p = weatherParticles[i];
-    p.x += p.vx * dtSec;
-    p.y += p.vy * dtSec;
-    if (p.y > viewH + 12 || p.x < -20 || p.x > viewW + 20) {
-      weatherParticles.splice(i, 1);
-    }
+    stepVehicleKinematics(actor, simDtSec);
+    actor.group.position.set(actor.x, 0.08, actor.z);
+    actor.group.rotation.y = actor.yaw;
   }
 }
 
-export function resizeTerritoryCanvas() {
-  if (!canvas) return;
-  const rect = canvas.parentElement?.getBoundingClientRect();
-  if (!rect || rect.width < 10 || rect.height < 10) return;
-
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
-  viewW = Math.floor(rect.width);
-  viewH = Math.floor(rect.height);
-
-  canvas.width = Math.floor(viewW * dpr);
-  canvas.height = Math.floor(viewH * dpr);
-
-  // Адаптивный базовый масштаб под экран от 360px до широкого монитора
-  const minSide = Math.min(viewW, viewH * 1.35);
-  camera.baseScale = clamp(minSide / 29, 12.5, 25);
+function initAmbientHighwayTraffic() {
+  ambientTraffic.length = 0;
+  const specs = [
+    { x: -35, z: 15.6, speed: 9.5, dir: 1, color: '#3b82f6' },
+    { x: 18, z: 15.6, speed: 11.2, dir: 1, color: '#e2e8f0' },
+    { x: 30, z: 12.8, speed: 10.4, dir: -1, color: '#64748b' }
+  ];
+  for (const sp of specs) {
+    const built = createTaxiMeshGroup(sp.color, false, false);
+    scene.add(built.group);
+    ambientTraffic.push({ ...sp, group: built.group, wheels: built.wheels, headlights: built.headlights });
+  }
 }
 
-export function adjustCameraZoom(deltaZoom) {
-  camera.zoom = clamp(Math.round((camera.zoom + deltaZoom) * 100) / 100, 0.7, 1.55);
+function initWeatherParticles() {
+  const count = 90;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    positions[i * 3] = (Math.random() - 0.5) * 60;
+    positions[i * 3 + 1] = Math.random() * 18 + 1;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 45;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  weatherPoints = new THREE.Points(
+    geo,
+    new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, transparent: true, opacity: 0.8 })
+  );
+  weatherPoints.visible = false;
+  scene.add(weatherPoints);
+}
+
+function syncCameraTransform() {
+  if (!camera) return;
+  const horiz = Math.cos(camCtrl.pitch) * camCtrl.distance;
+  const height = Math.sin(camCtrl.pitch) * camCtrl.distance;
+  camera.position.set(
+    camCtrl.targetX + Math.sin(camCtrl.yaw) * horiz,
+    height,
+    camCtrl.targetZ + Math.cos(camCtrl.yaw) * horiz
+  );
+  camera.lookAt(camCtrl.targetX, 0.6, camCtrl.targetZ);
+}
+
+export function adjustCameraZoom(delta) {
+  camCtrl.distance = clamp(camCtrl.distance - delta * 18, 18, 62);
+  syncCameraTransform();
 }
 
 export function resetCameraView() {
-  camera.panX = 0;
-  camera.panY = 18;
-  camera.zoom = 1.0;
+  camCtrl.targetX = 0;
+  camCtrl.targetZ = 1.2;
+  camCtrl.distance = 37;
+  camCtrl.yaw = 0.38;
+  syncCameraTransform();
 }
 
-function findSlotAtScreenPoint(clientX, clientY) {
-  if (!canvas) return -1;
+function handleSceneClick(clientX, clientY) {
+  if (!canvas || !camera) return;
   const rect = canvas.getBoundingClientRect();
-  const sx = clientX - rect.left;
-  const sy = clientY - rect.top;
-  const { wx, wy } = screenToWorldGround(sx, sy);
+  pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
-  for (const slot of SLOT_LAYOUT) {
-    if (wx >= slot.wx - 0.3 && wx <= slot.wx + slot.w + 0.3 && wy >= slot.wy - 0.3 && wy <= slot.wy + slot.d + 0.3) {
-      return slot.index;
+  raycaster.setFromCamera(pointerNdc, camera);
+
+  const state = getState();
+  for (const car of state.cars) {
+    if (car.status !== 'awaiting_manual') continue;
+    const actor = taxiActors.get(car.id);
+    if (actor && raycaster.intersectObjects(actor.group.children, true).length > 0) {
+      openMiniGameForWaitingCar(car.id);
+      return;
     }
   }
-  return -1;
+
+  const hits = raycaster.intersectObjects(clickablePickTargets.map((t) => t.mesh), false);
+  if (hits.length > 0) {
+    const found = clickablePickTargets.find((t) => t.mesh === hits[0].object);
+    if (!found) return;
+    if (found.kind === 'bay') {
+      const waitingCar = state.cars.find(
+        (c) => c.status === 'awaiting_manual' && c.serviceTask?.zoneId === found.zoneId
+      );
+      if (waitingCar) {
+        openMiniGameForWaitingCar(waitingCar.id);
+        return;
+      }
+    }
+    setActiveModal('garage', 'zones');
+  }
 }
 
-function isBuildModeEnabled() {
-  return getState().runtime.activeTab === 'construction';
-}
-
-function bindCanvasInput() {
+function bindCanvasControls() {
   if (!canvas) return;
 
   canvas.addEventListener('pointerdown', (e) => {
-    camera.isDragging = true;
-    camera.dragMoved = false;
-    camera.startClientX = e.clientX;
-    camera.startClientY = e.clientY;
-    camera.startPanX = camera.panX;
-    camera.startPanY = camera.panY;
+    camCtrl.isDragging = true;
+    camCtrl.dragMoved = false;
+    camCtrl.button = e.button;
+    camCtrl.startX = e.clientX;
+    camCtrl.startY = e.clientY;
+    camCtrl.startTargetX = camCtrl.targetX;
+    camCtrl.startTargetZ = camCtrl.targetZ;
+    camCtrl.startYaw = camCtrl.yaw;
     canvas.setPointerCapture?.(e.pointerId);
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!camera.isDragging) {
-      if (isBuildModeEnabled()) {
-        camera.hoveredSlot = findSlotAtScreenPoint(e.clientX, e.clientY);
-        canvas.style.cursor = camera.hoveredSlot >= 0 ? 'pointer' : 'grab';
-      } else {
-        camera.hoveredSlot = -1;
-        canvas.style.cursor = 'grab';
-      }
-      return;
+    if (!camCtrl.isDragging) return;
+    const dx = e.clientX - camCtrl.startX;
+    const dy = e.clientY - camCtrl.startY;
+    if (Math.hypot(dx, dy) > 5) camCtrl.dragMoved = true;
+
+    if (camCtrl.button === 2) {
+      camCtrl.yaw = clamp(camCtrl.startYaw - dx * 0.006, -0.45, 1.15);
+    } else {
+      const panScale = camCtrl.distance * 0.0016;
+      const cosY = Math.cos(camCtrl.yaw);
+      const sinY = Math.sin(camCtrl.yaw);
+      camCtrl.targetX = clamp(camCtrl.startTargetX - (dx * cosY + dy * sinY) * panScale, -22, 22);
+      camCtrl.targetZ = clamp(camCtrl.startTargetZ - (-dx * sinY + dy * cosY) * panScale, -14, 16);
     }
-    const dx = e.clientX - camera.startClientX;
-    const dy = e.clientY - camera.startClientY;
-    if (Math.hypot(dx, dy) > 6) {
-      camera.dragMoved = true;
-      canvas.style.cursor = 'grabbing';
-    }
-    camera.panX = clamp(camera.startPanX + dx, -viewW * 0.45, viewW * 0.45);
-    camera.panY = clamp(camera.startPanY + dy, -viewH * 0.35, viewH * 0.45);
+    syncCameraTransform();
   });
 
-  const finishPointer = (e) => {
-    if (!camera.isDragging) return;
-    camera.isDragging = false;
-    canvas.style.cursor = 'grab';
-
-    // Выбор слота кликом по 3D-карте доступен ТОЛЬКО в режиме «Стройка»
-    if (!camera.dragMoved && isBuildModeEnabled()) {
-      const clickedSlot = findSlotAtScreenPoint(e.clientX, e.clientY);
-      if (clickedSlot >= 0) {
-        setSelectedSlotIndex(clickedSlot);
-        emitEvent('canvas_slot_clicked', { slotIndex: clickedSlot });
-      }
-    }
-  };
-
-  canvas.addEventListener('pointerup', finishPointer);
-  canvas.addEventListener('pointercancel', () => {
-    camera.isDragging = false;
+  canvas.addEventListener('pointerup', (e) => {
+    if (!camCtrl.isDragging) return;
+    camCtrl.isDragging = false;
+    if (!camCtrl.dragMoved && e.button === 0) handleSceneClick(e.clientX, e.clientY);
   });
+  canvas.addEventListener('pointercancel', () => { camCtrl.isDragging = false; });
 
   canvas.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
-      adjustCameraZoom(e.deltaY < 0 ? 0.1 : -0.1);
+      adjustCameraZoom(e.deltaY < 0 ? 0.18 : -0.18);
     },
     { passive: false }
   );
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      camCtrl.pinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && camCtrl.pinchDist > 0) {
+      const nextDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      adjustCameraZoom((nextDist - camCtrl.pinchDist) * 0.005);
+      camCtrl.pinchDist = nextDist;
+    }
+  }, { passive: true });
+}
+
+const projVec = new THREE.Vector3();
+function projectWorldToScreen(x, y, z, width, height) {
+  projVec.set(x, y, z).project(camera);
+  if (projVec.z > 1) return null;
+  return {
+    x: (projVec.x * 0.5 + 0.5) * width,
+    y: (-projVec.y * 0.5 + 0.5) * height
+  };
+}
+
+// 3D-маячки в форме плафона такси с векторными SVG-иконками
+function renderSceneDomMarkers() {
+  if (!markersLayer || !camera || !canvas) return;
+  const state = getState();
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (width < 10) return;
+
+  const htmlParts = [];
+
+  for (const car of state.cars) {
+    const actor = taxiActors.get(car.id);
+    if (!actor) continue;
+
+    if (car.status === 'awaiting_manual' && car.serviceTask) {
+      const pt = projectWorldToScreen(actor.x, 2.55, actor.z, width, height);
+      if (!pt) continue;
+      const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : 'wrench';
+      const label =
+        car.serviceTask.type === 'refuel'
+          ? L('ЗАПРАВИТЬ', 'REFUEL')
+          : car.serviceTask.type === 'wash'
+            ? L('ПОМЫТЬ', 'WASH')
+            : L('ОБСЛУЖИТЬ', 'SERVICE');
+
+      htmlParts.push(`
+        <button class="taxi-beacon-pin manual" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px" data-action="open-bay-minigame" data-car-id="${car.id}">
+          ${svgIcon(iconName, 15)}
+          <span>${label}</span>
+        </button>
+      `);
+    } else if ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask) {
+      const pt = projectWorldToScreen(actor.x, 2.35, actor.z, width, height);
+      if (!pt) continue;
+      const pct = Math.round(
+        clamp(1 - car.serviceTask.remainingSec / Math.max(0.5, car.serviceTask.totalSec), 0, 1) * 100
+      );
+      const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : 'wrench';
+      htmlParts.push(`
+        <div class="taxi-beacon-pin progress" style="left:${Math.round(pt.x)}px;top:${Math.round(pt.y)}px">
+          ${svgIcon(iconName, 13)}
+          <span>${pct}%</span>
+        </div>
+      `);
+    }
+  }
+
+  for (const fb of state.runtime.floatingFeedbacks) {
+    const p = clamp(fb.ageSec / fb.ttlSec, 0, 1);
+    const alpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
+    let sx = width * fb.xNorm;
+    let sy = height * fb.yNorm;
+    if (fb.worldPos) {
+      const proj = projectWorldToScreen(fb.worldPos.x, 1.8, fb.worldPos.z, width, height);
+      if (proj) {
+        sx = proj.x;
+        sy = proj.y;
+      }
+    }
+    const cleanText = String(fb.text || '').replace(/[^\p{L}\p{N}\s+−•★%₽.,:!-]/gu, '').trim();
+    htmlParts.push(`
+      <div class="scene-float-text" style="left:${Math.round(sx)}px;top:${Math.round(sy - p * 38)}px;opacity:${alpha.toFixed(2)};color:${fb.color}">
+        <strong>${cleanText || fb.text}</strong>
+        ${fb.subtext ? `<small>${fb.subtext}</small>` : ''}
+      </div>
+    `);
+  }
+
+  markersLayer.innerHTML = htmlParts.join('');
+}
+
+export function applyGraphicsSettings() {
+  if (!renderer) return;
+  const low = Boolean(getState().settings.lowGraphics);
+  renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = !low;
+  if (sunLight) sunLight.castShadow = !low;
+  resizeTerritoryCanvas();
+}
+
+export function resizeTerritoryCanvas() {
+  if (!canvas || !renderer || !camera) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w < 10 || h < 10) return;
+
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function computeZonesSignature(state) {
+  const zPart = Object.values(state.zones)
+    .map((z) => `${z.id}:${z.level}:${z.isConstructing ? 1 : 0}`)
+    .join('|');
+  const sPart = Object.values(state.staff)
+    .map((s) => `${s.id}:${s.level > 0 ? 1 : 0}`)
+    .join('|');
+  return `${zPart}__${sPart}__${state.settings.lang}`;
 }
 
 export function initRenderer(canvasElement) {
   canvas = canvasElement;
+  markersLayer = document.getElementById('scene-markers-layer');
   if (!canvas) return;
-  ctx = canvas.getContext('2d');
-  resizeTerritoryCanvas();
-  bindCanvasInput();
+
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !getState().settings.lowGraphics,
+    powerPreference: 'high-performance'
+  });
+  renderer.shadowMap.enabled = !getState().settings.lowGraphics;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#b8c8be');
+  scene.fog = new THREE.Fog('#b8c8be', 50, 130);
+
+  camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 220);
+  syncCameraTransform();
+
+  hemiLight = new THREE.HemisphereLight(0xe2f1ff, 0x262b36, 0.78);
+  scene.add(hemiLight);
+
+  sunLight = new THREE.DirectionalLight(0xfffbeb, 1.08);
+  sunLight.position.set(28, 38, 22);
+  sunLight.castShadow = !getState().settings.lowGraphics;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 5;
+  sunLight.shadow.camera.far = 110;
+  const d = 32;
+  sunLight.shadow.camera.left = -d;
+  sunLight.shadow.camera.right = d;
+  sunLight.shadow.camera.top = d;
+  sunLight.shadow.camera.bottom = -d;
+  sunLight.shadow.bias = -0.0006;
+  scene.add(sunLight);
+
+  groundMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(260, 260),
+    new THREE.MeshLambertMaterial({ color: '#586e54' })
+  );
+  groundMesh.rotation.x = -Math.PI / 2;
+  groundMesh.receiveShadow = true;
+  scene.add(groundMesh);
+
+  rebuildStaticEnvironment();
+  rebuildDynamicZones();
+  zonesSignature = computeZonesSignature(getState());
+  initAmbientHighwayTraffic();
+  initWeatherParticles();
+
+  applyGraphicsSettings();
+  bindCanvasControls();
+
   window.addEventListener('resize', resizeTerritoryCanvas);
+  subscribe('season_changed', () => rebuildStaticEnvironment());
+  subscribe('settings_changed', () => {
+    applyGraphicsSettings();
+    rebuildStaticEnvironment();
+    rebuildDynamicZones();
+  });
 }
 
-export function renderTerritoryFrame(dtSec) {
-  if (!ctx || !canvas) return;
+export function renderTerritoryFrame(realDtSec) {
+  if (!renderer || !scene || !camera) return;
   const state = getState();
+  const clampedRealDt = Math.min(0.08, Math.max(0, realDtSec));
+  const simDt = state.runtime.isPaused ? 0 : Math.min(0.16, clampedRealDt * (state.runtime.simSpeed || 1));
 
-  if (!state.runtime.isPaused) {
-    updateAmbientWorld(dtSec, state.gameTime.seasonIndex);
+  if (!state.runtime.isPaused) animClock += clampedRealDt;
+
+  const sig = computeZonesSignature(state);
+  if (sig !== zonesSignature) {
+    zonesSignature = sig;
+    rebuildDynamicZones();
   }
 
-  const lighting = getSkyLightingState(state.gameTime.minuteOfDay, state.gameTime.seasonIndex);
-  const lightsOn = lighting.streetLights;
+  const light = getSkyLightingState(state.gameTime.minuteOfDay, state.gameTime.seasonIndex);
+  scene.background.set(light.fogColor);
+  scene.fog.color.set(light.fogColor);
+  groundMesh.material.color.set(light.groundColor);
+  sunLight.intensity = light.sunIntensity;
+  hemiLight.intensity = light.ambientIntensity;
 
-  ctx.save();
-  ctx.scale(dpr, dpr);
+  for (const bulb of lampBulbs) bulb.visible = light.streetLights;
 
-  // 1. Фоновый приглушённый ландшафт в духе референса с плавной сменой времени суток и сезона
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
-  bgGrad.addColorStop(0, shadeHex(lighting.groundColor, 0.72));
-  bgGrad.addColorStop(1, shadeHex(lighting.groundColor, 0.56));
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, viewW, viewH);
+  updateFleetActors(state, simDt, light.streetLights);
+  updateSupplyDeliveries(state, simDt);
 
-  // 2. Асфальтовая территория таксопарка и городской проспект спереди
-  const yardAsphalt = lightsOn ? '#232931' : '#2d353f';
-  const roadAsphalt = lightsOn ? '#1d2229' : '#262d36';
-
-  // Главная база (-14.8..14.8, -13.6..6.2)
-  drawGroundRect(-14.8, -13.6, 29.6, 19.8, yardAsphalt, 0, 'rgba(255,255,255,0.06)', 1.2);
-
-  // Городской проспект перед базой (-26..26, 7.2..13.0)
-  drawGroundRect(-26, 7.2, 52, 5.8, roadAsphalt, 0);
-
-  // Светло-серый бетонный тротуар-бордюр с въездными воротами (как внизу слева на скрине!)
-  drawIsoBox(-24, 6.2, 0, 20.5, 1.0, 0.14, '#7c858e');
-  drawIsoBox(-0.5, 6.2, 0, 2.6, 1.0, 0.14, '#7c858e');
-  drawIsoBox(5.2, 6.2, 0, 20.0, 1.0, 0.14, '#7c858e');
-
-  // Прерывистая осевая линия проспекта
-  for (let rx = -22; rx <= 22; rx += 3.2) {
-    drawGroundRect(rx, 10.0, 1.6, 0.14, 'rgba(226, 232, 240, 0.35)', 0.01);
-  }
-
-  // Белые стрелки движения во дворе (как на скрине!)
-  drawAsphaltArrow(-2.0, 4.6, 'up');
-  drawAsphaltArrow(-2.0, 0.4, 'up');
-  drawAsphaltArrow(3.6, 4.6, 'up');
-  drawAsphaltArrow(-8.8, 0.2, 'right');
-  drawAsphaltArrow(8.5, 0.2, 'right');
-
-  // Белые П-образные парковочные карманы
-  for (let b = 0; b < 6; b += 1) {
-    drawParkingBayLines(-7.8 + b * 2.65, 1.15, 2.05, 2.15);
-  }
-
-  // 3. Собираем все 3D-объекты и сортируем по глубине (алгоритм художника wx + wy)
-  const sceneObjects = [];
-
-  for (const tree of PERIMETER_TREES) {
-    sceneObjects.push({
-      depth: tree.wx + tree.wy,
-      render: () => drawLowPolyTree(tree.wx, tree.wy, tree.scale, state.gameTime.seasonIndex)
-    });
-  }
-
-  const buildMode = isBuildModeEnabled();
-  for (const slot of SLOT_LAYOUT) {
-    const b = state.buildings[slot.index];
-    const isHovered = buildMode && camera.hoveredSlot === slot.index;
-    const isSelected = buildMode && state.runtime.selectedSlotIndex === slot.index;
-
-    sceneObjects.push({
-      depth: slot.wx + slot.w * 0.5 + slot.wy + slot.d * 0.5,
-      render: () => {
-        if (!b) {
-          drawWoodenFencePlot(slot, isHovered, isSelected, buildMode);
-        } else if (b.isConstructing) {
-          drawConstructingBuilding(slot, b);
-        } else {
-          drawCompletedBuilding(slot, b, lightsOn, isSelected || isHovered);
-        }
+  if (barrierArmPivot) {
+    let vehicleAtGate = false;
+    for (const a of taxiActors.values()) {
+      if (Math.abs(a.x + 6.5) < 4.5 && a.z > 4.2 && a.z < 14.0) {
+        vehicleAtGate = true;
+        break;
       }
-    });
-  }
-
-  for (const lamp of STREET_LAMPS) {
-    sceneObjects.push({
-      depth: lamp.wx + lamp.wy + 0.4,
-      render: () => drawStreetLamp(lamp, lightsOn)
-    });
-  }
-
-  // КПП Диспетчерской, шлагбаум, знак [P] и урна
-  sceneObjects.push({
-    depth: 0.8 + 5.1,
-    render: () => drawDispatchGatehouseAndProps(lightsOn, state.activeTrips.length > 0)
-  });
-
-  // Машины нашего таксопарка (с плавным проездом по территории)
-  const fleetItems = buildFleetDrawables(state, lightsOn, dtSec);
-  sceneObjects.push(...fleetItems);
-
-  // Фоновый трафик на проспекте
-  for (const av of ambientVehicles) {
-    sceneObjects.push({
-      depth: av.wx + av.wy,
-      render: () => {
-        if (av.kind === 'truck') {
-          drawIsoDeliveryTruck(av, lightsOn);
-        } else {
-          drawIsoSedanCar({
-            wx: av.wx,
-            wy: av.wy,
-            axis: 'x',
-            facing: av.dir,
-            bodyColor: av.bodyColor,
-            isTaxi: false,
-            lightsOn
-          });
-        }
-      }
-    });
-  }
-
-  sceneObjects.sort((a, b) => a.depth - b.depth);
-  for (const obj of sceneObjects) {
-    obj.render();
-  }
-
-  // 4. Сезонные частицы (снег / осенняя листва)
-  for (const p of weatherParticles) {
-    ctx.fillStyle = p.kind === 'snow' ? 'rgba(241, 245, 249, 0.8)' : 'rgba(245, 158, 11, 0.78)';
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 5. Мягкая ночная дымка атмосферы
-  if (lighting.ambientAlpha > 0.02) {
-    ctx.fillStyle = `rgba(9, 14, 28, ${lighting.ambientAlpha * 0.35})`;
-    ctx.fillRect(0, 0, viewW, viewH);
-  }
-
-  // 6. Всплывающий игровой фидбек (+₽ и звёзды оценок) прямо поверх сцены
-  for (const fb of state.runtime.floatingFeedbacks) {
-    const progress = clamp(fb.ageSec / fb.ttlSec, 0, 1);
-    const alpha = progress < 0.7 ? 1 : 1 - (progress - 0.7) / 0.3;
-    const fx = viewW * fb.xNorm;
-    const fy = viewH * fb.yNorm - progress * 42;
-
-    ctx.save();
-    ctx.globalAlpha = clamp(alpha, 0, 1);
-    ctx.font = '800 15px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.shadowColor = 'rgba(0,0,0,0.75)';
-    ctx.shadowBlur = 6;
-    ctx.fillStyle = fb.color || '#4ade80';
-    ctx.fillText(fb.text, fx, fy);
-
-    if (fb.subtext) {
-      ctx.font = '600 11px system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillText(fb.subtext, fx, fy + 16);
     }
-    ctx.restore();
+    if (!vehicleAtGate) {
+      for (const d of deliveryActors.values()) {
+        if (Math.abs(d.x + 6.5) < 5.0 && d.z > 4.0 && d.z < 14.2) {
+          vehicleAtGate = true;
+          break;
+        }
+      }
+    }
+    const gateOpen = vehicleAtGate || state.activeTrips.length > 0;
+    const targetRotZ = gateOpen ? -1.32 : 0;
+    barrierArmPivot.rotation.z += (targetRotZ - barrierArmPivot.rotation.z) * (1 - Math.exp(-8 * clampedRealDt));
   }
 
-  ctx.restore();
+  if (radarDishMesh && !state.runtime.isPaused) {
+    radarDishMesh.rotation.y += clampedRealDt * 1.4;
+  }
+  if (!state.runtime.isPaused) {
+    for (const sb of spinningBeacons) {
+      sb.beacon.rotation.y += clampedRealDt * sb.speed;
+    }
+    for (const tv of ambientTraffic) {
+      const dist = tv.speed * clampedRealDt;
+      tv.x += tv.dir * dist;
+      if (tv.dir > 0 && tv.x > 65) tv.x = -65;
+      if (tv.dir < 0 && tv.x < -65) tv.x = 65;
+      tv.group.position.set(tv.x, 0.08, tv.z);
+      tv.group.rotation.y = tv.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      for (const w of tv.wheels) w.rotation.x -= dist / 0.23;
+      for (const hl of tv.headlights) hl.visible = light.streetLights;
+    }
+  }
+
+  if (weatherPoints) {
+    const showWeather = !state.settings.lowGraphics && (state.gameTime.seasonIndex === 2 || state.gameTime.seasonIndex === 3);
+    weatherPoints.visible = showWeather;
+    if (showWeather && !state.runtime.isPaused) {
+      weatherPoints.material.color.set(state.gameTime.seasonIndex === 3 ? 0xf8fafc : 0xffb800);
+      const posAttr = weatherPoints.geometry.attributes.position;
+      for (let i = 0; i < posAttr.count; i += 1) {
+        let py = posAttr.getY(i) - clampedRealDt * 4.2;
+        if (py < 0.2) py = 18;
+        posAttr.setY(i, py);
+      }
+      posAttr.needsUpdate = true;
+    }
+  }
+
+  renderer.render(scene, camera);
+  renderSceneDomMarkers();
 }

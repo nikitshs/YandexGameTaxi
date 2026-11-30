@@ -1,0 +1,46 @@
+// js/i18n.js
+// Двуязычная локализация RU / EN с автоопределением языка из Yandex Games SDK
+
+let currentLang = 'ru';
+const langListeners = new Set();
+
+export function normalizeLangCode(code) {
+  if (!code || typeof code !== 'string') return 'ru';
+  const low = code.trim().toLowerCase();
+  if (low.startsWith('ru') || low.startsWith('be') || low.startsWith('kk') || low.startsWith('uk')) {
+    return 'ru';
+  }
+  return 'en';
+}
+
+export function getLang() {
+  return currentLang;
+}
+
+export function setLang(code) {
+  const next = code === 'en' ? 'en' : 'ru';
+  if (currentLang === next) return currentLang;
+  currentLang = next;
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = next;
+  }
+  for (const cb of langListeners) {
+    cb(next);
+  }
+  return currentLang;
+}
+
+export function onLangChange(cb) {
+  langListeners.add(cb);
+  return () => langListeners.delete(cb);
+}
+
+// Компактный двуязычный выбор строки: L('Гараж', 'Garage')
+export function L(ru, en) {
+  return currentLang === 'en' ? en : ru;
+}
+
+export function formatNumber(num) {
+  const locale = currentLang === 'en' ? 'en-US' : 'ru-RU';
+  return Math.round(Number(num) || 0).toLocaleString(locale);
+}
