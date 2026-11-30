@@ -1,5 +1,6 @@
 // js/fines.js
-// Система штрафов ГИБДД и чаевых: зависимость от рейтинга водителя, официальный бланк постановления и обязательная рукописная подпись
+// Система штрафов ГИБДД с начислением пеней за просрочку (+20%/сутки), отсрочкой и снижением через Офис УК,
+// принудительным списанием приставами на 4-й день и обязательной рукописной подписью на бланке
 
 import { CONFIG } from './config.js';
 import {
@@ -9,6 +10,7 @@ import {
   adjustMoney,
   addFine,
   removeFine,
+  applyDirectRatingPenalty,
   pushFloatingFeedback,
   generateLicensePlate
 } from './state.js';
@@ -16,6 +18,7 @@ import { L, getLang } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { formatClock } from './time.js';
 import { formatRubles } from './economy.js';
+import { getAcademyBonuses, getParkHqBonuses } from './buildings.js';
 import { playSfx } from './audio.js';
 
 let overlayEl = null;
@@ -39,8 +42,18 @@ export function calculateDriverFineChance(driverRating, wasTired = false) {
   const f = CONFIG.FINES;
   const r = clamp(Number(driverRating) || 3.5, 1.5, 5.0);
   const norm = clamp((5.0 - r) / 2.5, 0, 1);
-  const base = f.MIN_CHANCE + norm * (f.MAX_CHANCE - f.MIN_CHANCE);
-  return clamp(base + (wasTired ? f.TIRED_EXTRA_CHANCE : 0), f.MIN_CHANCE, f.MAX_CAPPED_CHANCE);
+  let base = f.MIN_CHANCE + norm * (f.MAX_CHANCE - f.MIN_CHANCE);
+  if (wasTired) base += f.TIRED_EXTRA_CHANCE;
+
+  const acad = getAcademyBonuses();
+  base *= 1 - acad.fineReduction;
+
+  const disc = getState().director?.discipline ?? 1.0;
+  if (disc < 0.95) {
+    base *= 1 + (1 - disc) * 0.5;
+  }
+
+  return clamp(base, 0.03, f.MAX_CAPPED_CHANCE);
 }
 
 export function calculateDriverTip(driverRating, tripPayout, passengerScore, isNightUnpleasant = false) {
@@ -59,8 +72,13 @@ export function calculateDriverTip(driverRating, tripPayout, passengerScore, isN
   return Math.max(t.MIN_AMOUNT, Math.round((tripPayout * pct) / 10) * 10);
 }
 
+export function getEffectiveFineGraceDays() {
+  return CONFIG.FINES.GRACE_DAYS + (getParkHqBonuses().extraGraceDays || 0);
+}
+
 export function isFineOverdue(fine, currentDay = getState().gameTime.day) {
-  return currentDay - (fine?.day || 1) >= CONFIG.FINES.OVERDUE_DAYS;
+  const ageDays = currentDay - (fine?.day || 1);
+  return ageDays > getEffectiveFineGraceDays() || (fine?.penaltyAmount || 0) > 0;
 }
 
 export function getUnpaidFinesForDriver(driverId) {
@@ -74,6 +92,10 @@ export function isDriverSuspendedByFines(driverId) {
 
 export function getTotalUnpaidFinesAmount() {
   return (getState().fines || []).reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+}
+
+export function getTotalUnpaidFinePenaltiesAmount() {
+  return (getState().fines || []).reduce((sum, f) => sum + (Number(f.penaltyAmount) || 0), 0);
 }
 
 function pickWeightedViolation(driverRating) {
@@ -131,6 +153,9 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
     articleEn: viol.articleEn,
     descRu: viol.descRu,
     descEn: viol.descEn,
+    baseAmount: viol.amount,
+    penaltyAmount: 0,
+    overdueDays: 0,
     amount: viol.amount
   };
 
@@ -147,12 +172,58 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
   return fine;
 }
 
+// Начисление пеней в 00:00 (+20%/день со скидкой Офиса УК) и взыскание приставами на 4-й день просрочки
+export function processMidnightFinePenalties(newDay) {
+  const state = getState();
+  const fines = state.fines || [];
+  const hq = getParkHqBonuses();
+  const graceDays = getEffectiveFineGraceDays();
+  const effectivePenaltyRate = CONFIG.FINES.DAILY_PENALTY_RATE * (1 - hq.penaltyReduction);
+
+  let newPenaltiesAccrued = 0;
+  let bailiffCount = 0;
+  let bailiffCollected = 0;
+
+  for (let i = fines.length - 1; i >= 0; i -= 1) {
+    const f = fines[i];
+    if (typeof f.baseAmount !== 'number') f.baseAmount = Number(f.amount) || 0;
+    if (typeof f.penaltyAmount !== 'number') f.penaltyAmount = 0;
+
+    const ageDays = newDay - (f.day || 1);
+    if (ageDays > graceDays) {
+      f.overdueDays = ageDays - graceDays;
+      const addedPenalty = Math.max(50, Math.round(f.baseAmount * effectivePenaltyRate));
+      f.penaltyAmount += addedPenalty;
+      f.amount = f.baseAmount + f.penaltyAmount;
+      newPenaltiesAccrued += addedPenalty;
+
+      if (f.overdueDays >= CONFIG.FINES.BAILIFF_OVERDUE_DAYS) {
+        const payBase = Math.min(state.money, f.baseAmount);
+        if (payBase > 0) adjustMoney(-payBase, 'fines', { bailiff: true, fineId: f.id });
+        const payPen = Math.min(state.money, f.penaltyAmount);
+        if (payPen > 0) adjustMoney(-payPen, 'fine_penalties', { bailiff: true, fineId: f.id });
+
+        bailiffCollected += payBase + payPen;
+        bailiffCount += 1;
+        applyDirectRatingPenalty(CONFIG.FINES.BAILIFF_RATING_PENALTY);
+        removeFine(f.id);
+      }
+    }
+  }
+
+  return {
+    newPenaltiesAccrued,
+    bailiffCount,
+    bailiffCollected,
+    remainingFinesCount: (state.fines || []).length,
+    remainingFinesTotal: getTotalUnpaidFinesAmount()
+  };
+}
+
 export function payFineWithSignature(fineId, { signatureLength: sigLen = 0 } = {}) {
   const state = getState();
   const fine = (state.fines || []).find((f) => f.id === fineId);
-  if (!fine) {
-    return { ok: false, reason: L('Штраф уже оплачен', 'Fine already paid') };
-  }
+  if (!fine) return { ok: false, reason: L('Штраф уже оплачен', 'Fine already paid') };
   if (sigLen < CONFIG.FINES.MIN_SIGNATURE_LENGTH_PX) {
     return {
       ok: false,
@@ -166,10 +237,15 @@ export function payFineWithSignature(fineId, { signatureLength: sigLen = 0 } = {
     };
   }
 
-  adjustMoney(-fine.amount, 'fines', { fineId: fine.id, driverId: fine.driverId });
+  const baseAmt = fine.baseAmount ?? fine.amount;
+  const penAmt = fine.penaltyAmount ?? 0;
+  if (baseAmt > 0) adjustMoney(-baseAmt, 'fines', { fineId: fine.id, driverId: fine.driverId });
+  if (penAmt > 0) adjustMoney(-penAmt, 'fine_penalties', { fineId: fine.id, driverId: fine.driverId });
+
   removeFine(fine.id);
   state.lifetimeStats.finesPaidCount = (state.lifetimeStats.finesPaidCount || 0) + 1;
-  state.lifetimeStats.finesPaidTotal = (state.lifetimeStats.finesPaidTotal || 0) + fine.amount;
+  state.lifetimeStats.finesPaidTotal = (state.lifetimeStats.finesPaidTotal || 0) + baseAmt;
+  state.lifetimeStats.finePenaltiesPaidTotal = (state.lifetimeStats.finePenaltiesPaidTotal || 0) + penAmt;
 
   playSfx('service_done');
   pushFloatingFeedback({
@@ -180,7 +256,7 @@ export function payFineWithSignature(fineId, { signatureLength: sigLen = 0 } = {
   return { ok: true, fine };
 }
 
-// --- ВИЗУАЛЬНОЕ МОДАЛЬНОЕ ОКНО ПОСТАНОВЛЕНИЯ С ХОЛСТОМ ПОДПИСИ ---
+// --- ВИЗУАЛЬНОЕ МОДАЛЬНОЕ ОКНО ПОСТАНОВЛЕНИЯ С ПЕНЯМИ И ПОДПИСЬЮ ---
 
 function formatPlateBadgeHtml(plateStr) {
   const parts = String(plateStr || 'А 100 АА 777').trim().split(/\s+/);
@@ -219,7 +295,7 @@ function updateSignatureUiState() {
       );
     } else {
       statusEl.className = 'fine-sig-status ok';
-      statusEl.textContent = L('✓ Подпись поставлена — документ готов к оплате', '✓ Signature captured — ready to pay');
+      statusEl.textContent = L('Подпись поставлена — документ готов к оплате', 'Signature captured — ready to pay');
     }
   }
 
@@ -357,6 +433,8 @@ export function openFineDocumentModal(fineId) {
   lastPt = null;
 
   const overdue = isFineOverdue(fine);
+  const baseAmt = fine.baseAmount ?? fine.amount;
+  const penAmt = fine.penaltyAmount ?? 0;
   const article = getLang() === 'en' ? fine.articleEn : fine.articleRu;
   const desc = getLang() === 'en' ? fine.descEn : fine.descRu;
   const carTitle = getLang() === 'en' ? fine.carNameEn || fine.carName : fine.carName;
@@ -384,7 +462,7 @@ export function openFineDocumentModal(fineId) {
         </div>
       </div>
 
-      ${overdue ? `<div class="fine-overdue-banner">${L('ПРОСРОЧЕНО — ВОДИТЕЛЬ ОТСТРАНЁН ДО ОПЛАТЫ', 'OVERDUE — DRIVER SUSPENDED UNTIL PAID')}</div>` : ''}
+      ${overdue ? `<div class="fine-overdue-banner">${L(`ПРОСРОЧЕНО (${fine.overdueDays || 1} дн.) — НАЧИСЛЯЮТСЯ ПЕНИ!`, `OVERDUE (${fine.overdueDays || 1}d) — PENALTIES ACCRUING!`)}</div>` : ''}
 
       <div class="fine-meta-strip">
         <span><b>${L('УИН:', 'UIN:')}</b> ${escapeHtml(fine.uin)}</span>
@@ -412,8 +490,20 @@ export function openFineDocumentModal(fineId) {
       </div>
 
       <div class="fine-amount-box">
-        <span>${L('СУММА АДМИНИСТРАТИВНОГО ШТРАФА К ОПЛАТЕ:', 'TOTAL FINE AMOUNT DUE:')}</span>
-        <strong>${formatRubles(fine.amount)}</strong>
+        <div style="width:100%">
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;margin-bottom:4px;">
+            <span>${L('Основной штраф:', 'Base Fine:')}</span>
+            <b>${formatRubles(baseAmt)}</b>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:${penAmt > 0 ? '#b91c1c' : '#64748b'};margin-bottom:6px;">
+            <span>${L('Пени за просрочку:', 'Late Penalty:')}</span>
+            <b>+${formatRubles(penAmt)}</b>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px dashed #fca5a5;padding-top:6px;">
+            <span>${L('ИТОГО К ОПЛАТЕ:', 'TOTAL AMOUNT DUE:')}</span>
+            <strong>${formatRubles(fine.amount)}</strong>
+          </div>
+        </div>
       </div>
 
       <div class="fine-sig-section">

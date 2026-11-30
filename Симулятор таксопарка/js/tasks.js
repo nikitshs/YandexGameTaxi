@@ -16,7 +16,7 @@ import {
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
 import { calculateParkValuation, formatRubles } from './economy.js';
-import { getZoneLevel, getBaseStaffHiredCount, getStaffLevel } from './buildings.js';
+import { getZoneLevel, getBaseStaffHiredCount, getDistinctStaffRolesHiredCount, getStaffLevel, getOwnedLandSectorsCount, getBuiltBuildingsCount } from './buildings.js';
 import { fillAllWarehouseToMax } from './warehouse.js';
 import { getMarketingBonuses, getNetworkSummary } from './tycoon.js';
 import { isElectricCar, findBestCarForInstantAdRepair, applyInstantAdRepair } from './cars.js';
@@ -48,6 +48,10 @@ function readQuestMetric(metric) {
       return getMarketingBonuses().totalLevels;
     case 'base_staff_count':
       return getBaseStaffHiredCount();
+    case 'land_sectors_owned':
+      return getOwnedLandSectorsCount();
+    case 'built_buildings_count':
+      return getBuiltBuildingsCount();
     case 'cars_count':
       return state.cars.length;
     case 'ev_cars_count':
@@ -55,7 +59,7 @@ function readQuestMetric(metric) {
     case 'research_count':
       return Object.keys(state.research).length;
     case 'has_operator':
-      return getStaffLevel('dispatcher') >= 1 ? 1 : 0;
+      return getStaffLevel('dispatcher', { activeOnly: false }) >= 1 ? 1 : 0;
     case 'branches_total_levels':
       return getNetworkSummary().totalLevels;
     default:
@@ -192,17 +196,14 @@ export function checkAllAchievements() {
   if (trips >= 100) tryGrantAchievement('trips_100');
   if ((state.lifetimeStats.manualServicesDone || 0) >= 3) tryGrantAchievement('tactile_pro');
   if (state.drivers.length >= 1) tryGrantAchievement('first_driver');
-  if (getBaseStaffHiredCount() >= 4) tryGrantAchievement('automated_base');
+  if (getDistinctStaffRolesHiredCount() >= 4) tryGrantAchievement('automated_base');
   if (state.cars.length >= 4) tryGrantAchievement('fleet_4');
   if (state.cars.length >= 10) tryGrantAchievement('fleet_10');
   if (state.cars.some((c) => isElectricCar(c))) tryGrantAchievement('ev_pioneer');
   if (state.cars.some((c) => c.class === 'comfort')) tryGrantAchievement('comfort_owner');
   if (state.cars.some((c) => c.class === 'business')) tryGrantAchievement('business_owner');
 
-  const allPlotsUnlocked = ['driver_cafe', 'promo_plaza', 'dispatch_hub', 'logistics_depot'].every(
-    (id) => getZoneLevel(id) >= 1
-  );
-  if (allPlotsUnlocked) tryGrantAchievement('all_plots');
+  if (getOwnedLandSectorsCount() >= Object.keys(CONFIG.LAND_SECTORS).length) tryGrantAchievement('all_plots');
   if (getNetworkSummary().totalLevels >= 1) tryGrantAchievement('branch_owner');
   if (trips >= 15 && state.parkRating >= 4.8) tryGrantAchievement('vip_unlocked');
   if (state.money >= 1000000 || val >= 1000000) tryGrantAchievement('millionaire');

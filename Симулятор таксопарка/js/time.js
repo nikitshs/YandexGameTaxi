@@ -1,8 +1,9 @@
 // js/time.js
-// Игровое время, суточные пики спроса, сезоны и плавное освещение 3D-мира
+// Игровое время, суточные пики спроса, сезоны, предупреждения о смене шин и плавное освещение 3D-мира
 
 import { CONFIG } from './config.js';
-import { getState, setGameTime, emitEvent, clamp } from './state.js';
+import { getState, setGameTime, emitEvent, clamp, pushFloatingFeedback } from './state.js';
+import { L } from './i18n.js';
 
 function hexToRgb(hex) {
   const clean = hex.replace('#', '');
@@ -34,6 +35,19 @@ export function computeSeasonIndexForDay(day) {
 export function getDayWithinSeason(day) {
   const zeroBasedDay = Math.max(0, day - 1);
   return (zeroBasedDay % CONFIG.TIME.DAYS_PER_SEASON) + 1;
+}
+
+export function getHoursUntilNextTireSeasonChange(gameTime = getState().gameTime) {
+  const dayInSeason = getDayWithinSeason(gameTime.day);
+  const daysPerSeason = CONFIG.TIME.DAYS_PER_SEASON;
+  const sIdx = gameTime.seasonIndex;
+  // Шинный режим меняется при переходе Лето(1)->Осень(2) и Зима(3)->Весна(0)
+  const isTransitionSeason = sIdx === 1 || sIdx === 3;
+  if (!isTransitionSeason) {
+    return (daysPerSeason - dayInSeason + daysPerSeason) * 24 + (24 - gameTime.minuteOfDay / 60);
+  }
+  const daysLeft = daysPerSeason - dayInSeason;
+  return daysLeft * 24 + (24 - gameTime.minuteOfDay / 60);
 }
 
 export function getCurrentHour(gameTime = getState().gameTime) {
@@ -142,32 +156,53 @@ export function tickGameTime(dtSec) {
     crossedMidnights += 1;
   }
 
+  // Фиксируем ровное значение 00:00 в момент перехода через полночь
+  if (crossedMidnights > 0) {
+    nextMinute = 0;
+  }
+
   const nextSeason = computeSeasonIndexForDay(nextDay);
   const nextHour = Math.floor(nextMinute / 60);
   const seasonChanged = nextSeason !== prevSeason;
 
   setGameTime(nextDay, nextSeason, nextMinute);
 
+  // Предупреждение за 6 часов до смены шинного сезона (Лето->Осень или Зима->Весна)
+  const hrsToTireShift = getHoursUntilNextTireSeasonChange(state.gameTime);
+  const warnKey = `${nextDay}:${nextSeason}`;
+  if (hrsToTireShift <= 6.2 && hrsToTireShift > 0.1 && state.plotOps.lastTireWarningKey !== warnKey) {
+    state.plotOps.lastTireWarningKey = warnKey;
+    const nextSeasonObj = getCurrentSeasonConfig((nextSeason + 1) % CONFIG.TIME.SEASONS.length);
+    const reqTire = nextSeasonObj.requiredTire === 'winter' ? L('Зимние', 'Winter') : L('Летние', 'Summer');
+    pushFloatingFeedback({
+      text: L(`Через 6ч смена сезона! Подготовьте ${reqTire} шины`, `Season shifts in 6h! Prepare ${reqTire} tires`),
+      subtext: L('Закупите шины на склад до полуночи', 'Stock tires before midnight'),
+      color: '#ffb800'
+    });
+  }
+
   if (nextHour !== prevHour || crossedMidnights > 0) {
     emitEvent('hour_changed', { day: nextDay, hour: nextHour, seasonIndex: nextSeason });
   }
 
-  if (crossedMidnights > 0) {
-    for (let m = 0; m < crossedMidnights; m += 1) {
-      const rolledDay = prevDay + m + 1;
-      emitEvent('midnight_passed', {
-        previousDay: rolledDay - 1,
-        newDay: rolledDay,
-        seasonIndex: computeSeasonIndexForDay(rolledDay)
-      });
-    }
-  }
-
   if (seasonChanged) {
+    const prevReq = prevSeason >= 2 ? 'winter' : 'summer';
+    const nextReq = nextSeason >= 2 ? 'winter' : 'summer';
+    if (prevReq !== nextReq) {
+      state.plotOps.tireSeasonGraceHours = CONFIG.CARS.THRESHOLDS.TIRE_SEASON_GRACE_HOURS;
+    }
     emitEvent('season_changed', {
       previousSeasonIndex: prevSeason,
       seasonIndex: nextSeason,
       season: getCurrentSeasonConfig(nextSeason)
+    });
+  }
+
+  if (crossedMidnights > 0) {
+    emitEvent('midnight_passed', {
+      previousDay: prevDay,
+      newDay: nextDay,
+      seasonIndex: nextSeason
     });
   }
 

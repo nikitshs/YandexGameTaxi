@@ -14,6 +14,7 @@ import { L } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { completeCarBayService } from './cars.js';
 import { completeStationRepair } from './buildings.js';
+import { hasResearch } from './tycoon.js';
 import { completeManualRide, cancelManualRide } from './orders.js';
 import { playSfx } from './audio.js';
 
@@ -74,7 +75,9 @@ function startSessionFromState(mg) {
     renderRefuelMiniGameShell();
   } else if (mg.kind === 'wash') {
     const spots = [];
-    for (let i = 0; i < 12; i += 1) {
+    const alreadyClean = Number(mg.alreadyCleanRatio) || 0;
+    const spotsCount = Math.max(5, Math.round(12 * (1 - alreadyClean * 0.7)));
+    for (let i = 0; i < spotsCount; i += 1) {
       spots.push({
         nx: 0.17 + (i % 4) * 0.21 + (Math.random() - 0.5) * 0.06,
         ny: 0.28 + Math.floor(i / 4) * 0.21 + (Math.random() - 0.5) * 0.05,
@@ -100,18 +103,20 @@ function startSessionFromState(mg) {
   } else if (mg.kind === 'ride') {
     startRideMiniGame(mg, car);
   } else {
+    const totalBolts = mg.serviceType === 'tire_change' ? 4 : 3;
     session = {
       kind: 'repair',
       carId: car.id,
       carName: getCarDisplayName(car),
+      serviceType: mg.serviceType,
       boltsDone: 0,
-      totalBolts: 3,
+      totalBolts,
       misses: 0,
       needlePos: 0.15,
       needleDir: 1,
-      needleSpeed: 1.35,
-      zoneStart: 0.38,
-      zoneEnd: 0.64,
+      needleSpeed: hasResearch('fast_nozzles') ? 1.15 : 1.35,
+      zoneStart: 0.36,
+      zoneEnd: hasResearch('fast_nozzles') ? 0.68 : 0.64,
       finished: false
     };
     renderRepairMiniGameShell();
@@ -287,10 +292,11 @@ function tickWashMiniGame(dtSec) {
       session.soundAcc = 0;
       playSfx('spray');
     }
+    const washSpeed = hasResearch('fast_nozzles') ? 4.3 : 3.6;
     for (const sp of session.spots) {
       if (sp.dirt <= 0) continue;
       if (Math.hypot(session.pointerX - sp.nx * W, session.pointerY - sp.ny * H) < sp.r + 28) {
-        sp.dirt = Math.max(0, sp.dirt - dtSec * 3.6);
+        sp.dirt = Math.max(0, sp.dirt - dtSec * washSpeed);
       }
     }
     if (session.foamBubbles.length < 26) {
@@ -368,11 +374,19 @@ function tickWashMiniGame(dtSec) {
 
 function renderRepairMiniGameShell() {
   if (!rootEl || !session) return;
-  const nodeNames = [
-    L('Узел 1/3: Ступица и колёса', 'Node 1/3: Wheel Hub'),
-    L('Узел 2/3: Рычаги подвески', 'Node 2/3: Suspension Struts'),
-    L('Узел 3/3: Моторный блок', 'Node 3/3: Engine Mount')
-  ];
+  const isTire = session.serviceType === 'tire_change';
+  const nodeNames = isTire
+    ? [
+        L('Болт 1/4: Переднее левое колесо', 'Bolt 1/4: Front Left Wheel'),
+        L('Болт 2/4: Переднее правое колесо', 'Bolt 2/4: Front Right Wheel'),
+        L('Болт 3/4: Заднее левое колесо', 'Bolt 3/4: Rear Left Wheel'),
+        L('Болт 4/4: Заднее правое колесо', 'Bolt 4/4: Rear Right Wheel')
+      ]
+    : [
+        L('Узел 1/3: Ступица и колёса', 'Node 1/3: Wheel Hub'),
+        L('Узел 2/3: Рычаги подвески', 'Node 2/3: Suspension Struts'),
+        L('Узел 3/3: Моторный блок', 'Node 3/3: Engine Mount')
+      ];
 
   rootEl.style.display = 'flex';
   rootEl.innerHTML = `
@@ -380,14 +394,14 @@ function renderRepairMiniGameShell() {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('РУЧНОЙ ПОСТ • ДО НАЙМА МЕХАНИКА', 'MANUAL BAY • UNTIL MECHANIC HIRED')}</div>
-          <h3>${svgIcon('wrench', 18)} <span>${L('Техцентр таксопарка', 'Fleet Tech Bay')} — ${session.carName}</span></h3>
+          <div class="mg-kicker">${L('РУЧНОЙ ПОСТ / ПОДМЕНА РАБОТНИКА', 'MANUAL BAY / COVERING WORKER')}</div>
+          <h3>${svgIcon(isTire ? 'tire' : 'wrench', 18)} <span>${isTire ? L('Шиномонтаж', 'Tire Change') : L('Техцентр таксопарка', 'Fleet Tech Bay')} — ${session.carName}</span></h3>
         </div>
         <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
       </div>
 
       <div class="mg-bolts-row">
-        ${[0, 1, 2].map((idx) => `<div class="mg-bolt-chip ${idx === 0 ? 'current' : ''}">${svgIcon('wrench', 13)} <span>#${idx + 1}</span></div>`).join('')}
+        ${Array.from({ length: session.totalBolts }, (_, idx) => `<div class="mg-bolt-chip ${idx === 0 ? 'current' : ''}">${svgIcon('wrench', 13)} <span>#${idx + 1}</span></div>`).join('')}
       </div>
 
       <div class="mg-node-label" id="mg-node-label">${nodeNames[0]}</div>
@@ -439,11 +453,18 @@ function strikeTorqueWrench() {
       el.classList.toggle('current', idx === session.boltsDone);
     });
 
-    const nodeNames = [
-      L('Узел 1/3: Ступица и колёса', 'Node 1/3: Wheel Hub'),
-      L('Узел 2/3: Рычаги подвески', 'Node 2/3: Suspension Struts'),
-      L('Узел 3/3: Моторный блок', 'Node 3/3: Engine Mount')
-    ];
+    const nodeNames = session.serviceType === 'tire_change'
+      ? [
+          L('Болт 1/4: Переднее левое колесо', 'Bolt 1/4: Front Left Wheel'),
+          L('Болт 2/4: Переднее правое колесо', 'Bolt 2/4: Front Right Wheel'),
+          L('Болт 3/4: Заднее левое колесо', 'Bolt 3/4: Rear Left Wheel'),
+          L('Болт 4/4: Заднее правое колесо', 'Bolt 4/4: Rear Right Wheel')
+        ]
+      : [
+          L('Узел 1/3: Ступица и колёса', 'Node 1/3: Wheel Hub'),
+          L('Узел 2/3: Рычаги подвески', 'Node 2/3: Suspension Struts'),
+          L('Узел 3/3: Моторный блок', 'Node 3/3: Engine Mount')
+        ];
     const lbl = rootEl?.querySelector('#mg-node-label');
     if (lbl) lbl.textContent = nodeNames[session.boltsDone] || '';
   } else {
@@ -1277,7 +1298,8 @@ export function tickMiniGames(realDtSec) {
     tickRideMiniGame(realDtSec);
   } else if (session.kind === 'refuel') {
     if (session.holding) {
-      const flowSpeed = Math.max(10, session.target * 0.52);
+      const nozzleBoost = hasResearch('fast_nozzles') ? 1.2 : 1.0;
+      const flowSpeed = Math.max(10, session.target * 0.52 * nozzleBoost);
       session.pumped = Math.min(session.maxLimit, session.pumped + flowSpeed * realDtSec);
       session.tickSoundAcc += realDtSec;
       if (session.tickSoundAcc >= 0.08) {

@@ -1,5 +1,6 @@
 // js/orders.js
-// Генерация заказов (включая Эко EV и VIP), учёт маркетинга/тарифов/диспетчерской, выполнение поездок и оценки пассажиров
+// Генерация заказов, 2-сменный Оператор эфира с отлучками, дисциплина директора,
+// проверка сезонных шин (5-мин штраф на СТО) и оценки пассажиров
 
 import { CONFIG } from './config.js';
 import {
@@ -40,7 +41,8 @@ import {
   doesCarNeedBaseService
 } from './cars.js';
 import { getDriverAssignedToCar, isDriverTired, getDriverSpeedFactor } from './drivers.js';
-import { getZoneLevel, getStaffLevel } from './buildings.js';
+import { getZoneLevel, getActiveShiftStatus, getMedStationBonuses, getTowingDepotBonuses } from './buildings.js';
+import { getResourceQualityScore } from './warehouse.js';
 import {
   getClassFarePriceMultiplier,
   getPricingDemandMultiplier,
@@ -103,11 +105,12 @@ export function isVipUnlocked() {
 }
 
 export function isAutoDispatchUnlocked() {
-  return getStaffLevel('dispatcher') >= 1;
+  return getActiveShiftStatus('dispatcher').isHired;
 }
 
 export function isAutoDispatchActive() {
-  return isAutoDispatchUnlocked() && getState().settings.autoAssignOrders !== false;
+  const st = getActiveShiftStatus('dispatcher');
+  return st.isAvailable && getState().settings.autoAssignOrders !== false;
 }
 
 export function estimateOrderDurationSec(distanceKm, speedFactor = 1.14) {
@@ -203,6 +206,9 @@ export function checkOrderAcceptability(order) {
   if (state.upkeepHalted) {
     return { ok: false, reason: L('Парк остановлен из-за долга', 'Fleet halted due to unpaid upkeep') };
   }
+  if (state.director?.aggregatorFrozen) {
+    return { ok: false, reason: L('Агрегатор заморожен (верните контроль)', 'Aggregator frozen by director alert') };
+  }
 
   const crew = findEligibleCrewForOrder(order, { allowPlayer: true });
   if (crew) return { ok: true, crew, reason: '' };
@@ -273,16 +279,17 @@ function computeNextOrderSpawnDelaySec() {
   const mkt = getMarketingBonuses().demandMultiplier;
   const priceDemand = getPricingDemandMultiplier();
   const eventDemand = getActiveEventDemandMultiplier();
+  const discipline = state.director?.discipline ?? 1.0;
   const fleetVisibility = 1 + Math.min(2.8, (state.cars.length - 1) * 0.34);
 
   const baseSec = randomRange(CONFIG.ORDERS.SPAWN_INTERVAL_MIN_SEC, CONFIG.ORDERS.SPAWN_INTERVAL_MAX_SEC);
-  return clamp(baseSec / Math.max(0.15, timeDemand * ratingFactor * mkt * priceDemand * eventDemand * fleetVisibility), 0.45, 24);
+  return clamp(baseSec / Math.max(0.12, timeDemand * ratingFactor * mkt * priceDemand * eventDemand * discipline * fleetVisibility), 0.45, 26);
 }
 
 export function spawnSingleOrder({ silent = false } = {}) {
   const state = getState();
   if (state.orders.length >= getMaxOrderQueueSize()) return null;
-  if (state.aggregatorBlockRemainingSec > 0) return null;
+  if (state.aggregatorBlockRemainingSec > 0 || state.director?.aggregatorFrozen) return null;
 
   if (
     state.lifetimeStats.totalTripsCompleted >= CONFIG.INITIAL.NOVICE_TRIPS_COUNT &&
@@ -307,7 +314,8 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const vipChance = CONFIG.ORDERS.RATING.VIP_BASE_CHANCE + mkt.vipExtraChance + hubVipBonus + contractVipBonus;
   const isVip = canBeVip && Math.random() < vipChance;
 
-  const dispLvl = getStaffLevel('dispatcher');
+  const dispShift = getActiveShiftStatus('dispatcher');
+  const dispLvl = dispShift.isAvailable ? dispShift.level : 0;
   const dispBonus = 1 + (CONFIG.STAFF_ROLES.dispatcher.fareBonus[dispLvl] || 0);
   const tariffMult = getClassFarePriceMultiplier(orderClass);
   const timeMult = getTimeFareMultiplier();
@@ -394,7 +402,8 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
     elapsedSec: 0,
     durationSec,
     kmDrivenSoFar: 0,
-    brokeDown: false
+    brokeDown: false,
+    tirePenaltyBroke: false
   };
 
   addActiveTrip(trip);
@@ -440,8 +449,11 @@ export function completeManualRide(tripId, { mistakes = 0 } = {}) {
 
   if (car) {
     const dtGameHours = Math.max(0.05, trip.order.distanceKm * 0.045 * (1 + mistakes * 0.12));
-    const brokeNow = applyTripStepWearToCar(car, trip.order.distanceKm, trip.driverSnapshot.skill, dtGameHours);
-    if (brokeNow) trip.brokeDown = true;
+    const wearRes = applyTripStepWearToCar(car, trip.order.distanceKm, trip.driverSnapshot.skill, dtGameHours);
+    if (wearRes.brokeNow) {
+      trip.brokeDown = true;
+      trip.tirePenaltyBroke = wearRes.tirePenaltyBroke;
+    }
   }
 
   trip.manualMistakes = Math.max(0, Number(mistakes) || 0);
@@ -468,9 +480,11 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown,
   const r = CONFIG.ORDERS.RATING;
   let score = r.BASE_SCORE;
   const reasons = [];
+  const tow = getTowingDepotBonuses();
+  const med = getMedStationBonuses();
 
   if (brokeDown) {
-    score -= r.PENALTY_BREAKDOWN;
+    score -= r.PENALTY_BREAKDOWN * tow.breakdownPenaltyMult;
     reasons.push(L('поломка в пути', 'breakdown'));
   }
 
@@ -490,17 +504,20 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown,
   const tireFit = evaluateTireSeasonFit(car.tires.type);
   if (tireFit.wrongSeason) {
     score -= r.PENALTY_WRONG_SEASON_TIRES;
-    reasons.push(L('шины не по сезону', 'wrong tires'));
-  }
-  if (tireFit.missingWinterInWinter) {
-    score -= r.PENALTY_WINTER_WITHOUT_WINTER_TIRES;
-    reasons.push(L('нет зимней резины', 'no winter tires'));
+    reasons.push(L('шины не по сезону', 'wrong season tires'));
   }
 
   score += r.POLITENESS_FACTOR * ((driverSnapshot.politeness - 3) / 2);
   score += ((driverSnapshot.skill || 3) - 3) * 0.16;
   if (isElectricCar(car)) score += r.EV_ECO_BONUS;
   if (hasResearch('driver_academy')) score += 0.2;
+  score += med.ratingBonus || 0;
+
+  // Бонус/штраф качества расходников со склада
+  const avgQuality = (getResourceQualityScore(isElectricCar(car) ? 'energy' : 'fuel') + getResourceQualityScore('chem')) * 0.5;
+  if (avgQuality >= 1.15) score += 0.12;
+  else if (avgQuality <= 0.8) score -= 0.05;
+
   score += getPricingRatingDelta(order.orderClass);
 
   if (driverSnapshot.wasTiredAtStart) {
@@ -545,12 +562,23 @@ function finalizeTrip(trip) {
   pushPassengerRating(score);
 
   if (trip.brokeDown) {
-    updateCar(car.id, { isBroken: true, status: 'idle', inCity: false });
+    const isTireLock = Boolean(trip.tirePenaltyBroke);
+    updateCar(car.id, {
+      isBroken: true,
+      tirePenaltyBreakdown: isTireLock,
+      hardLockRealSec: isTireLock ? CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC : 0,
+      status: 'idle',
+      inCity: false
+    });
     incrementDailyTripCounters({ broken: true });
     playSfx('breakdown');
     pushFloatingFeedback({
-      text: `💥 ${getCarDisplayName(car)} (${score.toFixed(1)}★)`,
-      subtext: L('Поломка! Эвакуация на пост СТО', 'Breakdown! Towed to Workshop'),
+      text: isTireLock
+        ? L(`ПРОБОЙ ИЗ-ЗА ШИН! ${getCarDisplayName(car)} → СТО 5:00`, `TIRE FAILURE! ${getCarDisplayName(car)} → 5m LOCK`)
+        : `${getCarDisplayName(car)} (${score.toFixed(1)}★)`,
+      subtext: isTireLock
+        ? L('Не переобута резина по сезону! Жёсткий ремонт 5 минут', 'Wrong season tires! 5 min Workshop repair')
+        : L('Поломка! Эвакуация на пост СТО', 'Breakdown! Towed to Workshop'),
       color: '#ef4444'
     });
     return;
@@ -560,6 +588,7 @@ function finalizeTrip(trip) {
     !trip.driverSnapshot.isPlayer &&
     isAutoDispatchActive() &&
     !state.upkeepHalted &&
+    !state.director?.aggregatorFrozen &&
     !doesCarNeedBaseService(car) &&
     Boolean(liveDriver && liveDriver.assignedCarId === car.id && liveDriver.status === 'working' && liveDriver.currentStamina > 0.25);
 
@@ -568,7 +597,8 @@ function finalizeTrip(trip) {
   const totalMult = getTotalRevenueMultiplier();
   const parkTake = getParkTakeRateForTrip(trip.driverSnapshot.isPlayer);
   const manualMult = trip.isManualRide ? (trip.manualBonusMult || 1.5) : 1.0;
-  const payout = Math.max(40, Math.round(trip.order.fare * parkTake * totalMult * manualMult));
+  const disciplineMult = state.director?.discipline ?? 1.0;
+  const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult));
 
   adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });
 
@@ -603,7 +633,7 @@ function finalizeTrip(trip) {
     text: `+${formatRubles(payout)}${bonusLabel}${tipLabel} • ${score.toFixed(1)}★`,
     subtext: reasons.length > 0 ? reasons[0] : getCarDisplayName(car),
     color: score >= 4.5 ? '#4ade80' : score >= 3.5 ? '#fbbf24' : '#f87171',
-    worldPos: stayInCityWithOperator ? null : { x: 2.5, y: 0, z: 7.5 }
+    worldPos: stayInCityWithOperator ? null : { x: 2.5, y: 0, z: 10.5 }
   });
 
   if (!trip.driverSnapshot.isPlayer && liveDriver) {
@@ -622,11 +652,10 @@ function finalizeTrip(trip) {
 
 function tryAutoDispatchOrders() {
   const state = getState();
-  if (!isAutoDispatchActive() || state.orders.length === 0 || state.upkeepHalted) return;
+  if (!isAutoDispatchActive() || state.orders.length === 0 || state.upkeepHalted || state.director?.aggregatorFrozen) return;
 
   const sortedOrders = [...state.orders].sort((a, b) => b.fare - a.fare);
   for (const order of sortedOrders) {
-    // Оператор раздаёт заказы только наёмным водителям, не перебивая владельца за рулём
     const crew = findEligibleCrewForOrder(order, { allowPlayer: false });
     if (crew) {
       acceptOrderById(order.id, { manualClick: false });
@@ -645,7 +674,7 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
     }
   }
 
-  if (state.aggregatorBlockRemainingSec <= 0) {
+  if (state.aggregatorBlockRemainingSec <= 0 && !state.director?.aggregatorFrozen) {
     const nextSpawn = state.orderSpawnTimerSec - dtSec;
     if (nextSpawn <= 0) {
       spawnSingleOrder();
@@ -656,8 +685,9 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
   }
 
   if (isAutoDispatchActive()) {
-    const dispLvl = getStaffLevel('dispatcher');
-    const dispatchInterval = CONFIG.STAFF_ROLES.dispatcher.dispatchIntervalSec[dispLvl] || 1.6;
+    const dispShift = getActiveShiftStatus('dispatcher');
+    const dispLvl = dispShift.isAvailable ? dispShift.level : 1;
+    const dispatchInterval = CONFIG.STAFF_ROLES.dispatcher.dispatchIntervalSec[dispLvl] || 1.5;
     autoAssignAccumulatorSec += dtSec;
     if (autoAssignAccumulatorSec >= dispatchInterval) {
       autoAssignAccumulatorSec = 0;
@@ -682,9 +712,10 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
     trip.elapsedSec += dtSec;
     trip.kmDrivenSoFar += deltaKm;
 
-    const brokeNow = applyTripStepWearToCar(car, deltaKm, trip.driverSnapshot.skill, dtGameHours);
-    if (brokeNow) {
+    const wearRes = applyTripStepWearToCar(car, deltaKm, trip.driverSnapshot.skill, dtGameHours);
+    if (wearRes.brokeNow) {
       trip.brokeDown = true;
+      trip.tirePenaltyBroke = wearRes.tirePenaltyBroke;
       finalizeTrip(trip);
       continue;
     }

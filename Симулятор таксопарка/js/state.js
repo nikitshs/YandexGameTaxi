@@ -1,5 +1,6 @@
 // js/state.js
-// Единый источник состояния игры v2: автопарк, склад, зоны 3D-базы, персонал, тарифы, банк, сеть, квесты и тактильные посты
+// Единый источник состояния игры v3: автопарк, 7 ресурсов склада, 5 секторов земли, 12 слотов,
+// 16 зданий, 2-сменный персонал с событиями отлучек, контроль директора и итоги дня
 
 import { CONFIG } from './config.js';
 import { L, setLang } from './i18n.js';
@@ -34,16 +35,22 @@ export function createEmptyDailyStats(day = 1) {
     day,
     revenue: 0,
     tips: 0,
+    roadsideIncome: 0,
     bonuses: 0,
     branchIncome: 0,
     fuel: 0,
+    consumables: 0,
     supplies: 0,
     wash: 0,
+    driverSalaries: 0,
+    staffSalaries: 0,
     salaries: 0,
     repairs: 0,
     upkeep: 0,
     fines: 0,
+    finePenalties: 0,
     construction: 0,
+    landPurchases: 0,
     carPurchases: 0,
     ordersCompleted: 0,
     ordersBroken: 0,
@@ -71,19 +78,20 @@ export function createStarterCar() {
     fuel: initCar.fuel,
     cleanliness: initCar.cleanliness,
     tires: {
-      type: initCar.tireType,
+      type: initCar.tireType, // 'summer' | 'winter'
       condition: initCar.tireCondition
     },
     ownedTireSets: {
-      allseason: true,
-      winter: false,
-      summer: false
+      summer: true,
+      winter: false
     },
     mileage: initCar.mileage,
     isUsed: true,
     hasHiddenDefect: false,
     defectRevealed: true,
     isBroken: false,
+    tirePenaltyBreakdown: false,
+    hardLockRealSec: 0,
     status: 'idle', // idle | awaiting_manual | in_service | in_repair | on_trip
     inCity: false,
     serviceTask: null,
@@ -92,11 +100,33 @@ export function createStarterCar() {
   };
 }
 
+function createInitialLandSectors() {
+  const sectors = {};
+  for (const id of Object.keys(CONFIG.LAND_SECTORS)) {
+    sectors[id] = false;
+  }
+  return sectors;
+}
+
+function createInitialBuildSlots() {
+  const slots = {};
+  for (const cfg of Object.values(CONFIG.BUILD_SLOTS)) {
+    slots[cfg.id] = {
+      id: cfg.id,
+      sectorId: cfg.sectorId,
+      slotType: cfg.slotType,
+      buildingId: null
+    };
+  }
+  return slots;
+}
+
 function createInitialZones() {
   const zones = {};
   for (const [id, cfg] of Object.entries(CONFIG.ZONES)) {
     zones[id] = {
       id,
+      slotId: null,
       level: cfg.startLevel,
       targetLevel: cfg.startLevel,
       isConstructing: false,
@@ -104,7 +134,9 @@ function createInitialZones() {
       buildTotalSec: 0,
       investedCost: 0,
       isBroken: false,
-      usesSinceBreakdown: 0
+      usesSinceBreakdown: 0,
+      totalServed: 0,
+      todayRevenue: 0
     };
   }
   return zones;
@@ -113,58 +145,97 @@ function createInitialZones() {
 function createInitialWarehouse() {
   const stock = {};
   const levels = {};
+  const quality = {};
   for (const [id, cfg] of Object.entries(CONFIG.WAREHOUSE.RESOURCES)) {
     stock[id] = cfg.start;
     levels[id] = 1;
+    quality[id] = 1.0;
   }
   return {
     stock,
     levels,
-    deliveries: [] // [{ id, resourceId, amount, remainingSec, totalSec }]
+    quality,
+    deliveries: [], // [{ id, resourceId, tierId, amount, remainingSec, totalSec, status: 'in_transit'|'awaiting_receive' }]
+    lowAlertSent: {}
+  };
+}
+
+function createShiftSlot() {
+  return {
+    level: 0,
+    wageAcc: 0,
+    salaryBonusMult: 1.0,
+    breakKind: null, // null | 'lunch' | 'smoke' | 'restroom' | 'handover'
+    breakRemainingSec: 0,
+    breakTotalSec: 0,
+    nextBreakInSec: 45 + Math.random() * 40,
+    lunchTakenToday: false
   };
 }
 
 function createInitialStaff() {
   const staff = {};
   for (const id of Object.keys(CONFIG.STAFF_ROLES)) {
-    staff[id] = { id, level: 0, wageAcc: 0, salaryBonusMult: 1.0 };
+    staff[id] = {
+      id,
+      shifts: {
+        day: createShiftSlot(),
+        night: createShiftSlot()
+      }
+    };
   }
   return staff;
 }
 
 function createInitialMarket() {
   return {
-    priceMultipliers: { fuel: 1.0, energy: 1.0, chem: 1.0, parts: 1.0, tires: 1.0 },
+    priceMultipliers: { fuel: 1.0, energy: 1.0, chem: 1.0, parts: 1.0, oil: 1.0, tires: 1.0, provisions: 1.0 },
+    prevPriceMultipliers: { fuel: 1.0, energy: 1.0, chem: 1.0, parts: 1.0, oil: 1.0, tires: 1.0, provisions: 1.0 },
     competitorDrift: 1.0,
     activeEvent: null,
     nextEventInHours: CONFIG.MARKET.FIRST_EVENT_HOURS,
     nextDriftInHours: CONFIG.MARKET.DRIFT_INTERVAL_HOURS,
-    recentLog: []
+    recentLog: [],
+    dailyOutlookRu: 'Рынок стабилен — следите за сменой сезонов и стоимостью топлива.',
+    dailyOutlookEn: 'Market is steady — watch seasonal tire shifts and fuel benchmarks.'
   };
 }
 
 function createInitialPlotOps() {
   return {
-    cafeStock: 100,
     promoFocus: 'balanced',
     activeTender: null,
-    tenderOffers: []
+    tenderOffers: [],
+    roadsideReservePct: 30,
+    seasonalTireOrder: false,
+    tireSeasonGraceHours: 0,
+    lastTireWarningKey: '',
+    selectedSupplierTier: 'standard',
+    roadsideClientsToday: 0,
+    trainingCooldowns: {}
+  };
+}
+
+function createInitialDirector() {
+  return {
+    idleRealSec: 0,
+    discipline: 1.0,
+    activeIncident: null,
+    nextIncidentInHours: CONFIG.DIRECTOR.INCIDENT_MIN_HOURS + 1.0,
+    ignoredCount: 0,
+    aggregatorFrozen: false
   };
 }
 
 function createInitialMarketing() {
   const m = {};
-  for (const ch of CONFIG.MARKETING) {
-    m[ch.id] = 0;
-  }
+  for (const ch of CONFIG.MARKETING) m[ch.id] = 0;
   return m;
 }
 
 function createInitialBranches() {
   const b = {};
-  for (const br of CONFIG.BRANCHES) {
-    b[br.id] = 0;
-  }
+  for (const br of CONFIG.BRANCHES) b[br.id] = 0;
   return b;
 }
 
@@ -177,12 +248,14 @@ function createInitialStateObject(preserved = {}) {
     lastRatings: [],
     cars: [createStarterCar()],
     drivers: [],
+    landSectors: createInitialLandSectors(),
+    buildSlots: createInitialBuildSlots(),
     zones: createInitialZones(),
     warehouse: createInitialWarehouse(),
     staff: createInitialStaff(),
     pricing: {
-      classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 }, // -30 .. +60 (%)
-      parkCommission: 22 // 15 .. 35 (%)
+      classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 },
+      parkCommission: 22
     },
     research: {},
     marketing: createInitialMarketing(),
@@ -193,6 +266,7 @@ function createInitialStateObject(preserved = {}) {
     fines: [],
     market: createInitialMarket(),
     plotOps: createInitialPlotOps(),
+    director: createInitialDirector(),
     raiseDemands: [],
     orders: [],
     activeTrips: [],
@@ -210,6 +284,7 @@ function createInitialStateObject(preserved = {}) {
       totalTipsEarned: 0,
       finesPaidCount: 0,
       finesPaidTotal: 0,
+      finePenaltiesPaidTotal: 0,
       totalKmDriven: 0,
       winterTripsWithWinterTires: 0,
       manualServicesDone: 0,
@@ -243,11 +318,7 @@ function createInitialStateObject(preserved = {}) {
     prestigePoints: preserved.prestigePoints ?? 0,
     purchases: preserved.purchases
       ? { ...preserved.purchases }
-      : {
-          noAds: false,
-          starterPack: false,
-          vipMagnate: false
-        },
+      : { noAds: false, starterPack: false, vipMagnate: false },
     adBoosts: {
       untilTimestamp: preserved.adBoosts?.untilTimestamp ?? 0,
       nextCashAdTimestamp: preserved.adBoosts?.nextCashAdTimestamp ?? 0
@@ -276,11 +347,18 @@ function createInitialStateObject(preserved = {}) {
         ad: false,
         modal: false,
         sdkPause: false,
-        authDialog: false
+        authDialog: false,
+        dayReport: false
       },
-      activeModal: null, // null | 'build' | 'report' | 'pricing' | 'supply' | 'research' | 'staff' | 'marketing' | 'bank' | 'network' | 'rating' | 'orders'
+      activeModal: null, // null | 'garage' | 'supply' | 'staff' | 'fines' | 'empire' | 'orders' | 'building' | 'slot_build' | 'land_buy'
       modalSubTab: {},
-      activeMiniGame: null, // { carId, kind: 'refuel' | 'wash' | 'repair' | 'ride', ... }
+      selectedBuildingId: null,
+      selectedSlotId: null,
+      selectedSectorId: null,
+      daySummaryReport: null,
+      pendingWaybillId: null,
+      hoveredPick: null,
+      activeMiniGame: null,
       lastRideMiniGameMode: '',
       floatingFeedbacks: [],
       lastInterstitialTimestamp: 0,
@@ -343,9 +421,6 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
       };
 
   state = createInitialStateObject(preserved);
-  if (Array.isArray(state.cars)) {
-    for (const c of state.cars) c.inCity = Boolean(c.inCity);
-  }
   setLang(state.settings.lang || 'ru');
   emitEvent('state_reset', state);
   emitEvent('state_changed', { reason: 'reset' });
@@ -353,6 +428,16 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
 
 export function hydrateStateFromSave(loadedData) {
   const base = createInitialStateObject();
+
+  const mergedLandSectors = { ...base.landSectors, ...(loadedData.landSectors || {}) };
+  const mergedBuildSlots = createInitialBuildSlots();
+  if (loadedData.buildSlots) {
+    for (const key of Object.keys(mergedBuildSlots)) {
+      if (loadedData.buildSlots[key]) {
+        mergedBuildSlots[key] = { ...mergedBuildSlots[key], ...loadedData.buildSlots[key] };
+      }
+    }
+  }
 
   const mergedZones = createInitialZones();
   if (loadedData.zones && typeof loadedData.zones === 'object') {
@@ -362,7 +447,9 @@ export function hydrateStateFromSave(loadedData) {
           ...mergedZones[key],
           ...loadedData.zones[key],
           isBroken: Boolean(loadedData.zones[key].isBroken),
-          usesSinceBreakdown: Number(loadedData.zones[key].usesSinceBreakdown) || 0
+          usesSinceBreakdown: Number(loadedData.zones[key].usesSinceBreakdown) || 0,
+          totalServed: Number(loadedData.zones[key].totalServed) || 0,
+          todayRevenue: Number(loadedData.zones[key].todayRevenue) || 0
         };
       }
     }
@@ -370,13 +457,18 @@ export function hydrateStateFromSave(loadedData) {
 
   const mergedStaff = createInitialStaff();
   if (loadedData.staff && typeof loadedData.staff === 'object') {
-    for (const key of Object.keys(mergedStaff)) {
-      if (loadedData.staff[key]) {
-        mergedStaff[key] = {
-          ...mergedStaff[key],
-          ...loadedData.staff[key],
-          salaryBonusMult: Math.max(1.0, Number(loadedData.staff[key].salaryBonusMult) || 1.0)
-        };
+    for (const roleId of Object.keys(mergedStaff)) {
+      const savedRole = loadedData.staff[roleId];
+      if (!savedRole) continue;
+      for (const shiftKey of ['day', 'night']) {
+        if (savedRole.shifts?.[shiftKey]) {
+          mergedStaff[roleId].shifts[shiftKey] = {
+            ...mergedStaff[roleId].shifts[shiftKey],
+            ...savedRole.shifts[shiftKey],
+            level: clamp(Number(savedRole.shifts[shiftKey].level) || 0, 0, 5),
+            salaryBonusMult: Math.max(1.0, Number(savedRole.shifts[shiftKey].salaryBonusMult) || 1.0)
+          };
+        }
       }
     }
   }
@@ -397,6 +489,12 @@ export function hydrateStateFromSave(loadedData) {
       }
     }
   }
+  if (loadedData.warehouse?.quality) {
+    for (const key of Object.keys(mergedWarehouse.quality)) {
+      const q = Number(loadedData.warehouse.quality[key]);
+      if (Number.isFinite(q) && q > 0) mergedWarehouse.quality[key] = clamp(q, 0.7, 1.3);
+    }
+  }
   if (Array.isArray(loadedData.warehouse?.deliveries)) {
     mergedWarehouse.deliveries = loadedData.warehouse.deliveries;
   }
@@ -404,41 +502,44 @@ export function hydrateStateFromSave(loadedData) {
   const mergedMarket = {
     ...base.market,
     ...(loadedData.market || {}),
-    priceMultipliers: {
-      ...base.market.priceMultipliers,
-      ...(loadedData.market?.priceMultipliers || {})
-    },
+    priceMultipliers: { ...base.market.priceMultipliers, ...(loadedData.market?.priceMultipliers || {}) },
+    prevPriceMultipliers: { ...base.market.prevPriceMultipliers, ...(loadedData.market?.prevPriceMultipliers || {}) },
     recentLog: Array.isArray(loadedData.market?.recentLog) ? loadedData.market.recentLog : []
   };
+
   const mergedPlotOps = {
     ...base.plotOps,
     ...(loadedData.plotOps || {}),
-    tenderOffers: Array.isArray(loadedData.plotOps?.tenderOffers) ? loadedData.plotOps.tenderOffers : []
+    tenderOffers: Array.isArray(loadedData.plotOps?.tenderOffers) ? loadedData.plotOps.tenderOffers : [],
+    trainingCooldowns: { ...(loadedData.plotOps?.trainingCooldowns || {}) }
+  };
+
+  const mergedDirector = {
+    ...base.director,
+    ...(loadedData.director || {})
   };
 
   state = {
     ...base,
     ...loadedData,
+    landSectors: mergedLandSectors,
+    buildSlots: mergedBuildSlots,
     zones: mergedZones,
     staff: mergedStaff,
     warehouse: mergedWarehouse,
     pricing: {
       ...base.pricing,
       ...(loadedData.pricing || {}),
-      classOffsets: {
-        ...base.pricing.classOffsets,
-        ...(loadedData.pricing?.classOffsets || {})
-      }
+      classOffsets: { ...base.pricing.classOffsets, ...(loadedData.pricing?.classOffsets || {}) }
     },
     research: { ...(loadedData.research || {}) },
     marketing: { ...base.marketing, ...(loadedData.marketing || {}) },
-    bank: {
-      depositBalance: Math.max(0, Number(loadedData.bank?.depositBalance) || 0)
-    },
+    bank: { depositBalance: Math.max(0, Number(loadedData.bank?.depositBalance) || 0) },
     branches: { ...base.branches, ...(loadedData.branches || {}) },
     fines: Array.isArray(loadedData.fines) ? loadedData.fines : [],
     market: mergedMarket,
     plotOps: mergedPlotOps,
+    director: mergedDirector,
     raiseDemands: Array.isArray(loadedData.raiseDemands) ? loadedData.raiseDemands : [],
     gameTime: { ...base.gameTime, ...(loadedData.gameTime || {}) },
     dailyStats: {
@@ -468,6 +569,14 @@ export function hydrateStateFromSave(loadedData) {
     for (const c of state.cars) {
       c.inCity = Boolean(c.inCity);
       if (!c.plate) c.plate = generateLicensePlate();
+      if (c.tires && c.tires.type !== 'winter' && c.tires.type !== 'summer') {
+        c.tires.type = state.gameTime.seasonIndex >= 2 ? 'winter' : 'summer';
+      }
+      if (!c.ownedTireSets) {
+        c.ownedTireSets = { summer: c.tires?.type === 'summer', winter: c.tires?.type === 'winter' };
+      }
+      c.tirePenaltyBreakdown = Boolean(c.tirePenaltyBreakdown);
+      c.hardLockRealSec = Math.max(0, Number(c.hardLockRealSec) || 0);
       if (c.serviceTask && typeof c.serviceTask.arrivedAtBay !== 'boolean') {
         c.serviceTask.arrivedAtBay = true;
       }
@@ -496,6 +605,7 @@ export function hydrateStateFromSave(loadedData) {
     }
     state.activeTrips = cleaned;
   }
+
   setLang(state.settings.lang || 'ru');
   emitEvent('state_hydrated', state);
   emitEvent('state_changed', { reason: 'hydrate' });
@@ -522,6 +632,9 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
     } else if (category === 'tips') {
       state.dailyStats.tips = (state.dailyStats.tips || 0) + roundedDelta;
       state.lifetimeStats.totalRevenueEarned += roundedDelta;
+    } else if (category === 'roadside_income') {
+      state.dailyStats.roadsideIncome = (state.dailyStats.roadsideIncome || 0) + roundedDelta;
+      state.lifetimeStats.totalRevenueEarned += roundedDelta;
     } else if (category === 'branch_income') {
       state.dailyStats.branchIncome += roundedDelta;
       state.lifetimeStats.totalRevenueEarned += roundedDelta;
@@ -534,13 +647,19 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
       case 'fuel':
         state.dailyStats.fuel += absAmount;
         break;
+      case 'consumables':
       case 'supplies':
+      case 'wash':
+        state.dailyStats.consumables = (state.dailyStats.consumables || 0) + absAmount;
         state.dailyStats.supplies += absAmount;
         break;
-      case 'wash':
-        state.dailyStats.wash += absAmount;
+      case 'driver_salaries':
+        state.dailyStats.driverSalaries = (state.dailyStats.driverSalaries || 0) + absAmount;
+        state.dailyStats.salaries += absAmount;
         break;
+      case 'staff_salaries':
       case 'salaries':
+        state.dailyStats.staffSalaries = (state.dailyStats.staffSalaries || 0) + absAmount;
         state.dailyStats.salaries += absAmount;
         break;
       case 'repairs':
@@ -552,6 +671,12 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
       case 'fines':
         state.dailyStats.fines = (state.dailyStats.fines || 0) + absAmount;
         break;
+      case 'fine_penalties':
+        state.dailyStats.finePenalties = (state.dailyStats.finePenalties || 0) + absAmount;
+        break;
+      case 'land_purchase':
+        state.dailyStats.landPurchases = (state.dailyStats.landPurchases || 0) + absAmount;
+        break;
       case 'construction':
         state.dailyStats.construction += absAmount;
         break;
@@ -559,6 +684,7 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
         state.dailyStats.carPurchases += absAmount;
         break;
       default:
+        state.dailyStats.consumables = (state.dailyStats.consumables || 0) + absAmount;
         state.dailyStats.supplies += absAmount;
         break;
     }
@@ -582,6 +708,10 @@ export function archiveAndResetDailyStats(newDay) {
     state.statsHistory.shift();
   }
   state.dailyStats = createEmptyDailyStats(newDay);
+  for (const z of Object.values(state.zones)) {
+    z.todayRevenue = 0;
+  }
+  if (state.plotOps) state.plotOps.roadsideClientsToday = 0;
   emitEvent('daily_stats_rolled', finishedStats);
 }
 
@@ -859,10 +989,61 @@ export function setPauseReason(reasonKey, active) {
 
 export function setActiveModal(modalIdOrNull, subTab = null) {
   state.runtime.activeModal = modalIdOrNull;
+  if (modalIdOrNull !== 'building') state.runtime.selectedBuildingId = null;
+  if (modalIdOrNull !== 'slot_build') state.runtime.selectedSlotId = null;
+  if (modalIdOrNull !== 'land_buy') state.runtime.selectedSectorId = null;
   if (modalIdOrNull && subTab) {
     state.runtime.modalSubTab[modalIdOrNull] = subTab;
   }
   emitEvent('modal_changed', { modalId: modalIdOrNull });
+}
+
+export function setSelectedBuilding(zoneId) {
+  state.runtime.selectedBuildingId = zoneId;
+  state.runtime.selectedSlotId = null;
+  state.runtime.selectedSectorId = null;
+  state.runtime.activeModal = zoneId ? 'building' : null;
+  emitEvent('modal_changed', { modalId: state.runtime.activeModal, zoneId });
+}
+
+export function setSelectedSlot(slotId) {
+  state.runtime.selectedSlotId = slotId;
+  state.runtime.selectedBuildingId = null;
+  state.runtime.selectedSectorId = null;
+  state.runtime.activeModal = slotId ? 'slot_build' : null;
+  emitEvent('modal_changed', { modalId: state.runtime.activeModal, slotId });
+}
+
+export function setSelectedSector(sectorId) {
+  state.runtime.selectedSectorId = sectorId;
+  state.runtime.selectedBuildingId = null;
+  state.runtime.selectedSlotId = null;
+  state.runtime.activeModal = sectorId ? 'land_buy' : null;
+  emitEvent('modal_changed', { modalId: state.runtime.activeModal, sectorId });
+}
+
+export function setDaySummaryReport(reportObj) {
+  state.runtime.daySummaryReport = reportObj;
+  emitEvent('day_summary_changed', reportObj);
+}
+
+export function setPendingWaybill(deliveryIdOrNull) {
+  state.runtime.pendingWaybillId = deliveryIdOrNull;
+  emitEvent('waybill_changed', deliveryIdOrNull);
+}
+
+export function setHoveredPick(pickOrNull) {
+  state.runtime.hoveredPick = pickOrNull;
+}
+
+export function recordDirectorActivity() {
+  if (!state?.director) return;
+  const hadDecay = state.director.discipline < 0.99;
+  state.director.idleRealSec = 0;
+  state.director.discipline = 1.0;
+  if (hadDecay) {
+    emitEvent('director_changed', state.director);
+  }
 }
 
 export function setActiveMiniGame(miniGameOrNull) {

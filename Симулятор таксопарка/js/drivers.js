@@ -1,5 +1,5 @@
 // js/drivers.js
-// Водители таксопарка: биржа кандидатов, смены, бодрость, кафе отдыха и выход владельца на линию
+// Водители таксопарка: высокие зарплаты (>= 3 000 ₽/день), биржа, смены, медпункт, автошкола и выход владельца на линию
 
 import { CONFIG } from './config.js';
 import {
@@ -17,11 +17,12 @@ import {
   removeDriverCandidate,
   setPlayerDriverState,
   adjustMoney,
-  pushFloatingFeedback
+  pushFloatingFeedback,
+  emitEvent
 } from './state.js';
 import { L, getLang, formatNumber } from './i18n.js';
 import { getTotalGameHoursElapsed } from './time.js';
-import { getCafeBonuses } from './buildings.js';
+import { getCafeBonuses, getMedStationBonuses, getAcademyBonuses } from './buildings.js';
 import { checkCarReadyForTrip } from './cars.js';
 import { playSfx } from './audio.js';
 
@@ -42,7 +43,7 @@ function generateDriverName() {
 
 export function calculateDriverEffectiveSalary(baseSalaryPerHour) {
   const cafe = getCafeBonuses();
-  return Math.max(14, Math.round(baseSalaryPerHour * (1 - cafe.salaryDiscountRatio)));
+  return Math.max(CONFIG.DRIVERS.MIN_EFFECTIVE_HOURLY, Math.round(baseSalaryPerHour * (1 - cafe.salaryDiscountRatio)));
 }
 
 export function generateDriverCandidates() {
@@ -103,10 +104,12 @@ export function hireDriverCandidate(candidateId) {
   const check = canHireCandidate(candidateId);
   if (!check.ok) return check;
   const { cand } = check;
+  const med = getMedStationBonuses();
 
-  adjustMoney(-cand.hireCost, 'salaries', { reason: 'hire_driver', candidateId });
+  adjustMoney(-cand.hireCost, 'driver_salaries', { reason: 'hire_driver', candidateId });
   removeDriverCandidate(cand.id);
 
+  const effectiveStaminaMax = Math.round(cand.staminaMax * (1 + med.staminaBonus) * 10) / 10;
   const driver = {
     id: generateId('drv'),
     name: cand.name,
@@ -117,8 +120,9 @@ export function hireDriverCandidate(candidateId) {
     tripsCompleted: 0,
     finesCount: 0,
     tipsEarned: 0,
-    staminaMax: cand.staminaMax,
-    currentStamina: cand.staminaMax,
+    baseStaminaMax: cand.staminaMax,
+    staminaMax: effectiveStaminaMax,
+    currentStamina: effectiveStaminaMax,
     restRemainingHours: 0,
     baseSalaryPerHour: cand.baseSalaryPerHour,
     salaryPerHour: calculateDriverEffectiveSalary(cand.baseSalaryPerHour),
@@ -140,11 +144,46 @@ export function hireDriverCandidate(candidateId) {
 
   playSfx('cash');
   pushFloatingFeedback({
-    text: `👨‍✈️ ${driver.name}`,
+    text: `${driver.name}`,
     subtext: L('Водитель вышел в смену!', 'Driver joined fleet!'),
     color: '#38bdf8'
   });
   return { ok: true, driver };
+}
+
+export function trainDriverInAcademy(driverId) {
+  const state = getState();
+  const acad = getAcademyBonuses();
+  if (acad.level < 1) {
+    return { ok: false, reason: L('Сначала постройте Учебный центр', 'Build Driver Training Academy first') };
+  }
+  const drv = getDriverById(driverId);
+  if (!drv) return { ok: false, reason: L('Водитель не найден', 'Driver not found') };
+  if (drv.skill >= 5 && drv.rating >= 4.9) {
+    return { ok: false, reason: L('Водитель уже достиг мастерства', 'Driver already at peak mastery') };
+  }
+  const lastTrainDay = state.plotOps?.trainingCooldowns?.[driverId] || 0;
+  if (lastTrainDay >= state.gameTime.day) {
+    return { ok: false, reason: L('Этот водитель уже прошёл курс сегодня', 'Already trained today') };
+  }
+  if (state.money < acad.trainCost) {
+    return { ok: false, reason: L(`Нужно ${formatNumber(acad.trainCost)} ₽`, `Need ${formatNumber(acad.trainCost)} ₽`) };
+  }
+
+  adjustMoney(-acad.trainCost, 'supplies', { reason: 'driver_training', driverId });
+  state.plotOps.trainingCooldowns = state.plotOps.trainingCooldowns || {};
+  state.plotOps.trainingCooldowns[driverId] = state.gameTime.day;
+  if (drv.skill < 5) drv.skill += 1;
+  drv.rating = clamp(Math.round(((drv.rating || 3.5) + 0.25) * 100) / 100, 1.5, 5.0);
+
+  playSfx('achievement');
+  pushFloatingFeedback({
+    text: `${drv.name} → ${drv.skill}★ (${drv.rating.toFixed(2)})`,
+    subtext: L('Повысил квалификацию в Автошколе!', 'Completed Academy training!'),
+    color: '#4ade80'
+  });
+  emitEvent('drivers_changed', { action: 'trained', driver: drv });
+  return { ok: true, driver: drv };
 }
 
 export function fireDriver(driverId) {
@@ -288,7 +327,7 @@ export function togglePlayerDriverOnLine(preferredCarId = null) {
   setPlayerDriverState({ isOnLine: true, assignedCarId: targetCar.id, status: 'working' });
   playSfx('service_done');
   pushFloatingFeedback({
-    text: L('🚕 Вы вышли на линию!', '🚕 You are now online!'),
+    text: L('Вы вышли на линию!', 'You are now online!'),
     subtext: getCarDisplayName(targetCar),
     color: '#fbbf24'
   });
@@ -327,8 +366,11 @@ export function tickDrivers(dtSec, dtGameHours) {
   ensureDriverCandidatesPopulated();
   const state = getState();
   const cafe = getCafeBonuses();
+  const med = getMedStationBonuses();
 
   for (const drv of state.drivers) {
+    if (!drv.baseStaminaMax) drv.baseStaminaMax = drv.staminaMax || 10;
+    drv.staminaMax = Math.round(drv.baseStaminaMax * (1 + med.staminaBonus) * 10) / 10;
     drv.salaryPerHour = calculateDriverEffectiveSalary(drv.baseSalaryPerHour);
     const inActiveTrip = state.activeTrips.some((t) => t.driverId === drv.id);
 
@@ -373,11 +415,11 @@ export function tickDrivers(dtSec, dtGameHours) {
       drv.currentStamina = Math.max(0, drv.currentStamina - dtGameHours);
 
       drv.salaryFractionAcc = (drv.salaryFractionAcc || 0) + drv.salaryPerHour * dtGameHours;
-      if (drv.salaryFractionAcc >= 6) {
+      if (drv.salaryFractionAcc >= 20) {
         const payNow = Math.floor(drv.salaryFractionAcc);
         drv.salaryFractionAcc -= payNow;
         if (state.money >= payNow) {
-          adjustMoney(-payNow, 'salaries', { driverId: drv.id });
+          adjustMoney(-payNow, 'driver_salaries', { driverId: drv.id });
         } else if (!inActiveTrip) {
           drv.status = 'idle';
           drv.assignedCarId = null;

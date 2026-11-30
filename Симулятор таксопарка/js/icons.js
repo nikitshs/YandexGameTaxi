@@ -9,6 +9,7 @@ const PATHS = Object.freeze({
   droplet: '<path d="M12 2.5l5.5 6.5a7.5 7.5 0 1 1-11 0L12 2.5z"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5"/>',
   wrench: '<path d="M14.7 6.3a4.5 4.5 0 0 0-5.9 5.9L4 17l3 3 4.8-4.8a4.5 4.5 0 0 0 5.9-5.9l-2.6 2.6-2-2 1.6-3.6z"/>',
   tire: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/>',
+  oil: '<path d="M12 3l4 5.5a5.2 5.2 0 1 1-8 0L12 3z"/><path d="M4 19h16"/><path d="M10 13.5a2 2 0 0 0 2 2"/>',
   building: '<path d="M3 21h18"/><path d="M5 21V6a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15"/><path d="M15 11h3a1 1 0 0 1 1 1v9"/><path d="M8 9h4M8 13h4M8 17h4"/>',
   supply: '<path d="M3 7h12v10H3z"/><path d="M15 10h3l3 3v4h-6z"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
   users: '<circle cx="9" cy="7" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="8.5" r="2.5"/><path d="M16 20a4.5 4.5 0 0 1 5 0"/>',
@@ -30,6 +31,7 @@ const PATHS = Object.freeze({
   mute: '<polygon points="11 5 6 9 3 9 3 15 6 15 11 19 11 5"/><path d="M16 9l5 6M21 9l-5 6"/>',
   compass: '<circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a7 7 0 1 0 10.5 10.5z"/>',
   snowflake: '<path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1"/>',
   leaf: '<path d="M19 4c-7 0-13 5-13 13 8 0 13-6 13-13z"/><path d="M6 17l7-7"/>',
   sprout: '<path d="M12 21V10"/><path d="M12 13c-4.5 0-7-3-7-7 4.5 0 7 3 7 7z"/><path d="M12 11c4 0 6.5-2.5 6.5-6-4 0-6.5 2.5-6.5 6z"/>',
@@ -42,7 +44,15 @@ const PATHS = Object.freeze({
   video: '<rect x="3" y="6" width="13" height="12" rx="2"/><polygon points="16 10 21 7 21 17 16 14 16 10"/>',
   gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/>',
   document: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
-  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>'
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+  med: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>',
+  tow: '<path d="M2 17h15V9h-5l-2-4H4v12"/><path d="M17 12h3l2 3v2h-5"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/><path d="M11 7l6-4"/>',
+  legal: '<path d="M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4z"/><path d="M9 12l2 2 4-4"/>',
+  school: '<path d="M2 10l10-5 10 5-10 5-10-5z"/><path d="M6 12v5c0 2 2.7 3 6 3s6-1 6-3v-5"/>',
+  showroom: '<path d="M3 20h18"/><path d="M5 20V8l7-4 7 4v12"/><rect x="8" y="12" width="8" height="5" rx="1"/>',
+  land: '<polygon points="3 7 9 4 15 7 21 4 21 17 15 20 9 17 3 20 3 7"/><path d="M9 4v13M15 7v13"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
+  box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>'
 });
 
 export function svgIcon(name, size = 18, extraClass = '') {
@@ -64,7 +74,9 @@ export function resourceSvg(resId, size = 16) {
     case 'energy': return svgIcon('bolt', size);
     case 'chem': return svgIcon('droplet', size);
     case 'parts': return svgIcon('wrench', size);
+    case 'oil': return svgIcon('oil', size);
     case 'tires': return svgIcon('tire', size);
+    case 'provisions': return svgIcon('coffee', size);
     default: return svgIcon('supply', size);
   }
 }
@@ -78,7 +90,15 @@ export function zoneSvg(zoneId, size = 18) {
     case 'driver_cafe': return svgIcon('coffee', size);
     case 'promo_plaza': return svgIcon('megaphone', size);
     case 'dispatch_hub': return svgIcon('radar', size);
-    case 'logistics_depot': return svgIcon('bolt', size);
+    case 'logistics_depot': return svgIcon('box', size);
+    case 'roadside_fuel': return svgIcon('fuel', size);
+    case 'roadside_market': return svgIcon('coffee', size);
+    case 'car_showroom': return svgIcon('showroom', size);
+    case 'tire_center': return svgIcon('tire', size);
+    case 'training_academy': return svgIcon('school', size);
+    case 'park_hq': return svgIcon('legal', size);
+    case 'med_station': return svgIcon('med', size);
+    case 'towing_depot': return svgIcon('tow', size);
     default: return svgIcon('building', size);
   }
 }

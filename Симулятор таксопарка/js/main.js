@@ -1,11 +1,13 @@
 // js/main.js
-// Точка входа v2: фиксированный игровой цикл со скоростями 1x / 2x / 4x, Three.js 3D-сцена, тактильные посты и Yandex SDK v2
+// Точка входа v3: фиксированный цикл, точная остановка в 00:00 для отчёта дня,
+// реальный таймер для 5-мин штрафа СТО и трекер активности директора против AFK
 
 import { CONFIG } from './config.js';
 import { L } from './i18n.js';
 import {
   getState,
   setPauseReason,
+  recordDirectorActivity,
   tickFloatingFeedbacks
 } from './state.js';
 import { tickGameTime } from './time.js';
@@ -18,7 +20,7 @@ import { tickCars, ensureUsedMarketPopulated } from './cars.js';
 import { tickDrivers, ensureDriverCandidatesPopulated } from './drivers.js';
 import { initTasksAndProgression } from './tasks.js';
 import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
-import { tickMarket, tickPlotOps, tickRaiseDemands } from './market.js';
+import { tickMarket, tickPlotOps, tickRaiseDemands, tickDirectorControl } from './market.js';
 import { initYandexSdk, notifyLoadingReady } from './sdk.js';
 import { loadInitialGameSave, saveGame } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
@@ -42,6 +44,10 @@ function setupBrowserModerationGuards() {
 }
 
 function setupLifecycleAndVisibilityHandlers() {
+  const onActivity = () => recordDirectorActivity();
+  window.addEventListener('pointerdown', onActivity, { passive: true });
+  window.addEventListener('keydown', onActivity, { passive: true });
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       setPauseReason('hidden', true);
@@ -76,17 +82,18 @@ function setupLifecycleAndVisibilityHandlers() {
   });
 }
 
-function stepFixedSimulation(dtSec) {
-  const { dtGameHours } = tickGameTime(dtSec);
+function stepFixedSimulation(dtSec, realStepSec) {
+  const { dtGameHours, crossedMidnights } = tickGameTime(dtSec);
   tickMarket(dtGameHours);
   tickPlotOps(dtGameHours);
   tickBuildings(dtSec, dtGameHours);
   tickWarehouse(dtSec, dtGameHours);
   tickBranches(dtGameHours);
-  tickCars(dtSec);
+  tickCars(dtSec, realStepSec);
   tickDrivers(dtSec, dtGameHours);
   tickRaiseDemands(dtSec);
   tickOrdersAndTrips(dtSec, dtGameHours);
+  return { dtGameHours, crossedMidnights };
 }
 
 function gameLoop(nowMs) {
@@ -106,16 +113,29 @@ function gameLoop(nowMs) {
     accumulatorMs += rawDeltaMs * speedMult;
 
     let steps = 0;
+    let totalGameHoursThisFrame = 0;
+    let hitMidnight = false;
+
     while (
       accumulatorMs >= CONFIG.SIMULATION.FIXED_DT_MS &&
       steps < CONFIG.SIMULATION.MAX_STEPS_PER_FRAME
     ) {
-      stepFixedSimulation(CONFIG.SIMULATION.FIXED_DT_SEC);
+      const realStep = CONFIG.SIMULATION.FIXED_DT_SEC / speedMult;
+      const stepRes = stepFixedSimulation(CONFIG.SIMULATION.FIXED_DT_SEC, realStep);
+      totalGameHoursThisFrame += stepRes.dtGameHours;
       accumulatorMs -= CONFIG.SIMULATION.FIXED_DT_MS;
       steps += 1;
+      if (stepRes.crossedMidnights > 0 || getState().runtime.isPaused) {
+        hitMidnight = true;
+        break;
+      }
     }
-    if (steps >= CONFIG.SIMULATION.MAX_STEPS_PER_FRAME) {
+    if (steps >= CONFIG.SIMULATION.MAX_STEPS_PER_FRAME || hitMidnight) {
       accumulatorMs = 0;
+    }
+
+    if (!getState().runtime.isPaused) {
+      tickDirectorControl(realDtSec, totalGameHoursThisFrame);
     }
 
     tickFloatingFeedbacks(realDtSec * speedMult);
@@ -168,7 +188,7 @@ async function bootstrapGame() {
   }
 
   if (saveRes.loaded) {
-    showToast(L('Прогресс загружен ✅', 'Progress loaded ✅'), 'good');
+    showToast(L('Прогресс загружен', 'Progress loaded'), 'good');
   }
 
   notifyLoadingReady();

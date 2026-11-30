@@ -1,5 +1,6 @@
 // js/economy.js
-// Экономические расчёты v2: множители дохода, полная капитализация сети и базы, полуночный расчёт и P&L
+// Экономические расчёты v3: раздельный учёт всех доходов и расходов (ЗП водителей, ЗП базы,
+// топливо, расходники, штрафы, пени, земля, стройка), отчёт в 00:00 с паузой и мировой экономикой
 
 import { CONFIG } from './config.js';
 import {
@@ -8,14 +9,19 @@ import {
   archiveAndResetDailyStats,
   setUnpaidUpkeepState,
   applyDirectRatingPenalty,
+  setPauseReason,
+  setDaySummaryReport,
   pushFloatingFeedback,
   subscribe
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
-import { calculateCarValuation } from './cars.js';
-import { calculateZonesValuation } from './buildings.js';
+import { calculateCarValuation, countCarsWithWrongSeasonTires, getRequiredTireTypeForSeason } from './cars.js';
+import { calculateZonesValuation, getParkHqBonuses } from './buildings.js';
 import { calculateWarehouseValuation } from './warehouse.js';
 import { getNetworkSummary, hasResearch, processMidnightBankRollover } from './tycoon.js';
+import { processMidnightFinePenalties } from './fines.js';
+import { rollMidnightMarketHeadline } from './market.js';
+import { getCurrentSeasonConfig } from './time.js';
 
 export function formatRubles(amount) {
   const num = Math.round(Number(amount) || 0);
@@ -60,39 +66,54 @@ export function calculateParkValuation() {
 }
 
 export function calculateDailyUpkeepTotal() {
-  return getState().cars.reduce((s, c) => s + (c.dailyUpkeep || 0), 0);
+  const hq = getParkHqBonuses();
+  const base = getState().cars.reduce((s, c) => s + (c.dailyUpkeep || 0), 0);
+  return Math.round(base * (1 - (hq.upkeepDiscount || 0)));
 }
 
 export function getDailyPnLSummary(stats = getState().dailyStats) {
   const tips = stats.tips || 0;
+  const roadsideIncome = stats.roadsideIncome || 0;
+  const branchIncome = stats.branchIncome || 0;
   const fines = stats.fines || 0;
-  const totalIncome = stats.revenue + tips + (stats.branchIncome || 0) + stats.bonuses;
+  const finePenalties = stats.finePenalties || 0;
+  const driverSalaries = stats.driverSalaries || 0;
+  const staffSalaries = stats.staffSalaries || 0;
+  const salaries = driverSalaries + staffSalaries || stats.salaries || 0;
+  const consumables = stats.consumables ?? (stats.supplies || 0) + (stats.wash || 0);
+  const landPurchases = stats.landPurchases || 0;
+
+  const totalIncome = stats.revenue + tips + roadsideIncome + branchIncome + stats.bonuses;
   const operatingExpenses =
     stats.fuel +
-    (stats.supplies || 0) +
-    stats.wash +
-    stats.salaries +
+    consumables +
+    salaries +
     stats.repairs +
     stats.upkeep +
-    fines;
-  const capexExpenses = stats.construction + stats.carPurchases;
+    fines +
+    finePenalties;
+  const capexExpenses = stats.construction + landPurchases + stats.carPurchases;
   const totalExpenses = operatingExpenses + capexExpenses;
 
   return {
     day: stats.day,
     revenue: stats.revenue,
     tips,
-    branchIncome: stats.branchIncome || 0,
+    roadsideIncome,
+    branchIncome,
     bonuses: stats.bonuses,
     totalIncome,
     fuel: stats.fuel,
-    supplies: stats.supplies || 0,
-    wash: stats.wash,
-    salaries: stats.salaries,
+    consumables,
+    driverSalaries,
+    staffSalaries,
+    salaries,
     repairs: stats.repairs,
     upkeep: stats.upkeep,
     fines,
+    finePenalties,
     construction: stats.construction,
+    landPurchases,
     carPurchases: stats.carPurchases,
     operatingExpenses,
     capexExpenses,
@@ -118,7 +139,7 @@ export function processMidnightUpkeepAndRollover(newDay) {
       setUnpaidUpkeepState(state.unpaidUpkeepDays + 1, true);
       applyDirectRatingPenalty(CONFIG.ECONOMY.UNPAID_UPKEEP_RATING_PENALTY);
       pushFloatingFeedback({
-        text: L('⚠️ Долг по содержанию автопарка!', '⚠️ Unpaid daily fleet upkeep!'),
+        text: L('Долг по содержанию автопарка!', 'Unpaid daily fleet upkeep!'),
         color: '#ef4444'
       });
     }
@@ -126,20 +147,45 @@ export function processMidnightUpkeepAndRollover(newDay) {
     setUnpaidUpkeepState(0, false);
   }
 
-  const overdueCount = (state.fines || []).filter(
-    (f) => newDay - (f.day || 1) >= CONFIG.FINES.OVERDUE_DAYS
-  ).length;
-  if (overdueCount > 0) {
-    applyDirectRatingPenalty(CONFIG.FINES.OVERDUE_RATING_PENALTY);
-    pushFloatingFeedback({
-      text: L(`🚨 Просроченные штрафы ГИБДД (${overdueCount} шт.)!`, `🚨 Overdue GAI fines (${overdueCount})!`),
-      subtext: L('Подпишите и оплатите в разделе «Штрафы»', 'Sign & pay in Fines menu'),
-      color: '#ef4444'
-    });
-  }
-
+  const penaltySummary = processMidnightFinePenalties(newDay);
   processMidnightBankRollover();
+
+  // Собираем финальный P&L завершённого дня до архивации
+  const finishedPnL = getDailyPnLSummary(state.dailyStats);
+  const prevHistory = state.statsHistory[state.statsHistory.length - 1];
+  const prevProfit = prevHistory ? getDailyPnLSummary(prevHistory).operatingProfit : null;
+
   archiveAndResetDailyStats(newDay);
+
+  // Обновляем мировую экономику и прогноз для нового дня
+  const worldEconomy = rollMidnightMarketHeadline(newDay);
+  const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
+  const wrongTiresCount = countCarsWithWrongSeasonTires();
+  const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
+
+  const report = {
+    finishedDay: newDay - 1,
+    newDay,
+    pnl: finishedPnL,
+    prevProfit,
+    balanceAfter: state.money,
+    parkRating: state.parkRating,
+    valuation: calculateParkValuation(),
+    penaltySummary,
+    worldEconomy,
+    season: {
+      id: season.id,
+      ru: season.ru,
+      en: season.en,
+      requiredTire: reqTire,
+      wrongTiresCount,
+      graceHours: Math.round((state.plotOps?.tireSeasonGraceHours || 0) * 10) / 10
+    },
+    roadsideClientsToday: state.plotOps?.roadsideClientsToday || 0
+  };
+
+  setPauseReason('dayReport', true);
+  setDaySummaryReport(report);
 }
 
 export function initEconomy() {

@@ -1,5 +1,6 @@
 // js/market.js
-// Живая рыночная экономика, конкуренты, события мира, интеракции построек за забором и требования повышения зарплаты
+// Мировая экономика, макро-события, прогноз для окна «Итоги дня», управление постройками
+// и жёсткая система «Контроль директора» (анти-AFK: дисциплина, срочные инциденты, заморозка агрегатора)
 
 import { CONFIG } from './config.js';
 import {
@@ -9,10 +10,12 @@ import {
   adjustMoney,
   getDriverById,
   removeDriver,
+  applyDirectRatingPenalty,
   pushFloatingFeedback,
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
+import { getCafeBonuses } from './buildings.js';
 import { playSfx } from './audio.js';
 
 let raiseCheckAccSec = 0;
@@ -21,13 +24,13 @@ function randomRange(min, max) {
   return min + Math.random() * (max - min);
 }
 
-// --- 1. ЖИВОЙ РЫНОК ТОПЛИВА, КОНКУРЕНТЫ И ЭКОНОМИЧЕСКИЕ СОБЫТИЯ ---
+// --- 1. МИРОВАЯ ЭКОНОМИКА И СОБЫТИЯ ---
 
 export function getMarketResourceMultiplier(resId) {
   const m = getState().market;
   const drift = m?.priceMultipliers?.[resId] ?? 1.0;
   const evMult = m?.activeEvent?.resourceMults?.[resId] ?? 1.0;
-  return clamp(drift * evMult, 0.45, 2.2);
+  return clamp(drift * evMult, 0.45, 2.3);
 }
 
 export function getMarketResourceUnitCost(resId) {
@@ -36,18 +39,12 @@ export function getMarketResourceUnitCost(resId) {
   return Math.max(1, Math.round(cfg.unitCost * getMarketResourceMultiplier(resId)));
 }
 
-export function getMarketContractorUnitCost(resId) {
-  const cfg = CONFIG.WAREHOUSE.RESOURCES[resId];
-  if (!cfg) return 20;
-  return Math.max(2, Math.round(cfg.contractorCost * getMarketResourceMultiplier(resId)));
-}
-
 export function getCompetitorFareMultiplier() {
   const m = getState().market;
   const fuelPassThrough = 1 + (getMarketResourceMultiplier('fuel') - 1) * 0.45;
   const drift = m?.competitorDrift ?? 1.0;
   const evMult = m?.activeEvent?.competitorMult ?? 1.0;
-  return clamp(fuelPassThrough * drift * evMult, 0.72, 1.58);
+  return clamp(fuelPassThrough * drift * evMult, 0.72, 1.62);
 }
 
 export function getCompetitorOffsetPercent() {
@@ -93,16 +90,18 @@ export function triggerWorldMarketEvent(eventId = null) {
       id: chosen.id,
       ru: chosen.ru,
       en: chosen.en,
+      descRu: chosen.descRu,
+      descEn: chosen.descEn,
       kind: chosen.kind,
       day: state.gameTime.day
     },
-    ...(state.market.recentLog || []).slice(0, 3)
+    ...(state.market.recentLog || []).slice(0, 4)
   ];
 
   const isNegative = chosen.kind === 'crisis' || chosen.kind === 'dumping';
   playSfx(isNegative ? 'warning' : 'order_new');
   pushFloatingFeedback({
-    text: `📰 ${L(chosen.ru, chosen.en)}`,
+    text: L(chosen.ru, chosen.en),
     subtext: L(chosen.descRu, chosen.descEn),
     color: isNegative ? '#fbbf24' : '#38bdf8'
   });
@@ -110,6 +109,68 @@ export function triggerWorldMarketEvent(eventId = null) {
   emitEvent('market_event_started', state.market.activeEvent);
   emitEvent('market_changed', state.market);
   return state.market.activeEvent;
+}
+
+export function buildWorldEconomySnapshot() {
+  const state = getState();
+  const m = state.market;
+  const resources = Object.values(CONFIG.WAREHOUSE.RESOURCES).map((res) => {
+    const curMult = getMarketResourceMultiplier(res.id);
+    const prevBase = m.prevPriceMultipliers?.[res.id] ?? 1.0;
+    const curBase = m.priceMultipliers?.[res.id] ?? 1.0;
+    const trend = curBase - prevBase > 0.03 ? 'up' : curBase - prevBase < -0.03 ? 'down' : 'flat';
+    return {
+      id: res.id,
+      ru: res.ru,
+      en: res.en,
+      unitRu: res.unitRu,
+      unitEn: res.unitEn,
+      unitCost: getMarketResourceUnitCost(res.id),
+      pct: Math.round((curMult - 1) * 100),
+      trend
+    };
+  });
+
+  return {
+    activeEvent: m.activeEvent ? { ...m.activeEvent } : null,
+    competitorPct: getCompetitorOffsetPercent(),
+    resources,
+    outlookRu: m.dailyOutlookRu || 'Рынок стабилен.',
+    outlookEn: m.dailyOutlookEn || 'Market steady.',
+    recentLog: m.recentLog || []
+  };
+}
+
+export function rollMidnightMarketHeadline(newDay) {
+  const state = getState();
+  const m = state.market;
+  m.prevPriceMultipliers = { ...m.priceMultipliers };
+
+  // В начале каждого дня освежаем прогноз и при отсутствии активного события с шансом 75% запускаем новое мировое событие
+  if (!m.activeEvent && Math.random() < 0.75) {
+    triggerWorldMarketEvent();
+  }
+
+  const ev = m.activeEvent;
+  if (ev) {
+    m.dailyOutlookRu = `${ev.ru}: ${ev.descRu}`;
+    m.dailyOutlookEn = `${ev.en}: ${ev.descEn}`;
+  } else {
+    const compPct = getCompetitorOffsetPercent();
+    m.dailyOutlookRu =
+      compPct > 8
+        ? `Конкуренты держат тарифы на +${compPct}% выше базовых — отличный шанс забрать заказы.`
+        : compPct < -6
+          ? `Агрегаторы демпингуют (${compPct}%). Снизьте тарифы или удерживайте рейтинг VIP.`
+          : `День #${newDay}: спокойный баланс цен на ГСМ и спроса в городе.`;
+    m.dailyOutlookEn =
+      compPct > 8
+        ? `Rivals hold fares +${compPct}% above base — great opportunity to capture order flow.`
+        : compPct < -6
+          ? `Rivals are cutting fares (${compPct}%). Lower tariffs or focus on VIP rating.`
+          : `Day #${newDay}: balanced fuel prices and steady city demand.`;
+  }
+  return buildWorldEconomySnapshot();
 }
 
 export function tickMarket(dtGameHours) {
@@ -134,14 +195,15 @@ export function tickMarket(dtGameHours) {
   m.nextDriftInHours -= dtGameHours;
   if (m.nextDriftInHours <= 0) {
     m.nextDriftInHours = CONFIG.MARKET.DRIFT_INTERVAL_HOURS;
+    m.prevPriceMultipliers = { ...m.priceMultipliers };
     for (const resId of Object.keys(m.priceMultipliers)) {
       const cur = m.priceMultipliers[resId] ?? 1.0;
       const pulled = cur + (1.0 - cur) * 0.25 + randomRange(-0.14, 0.14);
-      m.priceMultipliers[resId] = Math.round(clamp(pulled, 0.78, 1.28) * 100) / 100;
+      m.priceMultipliers[resId] = Math.round(clamp(pulled, 0.78, 1.32) * 100) / 100;
     }
     const curComp = m.competitorDrift ?? 1.0;
     m.competitorDrift = Math.round(
-      clamp(curComp + (1.0 - curComp) * 0.28 + randomRange(-0.07, 0.07), 0.9, 1.14) * 100
+      clamp(curComp + (1.0 - curComp) * 0.28 + randomRange(-0.07, 0.07), 0.88, 1.16) * 100
     ) / 100;
     changed = true;
   }
@@ -160,45 +222,35 @@ export function tickMarket(dtGameHours) {
   }
 }
 
-// --- 2. ВЗАИМОДЕЙСТВИЯ С ПОСТРОЙКАМИ ЗА ЗАБОРОМ ---
+// --- 2. ВЗАИМОДЕЙСТВИЯ С ПОСТРОЙКАМИ ---
 
 export function hasCafeSupplies() {
-  const state = getState();
-  return (state.zones.driver_cafe?.level || 0) >= 1 && (state.plotOps?.cafeStock || 0) > 0;
+  return getCafeBonuses().stocked;
 }
 
-export function refillDriverCafe(ratio = 1.0) {
+export function setRoadsideReservePct(pct) {
   const state = getState();
-  if ((state.zones.driver_cafe?.level || 0) < 1) {
-    return { ok: false, reason: L('Сначала постройте Кафе', 'Build Driver Cafe first') };
-  }
-  const cur = Math.round(state.plotOps.cafeStock || 0);
-  const missing = Math.max(0, 100 - cur);
-  if (missing < 2) {
-    return { ok: false, reason: L('В кафе уже полный запас кофе и еды', 'Cafe already fully stocked') };
-  }
-  const addPct = ratio >= 1 ? missing : Math.min(missing, Math.max(10, Math.round(missing * ratio)));
-  const cost = Math.max(150, Math.round(addPct * CONFIG.PLOT_OPS.CAFE_REFILL_COST_PER_PCT));
-  if (state.money < cost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
-  }
+  state.plotOps.roadsideReservePct = clamp(Math.round(pct), 0, 80);
+  emitEvent('plot_ops_changed', state.plotOps);
+}
 
-  adjustMoney(-cost, 'supplies', { reason: 'cafe_refill', addPct });
-  state.plotOps.cafeStock = clamp(cur + addPct, 0, 100);
-  playSfx('cash');
+export function toggleSeasonalTireOrder() {
+  const state = getState();
+  state.plotOps.seasonalTireOrder = !state.plotOps.seasonalTireOrder;
+  playSfx('click');
   pushFloatingFeedback({
-    text: `☕ ${L('Запасы кафе пополнены', 'Cafe restocked')} → ${state.plotOps.cafeStock}%`,
-    subtext: `−${formatNumber(cost)} ₽`,
-    color: '#4ade80'
+    text: state.plotOps.seasonalTireOrder
+      ? L('Сезонный приказ на переобувку ВКЛ', 'Seasonal tire swap order ON')
+      : L('Сезонный приказ на переобувку ВЫКЛ', 'Seasonal tire swap order OFF'),
+    color: state.plotOps.seasonalTireOrder ? '#4ade80' : '#94a3b8'
   });
   emitEvent('plot_ops_changed', state.plotOps);
-  return { ok: true, cost, cafeStock: state.plotOps.cafeStock };
 }
 
 export function setPromoPlazaFocus(mode) {
   const state = getState();
   if ((state.zones.promo_plaza?.level || 0) < 1) {
-    return { ok: false, reason: L('Сначала постройте Стелу и зазывал', 'Build Promo Totem first') };
+    return { ok: false, reason: L('Сначала постройте Медиа-башню', 'Build Media Tower first') };
   }
   const valid = CONFIG.PLOT_OPS.PROMO_MODES.find((m) => m.id === mode);
   if (!valid) return { ok: false, reason: L('Неверный режим', 'Invalid mode') };
@@ -206,7 +258,7 @@ export function setPromoPlazaFocus(mode) {
   state.plotOps.promoFocus = valid.id;
   playSfx('click');
   pushFloatingFeedback({
-    text: `🎏 ${L('Акцент рекламы:', 'Promo focus:')} ${L(valid.ru, valid.en)}`,
+    text: `${L('Акцент рекламы:', 'Promo focus:')} ${L(valid.ru, valid.en)}`,
     color: '#fbbf24'
   });
   emitEvent('plot_ops_changed', state.plotOps);
@@ -256,7 +308,7 @@ export function acceptCorporateTender(offerId) {
   state.plotOps.tenderOffers = [];
   playSfx('click');
   pushFloatingFeedback({
-    text: `📡 ${L('Взят корпоративный контракт!', 'Corporate contract started!')}`,
+    text: L('Взят корпоративный контракт!', 'Corporate contract started!'),
     subtext: `${L(offer.ru, offer.en)} (+${formatNumber(offer.reward)} ₽)`,
     color: '#38bdf8'
   });
@@ -283,7 +335,7 @@ export function recordTripForCorporateTender(orderClass) {
     adjustMoney(reward, 'bonus', { reason: 'corporate_tender', tenderId: active.id });
     playSfx('achievement');
     pushFloatingFeedback({
-      text: `📡 +${formatNumber(reward)} ₽!`,
+      text: `+${formatNumber(reward)} ₽!`,
       subtext: L('Корпоративный контракт выполнен', 'Corporate contract completed!'),
       color: '#4ade80'
     });
@@ -297,9 +349,8 @@ export function tickPlotOps(dtGameHours) {
   const state = getState();
   const po = state.plotOps;
 
-  if ((state.zones.driver_cafe?.level || 0) >= 1 && (po.cafeStock || 0) > 0) {
-    const activeCount = Math.max(0.5, state.drivers.length);
-    po.cafeStock = Math.max(0, po.cafeStock - activeCount * CONFIG.PLOT_OPS.CAFE_DRAIN_PER_DRIVER_HOUR * dtGameHours);
+  if ((po.tireSeasonGraceHours || 0) > 0) {
+    po.tireSeasonGraceHours = Math.max(0, po.tireSeasonGraceHours - dtGameHours);
   }
 
   if ((state.zones.dispatch_hub?.level || 0) >= 1) {
@@ -311,7 +362,7 @@ export function tickPlotOps(dtGameHours) {
         ensureTenderOffersPopulated();
         playSfx('warning');
         pushFloatingFeedback({
-          text: L('📡 Время корпоративного контракта истекло', '📡 Corporate contract expired'),
+          text: L('Время корпоративного контракта истекло', 'Corporate contract expired'),
           color: '#f87171'
         });
         emitEvent('plot_ops_changed', po);
@@ -320,7 +371,135 @@ export function tickPlotOps(dtGameHours) {
   }
 }
 
-// --- 3. ТРЕБОВАНИЯ ПОВЫШЕНИЯ ЗАРПЛАТЫ И УВОЛЬНЕНИЕ СОТРУДНИКОВ ---
+// --- 3. КОНТРОЛЬ ДИРЕКТОРА (ЖЁСТКИЙ АНТИ-AFK: ДИСЦИПЛИНА, ИНЦИДЕНТЫ И ЗАМОРОЗКА АГРЕГАТОРА) ---
+
+export function triggerDirectorIncident() {
+  const state = getState();
+  const dir = state.director;
+  if (!dir || dir.activeIncident) return null;
+
+  const list = CONFIG.DIRECTOR.INCIDENTS;
+  const tpl = list[Math.floor(Math.random() * list.length)];
+  dir.activeIncident = {
+    id: generateId('inc'),
+    templateId: tpl.id,
+    ru: tpl.ru,
+    en: tpl.en,
+    descRu: tpl.descRu,
+    descEn: tpl.descEn,
+    choices: tpl.choices,
+    remainingSec: CONFIG.DIRECTOR.INCIDENT_TIMER_REAL_SEC,
+    totalSec: CONFIG.DIRECTOR.INCIDENT_TIMER_REAL_SEC
+  };
+
+  playSfx('warning');
+  emitEvent('director_changed', dir);
+  return dir.activeIncident;
+}
+
+export function resolveDirectorIncident(choiceIndex) {
+  const state = getState();
+  const dir = state.director;
+  const inc = dir?.activeIncident;
+  if (!inc) return { ok: false };
+
+  const choice = inc.choices?.[choiceIndex];
+  if (!choice) return { ok: false };
+
+  dir.activeIncident = null;
+  dir.ignoredCount = 0;
+
+  if (choice.money) {
+    const cat = choice.money > 0 ? 'bonus' : 'fines';
+    const delta = choice.money < 0 ? -Math.min(state.money, Math.abs(choice.money)) : choice.money;
+    if (delta !== 0) adjustMoney(delta, cat, { incident: inc.templateId });
+  }
+  if (choice.rating) {
+    if (choice.rating < 0) applyDirectRatingPenalty(Math.abs(choice.rating));
+    else state.parkRating = clamp(Math.round((state.parkRating + choice.rating) * 100) / 100, 1.0, 5.0);
+  }
+  if (choice.fuelLoss && state.warehouse?.stock) {
+    state.warehouse.stock.fuel = Math.max(0, Math.round((state.warehouse.stock.fuel - choice.fuelLoss) * 10) / 10);
+  }
+
+  playSfx('click');
+  pushFloatingFeedback({
+    text: L(inc.ru, inc.en),
+    subtext: L(choice.ru, choice.en),
+    color: (choice.money || 0) >= 0 && (choice.rating || 0) >= 0 ? '#4ade80' : '#fbbf24'
+  });
+  emitEvent('director_changed', dir);
+  return { ok: true };
+}
+
+export function unfreezeAggregatorByDirector() {
+  const state = getState();
+  const dir = state.director;
+  if (!dir?.aggregatorFrozen) return { ok: false };
+
+  const fine = Math.min(state.money, CONFIG.DIRECTOR.UNFREEZE_FINE);
+  if (fine > 0) adjustMoney(-fine, 'fines', { reason: 'aggregator_unfreeze' });
+  dir.aggregatorFrozen = false;
+  dir.ignoredCount = 0;
+  playSfx('service_done');
+  pushFloatingFeedback({
+    text: L('Доступ к агрегатору восстановлен!', 'Aggregator access restored!'),
+    subtext: fine > 0 ? `−${formatNumber(fine)} ₽` : '',
+    color: '#4ade80'
+  });
+  emitEvent('director_changed', dir);
+  return { ok: true };
+}
+
+export function tickDirectorControl(realDtSec, dtGameHours) {
+  const state = getState();
+  const dir = state.director;
+  if (!dir) return;
+
+  // 1. Падение дисциплины при бездействии > 2.5 реальных минут
+  const dCfg = CONFIG.DIRECTOR;
+  dir.idleRealSec += realDtSec;
+  if (dir.idleRealSec > dCfg.IDLE_GRACE_REAL_SEC) {
+    const over = dir.idleRealSec - dCfg.IDLE_GRACE_REAL_SEC;
+    const t = clamp(over / dCfg.IDLE_FULL_DECAY_SEC, 0, 1);
+    const nextDisc = Math.round((1.0 - t * (1.0 - dCfg.MIN_DISCIPLINE)) * 100) / 100;
+    if (nextDisc !== dir.discipline) {
+      dir.discipline = nextDisc;
+      emitEvent('director_changed', dir);
+    }
+  }
+
+  // 2. Срочный инцидент директора с таймером реального времени
+  if (dir.activeIncident) {
+    dir.activeIncident.remainingSec -= realDtSec;
+    if (dir.activeIncident.remainingSec <= 0) {
+      dir.activeIncident = null;
+      dir.ignoredCount = (dir.ignoredCount || 0) + 1;
+      applyDirectRatingPenalty(0.08);
+      playSfx('warning');
+      pushFloatingFeedback({
+        text: L(`Пропущен инцидент (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`, `Missed incident (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`),
+        color: '#ef4444'
+      });
+      if (dir.ignoredCount >= dCfg.MAX_IGNORED_BEFORE_FREEZE) {
+        dir.aggregatorFrozen = true;
+        pushFloatingFeedback({
+          text: L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОГУЛА ДИРЕКТОРА!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!'),
+          color: '#ef4444'
+        });
+      }
+      emitEvent('director_changed', dir);
+    }
+  } else if (dtGameHours > 0 && (state.lifetimeStats.totalTripsCompleted || 0) >= 2) {
+    dir.nextIncidentInHours -= dtGameHours;
+    if (dir.nextIncidentInHours <= 0) {
+      dir.nextIncidentInHours = randomRange(dCfg.INCIDENT_MIN_HOURS, dCfg.INCIDENT_MAX_HOURS);
+      triggerDirectorIncident();
+    }
+  }
+}
+
+// --- 4. ТРЕБОВАНИЯ ПОВЫШЕНИЯ ЗАРПЛАТЫ ---
 
 export function triggerRaiseDemandForTarget({ kind = null, targetId = null } = {}) {
   const state = getState();
@@ -333,39 +512,17 @@ export function triggerRaiseDemandForTarget({ kind = null, targetId = null } = {
       targetId: d.id,
       name: d.name,
       roleTitleRu: L('Водитель', 'Driver'),
-      currentWage: Math.round(d.salaryPerHour || d.baseSalaryPerHour || 24)
+      currentWage: Math.round(d.salaryPerHour || d.baseSalaryPerHour || CONFIG.DRIVERS.BASE_HOURLY_SALARY)
     });
   }
 
-  for (const [roleId, sObj] of Object.entries(state.staff)) {
-    if ((sObj.level || 0) < 1) continue;
-    const cfg = CONFIG.STAFF_ROLES[roleId];
-    if (!cfg) continue;
-    const curWage = Math.round(
-      cfg.hourlyWage * (1 + (sObj.level - 1) * 0.35) * (sObj.salaryBonusMult || 1.0)
-    );
-    pool.push({
-      kind: 'staff',
-      targetId: roleId,
-      name: L(cfg.ru, cfg.en),
-      roleTitleRu: `${sObj.level}★`,
-      currentWage: curWage
-    });
-  }
-
-  const target =
-    kind && targetId
-      ? pool.find((p) => p.kind === kind && p.targetId === targetId)
-      : pool[Math.floor(Math.random() * pool.length)];
-
+  if (pool.length === 0) return null;
+  const target = kind && targetId ? pool.find((p) => p.kind === kind && p.targetId === targetId) : pool[Math.floor(Math.random() * pool.length)];
   if (!target) return null;
 
   const cfgR = CONFIG.RAISE_DEMANDS;
   const raisePct = Math.floor(randomRange(cfgR.RAISE_MIN_PCT, cfgR.RAISE_MAX_PCT + 1));
-  const requestedWage = Math.max(
-    target.currentWage + 4,
-    Math.round(target.currentWage * (1 + raisePct / 100))
-  );
+  const requestedWage = Math.max(target.currentWage + 15, Math.round(target.currentWage * (1 + raisePct / 100)));
 
   const demand = {
     id: generateId('raise'),
@@ -382,11 +539,6 @@ export function triggerRaiseDemandForTarget({ kind = null, targetId = null } = {
 
   state.raiseDemands.push(demand);
   playSfx('warning');
-  pushFloatingFeedback({
-    text: `⚠️ ${target.name} ${L('требует прибавку!', 'demands a raise!')}`,
-    subtext: `+${raisePct}% (${target.currentWage} → ${requestedWage} ₽/${L('ч', 'h')})`,
-    color: '#fbbf24'
-  });
   emitEvent('raise_demands_changed', state.raiseDemands);
   return demand;
 }
@@ -400,21 +552,15 @@ export function acceptRaiseDemand(demandId) {
   if (demand.kind === 'driver') {
     const drv = getDriverById(demand.targetId);
     if (drv) {
-      drv.baseSalaryPerHour = Math.round((drv.baseSalaryPerHour || 24) * (1 + demand.raisePct / 100));
+      drv.baseSalaryPerHour = Math.round((drv.baseSalaryPerHour || CONFIG.DRIVERS.BASE_HOURLY_SALARY) * (1 + demand.raisePct / 100));
       drv.currentStamina = clamp((drv.currentStamina || 0) + 1.5, 0, drv.staminaMax || 10);
       emitEvent('drivers_changed', { action: 'raise', driver: drv });
-    }
-  } else if (demand.kind === 'staff') {
-    const sObj = state.staff[demand.targetId];
-    if (sObj) {
-      sObj.salaryBonusMult = Math.round((sObj.salaryBonusMult || 1.0) * (1 + demand.raisePct / 100) * 100) / 100;
-      emitEvent('staff_changed', { roleId: demand.targetId, level: sObj.level });
     }
   }
 
   playSfx('service_done');
   pushFloatingFeedback({
-    text: `✓ ${demand.name} — ${L('ставка повышена', 'raise approved')} (+${demand.raisePct}%)`,
+    text: `${demand.name} — ${L('ставка повышена', 'raise approved')} (+${demand.raisePct}%)`,
     color: '#4ade80'
   });
   emitEvent('raise_demands_changed', state.raiseDemands);
@@ -431,25 +577,14 @@ export function rejectRaiseDemand(demandId, { timedOut = false } = {}) {
     const drv = getDriverById(demand.targetId);
     if (drv) {
       const onTrip = state.activeTrips.some((t) => t.driverId === drv.id);
-      if (onTrip) {
-        drv.pendingQuit = true;
-      } else {
-        removeDriver(drv.id);
-      }
-    }
-  } else if (demand.kind === 'staff') {
-    const sObj = state.staff[demand.targetId];
-    if (sObj) {
-      sObj.level = 0;
-      sObj.salaryBonusMult = 1.0;
-      sObj.wageAcc = 0;
-      emitEvent('staff_changed', { roleId: demand.targetId, level: 0, resigned: true });
+      if (onTrip) drv.pendingQuit = true;
+      else removeDriver(drv.id);
     }
   }
 
   playSfx('warning');
   pushFloatingFeedback({
-    text: `🚪 ${demand.name} ${timedOut ? L('уволился без ответа!', 'quit (no response)!') : L('уволился из-за зарплаты!', 'quit over pay!')}`,
+    text: `${demand.name} ${timedOut ? L('уволился без ответа!', 'quit (no response)!') : L('уволился из-за зарплаты!', 'quit over pay!')}`,
     color: '#ef4444'
   });
   emitEvent('raise_demands_changed', state.raiseDemands);
@@ -474,7 +609,7 @@ export function tickRaiseDemands(dtSec) {
   }
 
   const eligibleTime =
-    state.gameTime.day >= CONFIG.RAISE_DEMANDS.MIN_DAY ||
+    state.gameTime.day >= CONFIG.RAISE_DEMANDS.MIN_DAY &&
     (state.lifetimeStats.totalTripsCompleted || 0) >= CONFIG.RAISE_DEMANDS.MIN_TRIPS;
   if (!eligibleTime) return;
 
@@ -484,7 +619,7 @@ export function tickRaiseDemands(dtSec) {
 
   const commPressure = (state.pricing?.parkCommission || 22) > 26 ? 0.14 : 0.04;
   const cafeReduction = hasCafeSupplies() ? 1 - CONFIG.PLOT_OPS.CAFE_RAISE_REDUCTION : 1.0;
-  const chance = clamp((0.18 + commPressure) * cafeReduction, 0.05, 0.45);
+  const chance = clamp((0.15 + commPressure) * cafeReduction, 0.04, 0.38);
   if (Math.random() < chance) {
     triggerRaiseDemandForTarget();
   }

@@ -1,5 +1,5 @@
 // js/save.js
-// Сериализация v2, мягкая миграция старых сейвов v1, облако Яндекс ID и ежедневный бонус входа
+// Сериализация v3 (чистый старт ради нового баланса, земли и 16 зданий), облако Яндекс ID и ежедневный бонус входа
 
 import { CONFIG } from './config.js';
 import {
@@ -56,6 +56,8 @@ export function serializeState(state = getState()) {
     lastRatings: state.lastRatings,
     cars: state.cars,
     drivers: state.drivers,
+    landSectors: state.landSectors,
+    buildSlots: state.buildSlots,
     zones: state.zones,
     warehouse: state.warehouse,
     staff: state.staff,
@@ -67,6 +69,7 @@ export function serializeState(state = getState()) {
     fines: state.fines,
     market: state.market,
     plotOps: state.plotOps,
+    director: state.director,
     raiseDemands: state.raiseDemands,
     orders: state.orders,
     activeTrips: state.activeTrips,
@@ -99,33 +102,19 @@ export function serializeState(state = getState()) {
 
 export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const migrated = { ...raw };
-  const ver = Number(migrated.version) || 1;
-
-  // Миграция v1 -> v2: переносим капитал, машины, водителей, престиж и серию входов в новую архитектуру 3D-базы
-  if (ver < 2) {
-    const validStatuses = ['idle', 'on_trip'];
-    if (Array.isArray(migrated.cars)) {
-      for (const c of migrated.cars) {
-        if (!validStatuses.includes(c.status)) {
-          c.status = 'idle';
-          c.serviceTask = null;
-        }
-      }
-    }
-    delete migrated.buildings;
-    delete migrated.dailyTasks;
-    delete migrated.tutorial;
-    migrated.version = CONFIG.SAVE_VERSION;
+  const ver = Number(raw.version) || 1;
+  // Чистый старт для v3: старые сохранения v1/v2 не загружаем из-за полной переработки экономики и карты
+  if (ver < CONFIG.SAVE_VERSION) {
+    return null;
   }
 
+  const migrated = { ...raw };
   if (!Array.isArray(migrated.cars) || migrated.cars.length === 0) return null;
   if (!Array.isArray(migrated.drivers)) migrated.drivers = [];
   if (!Array.isArray(migrated.fines)) migrated.fines = [];
   migrated.bank = { depositBalance: Math.max(0, Number(migrated.bank?.depositBalance) || 0) };
   if (!Array.isArray(migrated.orders)) migrated.orders = [];
   if (!Array.isArray(migrated.activeTrips)) migrated.activeTrips = [];
-
   migrated.version = CONFIG.SAVE_VERSION;
   return migrated;
 }
@@ -156,7 +145,7 @@ function chooseBestSave(localSave, cloudSave) {
 }
 
 function readAndMigrateLocalSave() {
-  const rawStr = readLocalRaw(CONFIG.STORAGE_KEY) || readLocalRaw(CONFIG.LEGACY_STORAGE_KEY);
+  const rawStr = readLocalRaw(CONFIG.STORAGE_KEY);
   if (!rawStr) return null;
   try {
     return migrateSaveData(JSON.parse(rawStr));
@@ -208,7 +197,7 @@ export async function syncProgressAfterYandexAuth() {
     evaluateCalendarLoginOnBoot();
     writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(serializeState()));
     pushFloatingFeedback({
-      text: L('Прогресс загружен ✅', 'Progress loaded ✅'),
+      text: L('Прогресс загружен', 'Progress loaded'),
       color: '#4ade80'
     });
   } else {
@@ -232,7 +221,6 @@ export async function loadInitialGameSave() {
   if (chosen) {
     hydrateStateFromSave(chosen);
   } else {
-    // Если новая игра — подставляем язык из окружения Яндекс Игр
     updateSettings({ lang: getSdkDetectedLang() });
   }
 

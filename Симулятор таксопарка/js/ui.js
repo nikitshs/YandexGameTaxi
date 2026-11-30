@@ -1,9 +1,7 @@
 // js/ui.js
-// Авторский интерфейс «Бортовой пульт и Таксометр»:
-// 1) Верхняя капсула телеметрии таксометра + коробка скоростей времени ⏸ / 1× / 2× / 4×
-// 2) Правая лента рации заказов и контракта развития
-// 3) Круговые приборные датчики склада с сигналом «Резерв» <25% + Док из 5 хабов с тумблером-шашкой «НА ЛИНИЮ»
-// 4) Выезжающая слева консоль управления без затемнения 3D-мира (с чистыми контурными SVG-иконками, 0 эмодзи)
+// Бортовой пульт v3: персональное меню каждого здания, меню покупки земли/слотов,
+// окно «Итоги дня» ровно в 00:00 с разделом мировой экономики, ручная приёмка груза,
+// 2 смены персонала с отлучками, инциденты директора и предупреждения по шинам
 
 import { CONFIG } from './config.js';
 import {
@@ -13,6 +11,11 @@ import {
   setSimSpeed,
   setPauseReason,
   setActiveModal,
+  setSelectedBuilding,
+  setSelectedSlot,
+  setSelectedSector,
+  setDaySummaryReport,
+  setPendingWaybill,
   updateSettings,
   resetStateForNewGame
 } from './state.js';
@@ -22,7 +25,8 @@ import {
   formatClock,
   getCurrentPeriodConfig,
   getCurrentSeasonConfig,
-  getCombinedDemandMultiplier
+  getCombinedDemandMultiplier,
+  getHoursUntilNextTireSeasonChange
 } from './time.js';
 import {
   formatRubles,
@@ -33,13 +37,29 @@ import {
 } from './economy.js';
 import {
   getParkingCapacity,
+  getServiceBayCapacity,
+  getZoneConfig,
+  getZoneState,
+  getZoneLevel,
+  canBuyLandSector,
+  buyLandSector,
+  getSlotConfig,
+  getAvailableBuildingsForSlot,
+  canBuildInSlot,
+  startBuildInSlot,
   canUpgradeZone,
   startZoneUpgrade,
   hasAnyActiveConstruction,
   applyAdSpeedupToConstructions,
-  getStaffLevel,
-  canUpgradeStaffRole,
-  upgradeStaffRole,
+  getCurrentShiftKey,
+  getShiftWorker,
+  getActiveShiftStatus,
+  getBreakReasonLabel,
+  getRoleServiceDurationSec,
+  getStaffShiftHourlyWage,
+  canUpgradeStaffShift,
+  upgradeStaffShift,
+  getZoneConsumableMultiplier,
   isStationBroken,
   openStationRepairMiniGame
 } from './buildings.js';
@@ -51,7 +71,12 @@ import {
   upgradeWarehouseStorage,
   sellDepotSurplus,
   previewSupplyOrder,
-  placeSupplyOrder
+  placeSupplyOrder,
+  getSupplierTierConfig,
+  setSelectedSupplierTier,
+  getAwaitingReceiveDeliveries,
+  openWaybillModal,
+  confirmReceiveDelivery
 } from './warehouse.js';
 import {
   setClassFareOffset,
@@ -72,19 +97,25 @@ import {
 import {
   getMarketResourceMultiplier,
   getMarketResourceUnitCost,
-  getMarketContractorUnitCost,
   getCompetitorOffsetPercent,
-  refillDriverCafe,
+  buildWorldEconomySnapshot,
+  setRoadsideReservePct,
+  toggleSeasonalTireOrder,
   setPromoPlazaFocus,
   ensureTenderOffersPopulated,
   acceptCorporateTender,
   acceptRaiseDemand,
-  rejectRaiseDemand
+  rejectRaiseDemand,
+  resolveDirectorIncident,
+  unfreezeAggregatorByDirector
 } from './market.js';
 import {
   getCarClassConfig,
   isElectricCar,
   getTireName,
+  getEffectiveNewCarPrice,
+  getRequiredTireTypeForSeason,
+  countCarsWithWrongSeasonTires,
   canBuyNewCar,
   buyNewCar,
   canBuyUsedCar,
@@ -98,6 +129,7 @@ import {
 import {
   canHireCandidate,
   hireDriverCandidate,
+  trainDriverInAcademy,
   fireDriver,
   getDriverAssignedToCar,
   assignDriverToCar,
@@ -145,6 +177,7 @@ import {
   isDriverSuspendedByFines,
   getUnpaidFinesForDriver,
   getTotalUnpaidFinesAmount,
+  getTotalUnpaidFinePenaltiesAmount,
   calculateDriverFineChance
 } from './fines.js';
 
@@ -184,11 +217,177 @@ function condClass(val) {
 export function showToast(message, kind = 'good') {
   const el = document.getElementById('toast-banner');
   if (!el) return;
-  const clean = String(message || '').replace(/✅/g, '').trim();
+  const clean = String(message || '').trim();
   el.textContent = clean;
   el.className = `toast-banner visible ${kind}`;
   if (toastTimeoutId) clearTimeout(toastTimeoutId);
-  toastTimeoutId = setTimeout(() => el.classList.remove('visible'), 3200);
+  toastTimeoutId = setTimeout(() => el.classList.remove('visible'), 3400);
+}
+
+// --- ОКНО «ИТОГИ ДНЯ» В 00:00 (С ПАУЗОЙ И МИРОВОЙ ЭКОНОМИКОЙ) ---
+
+export function renderDaySummaryOverlay() {
+  const el = document.getElementById('day-summary-overlay');
+  if (!el) return;
+  const report = getState().runtime.daySummaryReport;
+  if (!report) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+
+  const p = report.pnl;
+  const eco = report.worldEconomy;
+  const pen = report.penaltySummary;
+  const prevDiff = report.prevProfit !== null ? p.operatingProfit - report.prevProfit : null;
+  const diffStr =
+    prevDiff !== null
+      ? `<span class="pill ${prevDiff >= 0 ? 'good' : 'bad'}">${prevDiff >= 0 ? '+' : ''}${formatRubles(prevDiff)} ${L('к вчерашнему', 'vs yesterday')}</span>`
+      : '';
+
+  const resRows = eco.resources
+    .map((r) => {
+      const cls = r.pct > 12 ? 'bad' : r.pct < -12 ? 'good' : 'warn';
+      const arrow = r.trend === 'up' ? '↑' : r.trend === 'down' ? '↓' : '→';
+      return `
+        <div class="ds-eco-chip">
+          <div class="ds-eco-top">${resourceSvg(r.id, 13)} <span>${escapeHtml(L(r.ru, r.en))}</span></div>
+          <div class="ds-eco-val"><b>${formatNumber(r.unitCost)} ₽/${L(r.unitRu, r.unitEn)}</b> <span class="pill ${cls}">${r.pct >= 0 ? `+${r.pct}%` : `${r.pct}%`} ${arrow}</span></div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const evHtml = eco.activeEvent
+    ? `
+      <div class="ds-event-box ${eco.activeEvent.kind}">
+        <strong>${svgIcon('alert', 15)} ${escapeHtml(L(eco.activeEvent.ru, eco.activeEvent.en))}</strong>
+        <div>${escapeHtml(L(eco.activeEvent.descRu, eco.activeEvent.descEn))}</div>
+      </div>
+    `
+    : `<div class="ds-outlook-box">${escapeHtml(L(eco.outlookRu, eco.outlookEn))}</div>`;
+
+  const alerts = [];
+  if (pen.newPenaltiesAccrued > 0) {
+    alerts.push(`<div class="ds-alert warn">${L(`Начислены пени за просроченные штрафы: +${formatRubles(pen.newPenaltiesAccrued)}`, `Late fine penalties accrued: +${formatRubles(pen.newPenaltiesAccrued)}`)}</div>`);
+  }
+  if (pen.bailiffCount > 0) {
+    alerts.push(`<div class="ds-alert bad">${L(`Приставы списали ${pen.bailiffCount} просроч. штраф(а) на ${formatRubles(pen.bailiffCollected)} (−0.18★)`, `Bailiffs forcibly collected ${pen.bailiffCount} overdue fine(s): ${formatRubles(pen.bailiffCollected)}`)}</div>`);
+  }
+  if (report.season.wrongTiresCount > 0) {
+    const reqLbl = report.season.requiredTire === 'winter' ? L('Зимние', 'Winter') : L('Летние', 'Summer');
+    alerts.push(`<div class="ds-alert bad">${L(`Внимание! ${report.season.wrongTiresCount} авто на несезонных шинах! Нужны: ${reqLbl}. Иначе — поломка на 5 мин в СТО!`, `Warning! ${report.season.wrongTiresCount} car(s) on wrong-season tires (${reqLbl} required)!`)}</div>`);
+  }
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="day-summary-card" role="dialog" aria-modal="true" aria-labelledby="ds-title">
+      <div class="checker-strip"></div>
+      <div class="ds-head">
+        <div>
+          <div class="ds-kicker">${L('ПАУЗА В 00:00 · ЕЖЕДНЕВНЫЙ ОТЧЁТ ДИРЕКТОРА', 'MIDNIGHT PAUSE 00:00 · DIRECTOR REPORT')}</div>
+          <h2 id="ds-title">${svgIcon('chart', 20)} ${L(`Итоги Дня #${report.finishedDay}`, `Day #${report.finishedDay} Summary`)}</h2>
+        </div>
+        <div class="ds-head-right">
+          ${diffStr}
+          <span class="pill ${p.operatingProfit >= 0 ? 'good' : 'bad'}">${L('Опер. прибыль:', 'Op. Profit:')} ${formatRubles(p.operatingProfit)}</span>
+        </div>
+      </div>
+
+      ${alerts.length ? `<div class="ds-alerts">${alerts.join('')}</div>` : ''}
+
+      <div class="ds-grid">
+        <div class="ds-panel">
+          <h3>${svgIcon('wallet', 15)} ${L('Доходы за сутки', 'Daily Income')}</h3>
+          <div class="pnl-list">
+            <div class="pnl-item"><span>${L('Выручка с рейсов', 'Taxi Trips')} (${p.ordersCompleted} ${L('вып.', 'ok')} / ${p.ordersBroken} ${L('пол.', 'fail')})</span><b style="color:#6ee7b7">+${formatRubles(p.revenue)}</b></div>
+            <div class="pnl-item"><span>${L('Чаевые водителям', 'Driver Tips')}</span><b style="color:#6ee7b7">+${formatRubles(p.tips)}</b></div>
+            <div class="pnl-item"><span>${L('Придорожный бизнес (АЗС / Drive-Thru)', 'Roadside Business')} (${report.roadsideClientsToday})</span><b style="color:#6ee7b7">+${formatRubles(p.roadsideIncome)}</b></div>
+            <div class="pnl-item"><span>${L('Сеть филиалов', 'Regional Branches')}</span><b style="color:#6ee7b7">+${formatRubles(p.branchIncome)}</b></div>
+            <div class="pnl-item"><span>${L('Контракты, банк и бонусы', 'Contracts, Bank & Bonuses')}</span><b style="color:#6ee7b7">+${formatRubles(p.bonuses)}</b></div>
+            <div class="pnl-item total"><span>${L('ИТОГО ДОХОДОВ', 'TOTAL INCOME')}</span><b style="color:#6ee7b7">+${formatRubles(p.totalIncome)}</b></div>
+          </div>
+        </div>
+
+        <div class="ds-panel">
+          <h3>${svgIcon('document', 15)} ${L('Расходы (раздельно по статьям)', 'Itemized Expenses')}</h3>
+          <div class="pnl-list">
+            <div class="pnl-item"><span>${L('Зарплаты водителей такси', 'Taxi Driver Salaries')}</span><b style="color:#fca5a5">−${formatRubles(p.driverSalaries)}</b></div>
+            <div class="pnl-item"><span>${L('Зарплаты персонала смен (АЗС/Мойка/СТО/Дисп.)', 'Base Shift Staff Wages')}</span><b style="color:#fca5a5">−${formatRubles(p.staffSalaries)}</b></div>
+            <div class="pnl-item"><span>${L('Топливо АИ-95 и заряд EV', 'Fuel & EV Charging')}</span><b style="color:#fca5a5">−${formatRubles(p.fuel)}</b></div>
+            <div class="pnl-item"><span>${L('Расходники (химия, запчасти, масло, шины, еда)', 'Supplies (Foam, Parts, Oil, Tires, Food)')}</span><b style="color:#fca5a5">−${formatRubles(p.consumables)}</b></div>
+            <div class="pnl-item"><span>${L('Содержание автопарка и ремонты', 'Fleet Upkeep & Repairs')}</span><b style="color:#fca5a5">−${formatRubles(p.upkeep + p.repairs)}</b></div>
+            <div class="pnl-item"><span>${L('Штрафы ГИБДД', 'Traffic Fines')}</span><b style="color:#fca5a5">−${formatRubles(p.fines)}</b></div>
+            <div class="pnl-item"><span>${L('Пени по просрочке штрафов', 'Late Fine Penalties')}</span><b style="color:#fca5a5">−${formatRubles(p.finePenalties)}</b></div>
+            <div class="pnl-item"><span>${L('Стройка, земля и покупка авто (CapEx)', 'Construction, Land & Cars (CapEx)')}</span><b style="color:#fcd34d">−${formatRubles(p.capexExpenses)}</b></div>
+            <div class="pnl-item total"><span>${L('ЧИСТЫЙ ПОТОК ДНЯ', 'NET CASHFLOW')}</span><b style="color:${p.netCashflow >= 0 ? '#6ee7b7' : '#fca5a5'}">${formatRubles(p.netCashflow)}</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ds-panel ds-eco-panel">
+        <div class="card-top">
+          <h3>${svgIcon('empire', 15)} ${L('Ситуация во внутриигровой экономике и события мира', 'World Economy & Market Events')}</h3>
+          <span class="pill ${eco.competitorPct > 10 ? 'good' : eco.competitorPct < -6 ? 'bad' : 'warn'}">${L('Тарифы конкурентов:', 'Rival Fares:')} ${eco.competitorPct >= 0 ? `+${eco.competitorPct}%` : `${eco.competitorPct}%`}</span>
+        </div>
+        ${evHtml}
+        <div class="ds-eco-grid">${resRows}</div>
+      </div>
+
+      <div class="ds-footer">
+        <div class="ds-footer-stats">
+          <span>${L('Баланс на утро:', 'Morning Cash:')} <b>${formatRubles(report.balanceAfter)}</b></span>
+          <span>${L('Рейтинг:', 'Rating:')} <b>★ ${report.parkRating.toFixed(2)}</b></span>
+          <span>${L('Капитализация:', 'Valuation:')} <b>${formatRubles(report.valuation)}</b></span>
+        </div>
+        <button class="btn amber ds-continue-btn" data-action="close-day-summary">
+          ${svgIcon('play', 16)} <span>${L(`Начать День #${report.newDay}`, `Start Day #${report.newDay}`)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+// --- ОКНО РУЧНОЙ ПРИЁМКИ НАКЛАДНОЙ ---
+
+export function renderWaybillOverlay() {
+  const el = document.getElementById('waybill-overlay');
+  if (!el) return;
+  const id = getState().runtime.pendingWaybillId;
+  const d = id ? (getState().warehouse.deliveries || []).find((x) => x.id === id) : null;
+  if (!d) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+
+  const resCfg = CONFIG.WAREHOUSE.RESOURCES[d.resourceId];
+  const tierCfg = getSupplierTierConfig(d.tierId || 'standard');
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="waybill-card" role="dialog" aria-modal="true">
+      <div class="checker-strip"></div>
+      <div class="mg-header">
+        <div>
+          <div class="mg-kicker">${L('СКЛАД БАЗЫ · КОНТРОЛЬ ПОСТАВОК', 'WAREHOUSE GATE · CARGO RECEIPT')}</div>
+          <h3>${svgIcon('box', 18)} <span>${L('Товарная накладная на разгрузку', 'Incoming Supply Waybill')}</span></h3>
+        </div>
+        <button class="icon-ctrl-btn" data-action="close-waybill" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
+      </div>
+      <div class="waybill-body">
+        <div class="pnl-list">
+          <div class="pnl-item"><span>${L('Наименование ресурса', 'Resource')}</span><b>${escapeHtml(L(resCfg.ru, resCfg.en))}</b></div>
+          <div class="pnl-item"><span>${L('Объём партии', 'Delivered Quantity')}</span><b>+${formatDecimal(d.amount, 1)} ${L(resCfg.unitRu, resCfg.unitEn)}</b></div>
+          <div class="pnl-item"><span>${L('Категория качества', 'Supplier Tier')}</span><span class="pill ${tierCfg.id === 'premium' ? 'good' : tierCfg.id === 'economy' ? 'warn' : 'comfort'}">${escapeHtml(L(tierCfg.ru, tierCfg.en))}</span></div>
+          <div class="pnl-item"><span>${L('Эффект качества', 'Quality Effect')}</span><small>${escapeHtml(L(tierCfg.descRu, tierCfg.descEn))}</small></div>
+        </div>
+        <button class="btn emerald full" data-action="confirm-waybill" data-id="${d.id}">
+          ${svgIcon('check', 16)} <span>${L('Подписать накладную и принять на склад', 'Sign Waybill & Unload to Stock')}</span>
+        </button>
+      </div>
+    </div>
+  `;
 }
 
 // --- РЕНДЕР БОРТОВОГО КОКПИТА ---
@@ -203,10 +402,11 @@ export function renderHudAll() {
     getPricingDemandMultiplier();
   const revMult = getTotalRevenueMultiplier();
   const adRem = getAdBoostRemainingSec();
-  const paused = state.runtime.pauseReasons.manual;
+  const paused = state.runtime.pauseReasons.manual || state.runtime.pauseReasons.dayReport;
   const spd = state.runtime.simSpeed || 1;
+  const discPct = Math.round((state.director?.discipline ?? 1.0) * 100);
 
-  // 1. Верхняя капсула телеметрии таксометра
+  // 1. Верхняя капсула телеметрии
   const pod = document.getElementById('telemetry-pod');
   if (pod) {
     const multHtml =
@@ -215,6 +415,9 @@ export function renderHudAll() {
         : revMult > 1.01
           ? `<span class="meter-mult">×${revMult.toFixed(2)}</span>`
           : '';
+    const discHtml = discPct < 98
+      ? `<span class="pill bad" title="${L('Снизилось от бездействия', 'Dropped due to AFK')}">${L('Дисц.', 'Disc.')} ${discPct}%</span>`
+      : '';
 
     pod.innerHTML = `
       <div class="checker-strip"></div>
@@ -223,6 +426,7 @@ export function renderHudAll() {
           ${svgIcon('wallet', 17)}
           <span class="meter-money">${formatRubles(state.money)}</span>
           ${multHtml}
+          ${discHtml}
         </div>
 
         <div class="meter-block">
@@ -256,7 +460,7 @@ export function renderHudAll() {
     `;
   }
 
-  // 2. Правая лента рации заказов и контракта развития
+  // 2. Правая лента рации
   const feed = document.getElementById('dispatch-feed');
   if (feed) {
     const quest = getCurrentQuestStatus();
@@ -274,16 +478,22 @@ export function renderHudAll() {
       `
       : '';
 
-    const opCfg = CONFIG.STAFF_ROLES.dispatcher;
-    const autoUnlocked = isAutoDispatchUnlocked();
+    const dispStatus = getActiveShiftStatus('dispatcher');
     const autoActive = isAutoDispatchActive();
-    const autoModeHtml = autoUnlocked
-      ? `<button class="btn ${autoActive ? 'emerald' : 'ghost'} full radio-op-btn" data-action="toggle-auto-dispatch">
-          ${svgIcon('radar', 13)} <span>${autoActive ? L('Оператор: Авто ВКЛ', 'Operator: Auto ON') : L('Оператор: Пауза', 'Operator: Paused')}</span>
-        </button>`
-      : `<button class="btn ghost full radio-op-btn" data-action="open-hub" data-hub="staff" data-sub="specialists">
-          ${svgIcon('radar', 13)} <span>${L('Оператор эфира', 'Radio Operator')} · ${formatRubles(opCfg.costs[0])}</span>
-        </button>`;
+    let autoModeHtml = '';
+    if (!dispStatus.isHired) {
+      autoModeHtml = `<button class="btn ghost full radio-op-btn" data-action="inspect-building" data-zone="dispatch_hub">
+        ${svgIcon('radar', 13)} <span>${L('Оператор не нанят (Смена)', 'No Operator on Shift')}</span>
+      </button>`;
+    } else if (dispStatus.isOnBreak) {
+      autoModeHtml = `<button class="btn amber full radio-op-btn" data-action="open-hub" data-hub="orders">
+        ${svgIcon('coffee', 13)} <span>${getBreakReasonLabel(dispStatus.breakKind)} (${Math.ceil(dispStatus.breakRemainingSec)}с) · ${L('Вручную', 'Manual')}</span>
+      </button>`;
+    } else {
+      autoModeHtml = `<button class="btn ${autoActive ? 'emerald' : 'ghost'} full radio-op-btn" data-action="toggle-auto-dispatch">
+        ${svgIcon('radar', 13)} <span>${autoActive ? L('Оператор: Авто ВКЛ', 'Operator: Auto ON') : L('Оператор: Пауза', 'Operator: Paused')}</span>
+      </button>`;
+    }
 
     const topOrders = state.orders
       .map((ord) => ({ ord, check: checkOrderAcceptability(ord) }))
@@ -302,7 +512,7 @@ export function renderHudAll() {
                   <span class="radio-fare">+${formatRubles(payout)}${isManualBonus ? ' ×1.5' : ''}</span>
                 </div>
                 <div class="radio-route">
-                  <span>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm))}${L('с', 's')})</span>
+                  <span>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')}</span>
                 </div>
                 ${
                   check.ok
@@ -317,6 +527,22 @@ export function renderHudAll() {
           .join('')
       : `<div class="card-sub">${L('Ожидание вызовов по рации...', 'Listening for incoming calls...')}</div>`;
 
+    const awaitingTrucks = getAwaitingReceiveDeliveries();
+    const waybillAlertHtml = awaitingTrucks.length > 0
+      ? `
+        <div class="feed-card contract-card ready" data-action="open-waybill" data-id="${awaitingTrucks[0].id}">
+          <div class="contract-head">
+            <span>${svgIcon('box', 14)} ${L('ПРИБЫЛ ГРУЗОВИК', 'CARGO ARRIVED')} (${awaitingTrucks.length})</span>
+            <span class="pill warn">${L('ЖДЁТ', 'WAIT')}</span>
+          </div>
+          <div class="contract-foot">
+            <span class="contract-prog">${L('Подпишите накладную у склада', 'Sign waybill to unload')}</span>
+            <span class="contract-reward">${L('ПРИНЯТЬ', 'ACCEPT')}</span>
+          </div>
+        </div>
+      `
+      : '';
+
     const finesCount = (state.fines || []).length;
     const finesTotal = getTotalUnpaidFinesAmount();
     const finesAlertHtml = finesCount > 0
@@ -327,7 +553,7 @@ export function renderHudAll() {
             <span>${formatRubles(finesTotal)}</span>
           </div>
           <div class="contract-foot">
-            <span class="contract-prog">${L('Откройте и подпишите квитанцию', 'Open & sign fine document')}</span>
+            <span class="contract-prog">${L('Пени +20%/дн. при просрочке', 'Late penalty +20%/day')}</span>
             <span class="contract-reward">${L('ОПЛАТИТЬ', 'PAY')}</span>
           </div>
         </div>
@@ -338,20 +564,18 @@ export function renderHudAll() {
     const fuelPct = Math.round((getMarketResourceMultiplier('fuel') - 1) * 100);
     const compPct = getCompetitorOffsetPercent();
     const mktEv = state.market?.activeEvent;
-    const fuelTag = fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`;
-    const compTag = compPct >= 0 ? `+${compPct}%` : `${compPct}%`;
     const marketHtml = `
       <div class="feed-card market-card ${mktEv ? `ev-${mktEv.kind}` : ''}">
         <div class="contract-head" data-action="open-hub" data-hub="empire" data-sub="pricing">
-          <span>${svgIcon('chart', 13)} ${L('РЫНОК И КОНКУРЕНТЫ', 'MARKET TICKER')}</span>
+          <span>${svgIcon('chart', 13)} ${L('РЫНОК И ЭКОНОМИКА', 'MARKET & ECONOMY')}</span>
           <span>${mktEv ? `${Math.ceil(mktEv.remainingHours)}${L('ч', 'h')}` : L('НОРМА', 'STABLE')}</span>
         </div>
         <div class="market-metrics-row">
           <button class="market-chip ${fuelPct > 15 ? 'surge' : fuelPct < -12 ? 'deal' : ''}" data-action="open-hub" data-hub="supply" data-sub="warehouse">
-            ${L('АИ-95:', 'Fuel:')} <b>${fuelPrice}₽</b> (${fuelTag})
+            ${L('АИ-95:', 'Fuel:')} <b>${fuelPrice}₽</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`})
           </button>
           <button class="market-chip ${compPct >= 15 ? 'surge' : compPct <= -10 ? 'deal' : ''}" data-action="open-hub" data-hub="empire" data-sub="pricing">
-            ${L('Рынок:', 'Rivals:')} <b>${compTag}</b>
+            ${L('Рынок:', 'Rivals:')} <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b>
           </button>
         </div>
         ${mktEv ? `<div class="market-ev-line">${escapeHtml(L(mktEv.ru, mktEv.en))}</div>` : ''}
@@ -370,6 +594,7 @@ export function renderHudAll() {
           <span class="contract-reward">${quest.completed ? L('ЗАБРАТЬ ', 'CLAIM ') : ''}+${formatRubles(quest.reward)}</span>
         </div>
       </div>
+      ${waybillAlertHtml}
       ${marketHtml}
       ${finesAlertHtml}
       ${loginHtml}
@@ -384,7 +609,78 @@ export function renderHudAll() {
     `;
   }
 
-  // 2.5 Срочное предупреждение о требовании повышения зарплаты сотрудника
+  // 2.5 Предупреждение о сезонной смене шин / заморозке агрегатора
+  const tireWarnEl = document.getElementById('tire-warning-banner');
+  if (tireWarnEl) {
+    const wrongCount = countCarsWithWrongSeasonTires();
+    const hrsLeft = getHoursUntilNextTireSeasonChange(state.gameTime);
+    const grace = state.plotOps?.tireSeasonGraceHours || 0;
+    const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
+
+    if (state.director?.aggregatorFrozen) {
+      tireWarnEl.innerHTML = `
+        <div class="tire-alert-card bad">
+          <div>
+            <strong>${svgIcon('alert', 15)} ${L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОПУСКА ИНЦИДЕНТОВ!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!')}</strong>
+            <div class="card-sub">${L('Новые заказы не поступают. Восстановите контроль парка.', 'Orders halted. Restore fleet control.')}</div>
+          </div>
+          <button class="btn amber" data-action="unfreeze-aggregator">${L('Восстановить', 'Restore')} (−${formatRubles(CONFIG.DIRECTOR.UNFREEZE_FINE)})</button>
+        </div>
+      `;
+    } else if (wrongCount > 0) {
+      const reqLabel = reqTire === 'winter' ? L('Зимние шипы', 'Winter Studded') : L('Летние', 'Summer');
+      tireWarnEl.innerHTML = `
+        <div class="tire-alert-card warn">
+          <div>
+            <strong>${svgIcon('tire', 15)} ${L(`СРОЧНО ПЕРЕОБУЙТЕ ${wrongCount} АВТО (${reqLabel})!`, `SWAP TIRES ON ${wrongCount} CAR(S) (${reqLabel})!`)}</strong>
+            <div class="card-sub">${grace > 0 ? L(`Льготное окно: ${grace.toFixed(1)} ч, затем поломки на 5 мин!`, `Grace window: ${grace.toFixed(1)}h before 5m lock!`) : L('Окно истекло! Машины ломаются в рейсе на 5 минут в СТО!', 'Grace expired! Cars break down for 5m in Workshop!')}</div>
+          </div>
+          <button class="btn amber" data-action="open-hub" data-hub="garage" data-sub="fleet">${L('В гараж', 'Garage')}</button>
+        </div>
+      `;
+    } else if (hrsLeft <= 6.2) {
+      const nextS = getCurrentSeasonConfig((state.gameTime.seasonIndex + 1) % 4);
+      const nextTireLbl = nextS.requiredTire === 'winter' ? L('Зимние', 'Winter') : L('Летние', 'Summer');
+      tireWarnEl.innerHTML = `
+        <div class="tire-alert-card info">
+          <div>
+            <strong>${svgIcon('tire', 15)} ${L(`Через ${Math.ceil(hrsLeft)}ч смена сезона (${nextS.ru})!`, `Season shifts to ${nextS.en} in ${Math.ceil(hrsLeft)}h!`)}</strong>
+            <div class="card-sub">${L(`Закупите ${nextTireLbl} шины на склад заранее.`, `Stock ${nextTireLbl} tires in Warehouse ahead of time.`)}</div>
+          </div>
+          <button class="btn ghost" data-action="open-hub" data-hub="supply" data-sub="warehouse">${L('Склад', 'Warehouse')}</button>
+        </div>
+      `;
+    } else {
+      tireWarnEl.innerHTML = '';
+    }
+  }
+
+  // 2.6 Срочный инцидент директора
+  const incEl = document.getElementById('incident-alert-banner');
+  if (incEl) {
+    const inc = state.director?.activeIncident;
+    if (inc) {
+      const pct = Math.max(0, Math.min(100, Math.round((inc.remainingSec / Math.max(1, inc.totalSec)) * 100)));
+      const btns = inc.choices
+        .map((c, idx) => `<button class="btn ${idx === 0 ? 'amber' : 'ghost'}" style="flex:1" data-action="resolve-incident" data-idx="${idx}">${escapeHtml(L(c.ru, c.en))}</button>`)
+        .join('');
+      incEl.innerHTML = `
+        <div class="raise-alert-card incident">
+          <div class="raise-alert-top">
+            <strong>${svgIcon('alert', 16)} ${L('РЕШЕНИЕ ДИРЕКТОРА:', 'DIRECTOR CALL:')} ${escapeHtml(L(inc.ru, inc.en))}</strong>
+            <span class="pill bad">${Math.ceil(inc.remainingSec)}с</span>
+          </div>
+          <div class="raise-alert-sub">${escapeHtml(L(inc.descRu, inc.descEn))} (${L('Пропусков:', 'Missed:')} ${state.director.ignoredCount}/${CONFIG.DIRECTOR.MAX_IGNORED_BEFORE_FREEZE})</div>
+          <div class="stat-bar-track"><div class="stat-bar-fill warn" style="width:${pct}%"></div></div>
+          <div class="btn-row">${btns}</div>
+        </div>
+      `;
+    } else {
+      incEl.innerHTML = '';
+    }
+  }
+
+  // 2.7 Требование повышения зарплаты
   const raiseEl = document.getElementById('raise-alert-banner');
   if (raiseEl) {
     const demand = (state.raiseDemands || [])[0];
@@ -394,9 +690,9 @@ export function renderHudAll() {
         <div class="raise-alert-card">
           <div class="raise-alert-top">
             <strong>${svgIcon('alert', 16)} ${escapeHtml(demand.name)} (${escapeHtml(demand.roleTitle)}) ${L('требует прибавку!', 'demands a raise!')}</strong>
-            <span class="pill bad">${Math.ceil(demand.remainingSec)}${L('с', 's')}</span>
+            <span class="pill bad">${Math.ceil(demand.remainingSec)}с</span>
           </div>
-          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ₽/${L('ч', 'h')}</b> (+${demand.raisePct}%). ${L('Если не повысить — уволится!', 'Refusal or timeout leads to resignation!')}</div>
+          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ₽/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
           <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
           <div class="btn-row">
             <button class="btn emerald" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить зарплату', 'Approve Raise')}</button>
@@ -409,16 +705,21 @@ export function renderHudAll() {
     }
   }
 
-  // 3. Плашка вызова на ручной пост (только когда машина уже подъехала к точке поста)
+  // 3. Плашка ручного поста / подмены при отлучке работника
   const alertPill = document.getElementById('bay-alert-pill');
   if (alertPill) {
-    const waitingCar = state.cars.find((c) => c.status === 'awaiting_manual' && c.serviceTask?.arrivedAtBay);
+    const waitingCar = state.cars.find(
+      (c) =>
+        !c.tirePenaltyBreakdown &&
+        c.serviceTask?.arrivedAtBay &&
+        (c.status === 'awaiting_manual' || ((c.status === 'in_service' || c.status === 'in_repair') && c.serviceTask.pausedWorkerAway))
+    );
     if (waitingCar) {
-      const iconName = waitingCar.serviceTask.type === 'refuel' ? 'fuel' : waitingCar.serviceTask.type === 'wash' ? 'droplet' : 'wrench';
+      const iconName = waitingCar.serviceTask.type === 'refuel' ? 'fuel' : waitingCar.serviceTask.type === 'wash' ? 'droplet' : waitingCar.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       alertPill.innerHTML = `
         <button class="bay-alert-btn" data-action="open-bay-minigame" data-car-id="${waitingCar.id}">
           ${svgIcon(iconName, 16)}
-          <span>${L('Ручной пост ждёт:', 'Manual bay ready:')} ${escapeHtml(getCarDisplayName(waitingCar))}</span>
+          <span>${L('Подменить на посту:', 'Cover bay manually:')} ${escapeHtml(getCarDisplayName(waitingCar))}</span>
         </button>
       `;
     } else {
@@ -426,10 +727,10 @@ export function renderHudAll() {
     }
   }
 
-  // 4. Круговые автомобильные датчики склада (с лампочкой резерва <25%)
+  // 4. 7 круговых датчиков склада
   const gaugesEl = document.getElementById('instrument-gauges');
   if (gaugesEl) {
-    const circumference = 75.4; // 2 * PI * 12
+    const circumference = 75.4;
     gaugesEl.innerHTML = Object.values(CONFIG.WAREHOUSE.RESOURCES)
       .map((res) => {
         const cur = Math.round(getResourceStock(res.id));
@@ -456,7 +757,7 @@ export function renderHudAll() {
       .join('');
   }
 
-  // 5. Нижний автомобильный док хабов + центральный тумблер-шашка «НА ЛИНИЮ»
+  // 5. Нижний док хабов
   const dockEl = document.getElementById('cockpit-dock');
   if (dockEl) {
     const activeHub = state.runtime.activeModal;
@@ -467,7 +768,7 @@ export function renderHudAll() {
     dockEl.innerHTML = `
       <button class="dock-hub-btn ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
         ${svgIcon('taxi', 20)}
-        <span>${L('Парк и База', 'Park & Cars')}</span>
+        <span>${L('Парк и База', 'Park & Base')}</span>
         ${hasBroken ? '<span class="hub-alert-dot"></span>' : ''}
       </button>
 
@@ -500,7 +801,325 @@ export function renderHudAll() {
   }
 }
 
-// --- РЕНДЕР 5 ХАБОВ В БОКОВОЙ КОНСОЛИ СЛЕВА ---
+// --- ИНСПЕКТОР ЗДАНИЯ ПО КЛИКУ НА 3D-ЗДАНИЕ ---
+
+function buildShiftWorkerCardHtml(roleId, shiftKey) {
+  const cfg = CONFIG.STAFF_ROLES[roleId];
+  const shiftCfg = CONFIG.STAFF_SHIFTS[shiftKey];
+  const slot = getShiftWorker(roleId, shiftKey);
+  const lvl = slot?.level || 0;
+  const check = canUpgradeStaffShift(roleId, shiftKey);
+  const isCurrent = getCurrentShiftKey() === shiftKey;
+  const activeSt = getActiveShiftStatus(roleId);
+
+  let statusPill = `<span class="pill warn">${L('Не нанят', 'Vacant')}</span>`;
+  if (lvl >= 1) {
+    if (!isCurrent) {
+      statusPill = `<span class="pill comfort">${L('Смена вне графика', 'Off-Shift')}</span>`;
+    } else if (activeSt.isOnBreak) {
+      statusPill = `<span class="pill bad">${getBreakReasonLabel(activeSt.breakKind)} (${Math.ceil(activeSt.breakRemainingSec)}с)</span>`;
+    } else {
+      statusPill = `<span class="pill good">${L('На посту', 'Active')}</span>`;
+    }
+  }
+
+  const speedText = cfg.serviceSecByLevel
+    ? `${L('Время работы:', 'Service time:')} <b>${cfg.serviceSecByLevel[Math.max(1, lvl)]}с</b>${lvl < 5 && lvl >= 1 ? ` → ${cfg.serviceSecByLevel[lvl + 1]}с` : ''}`
+    : `${L('Интервал:', 'Dispatch:')} <b>${cfg.dispatchIntervalSec[Math.max(1, lvl)]}с</b> (+${Math.round((cfg.fareBonus[Math.max(1, lvl)] || 0) * 100)}%)`;
+
+  const wage = getStaffShiftHourlyWage(roleId, shiftKey);
+  const shiftWageTotal = wage * 12;
+
+  return `
+    <div class="game-card ${isCurrent && lvl > 0 ? 'accent' : ''}">
+      <div class="card-top">
+        <div>
+          <div class="card-title-row">
+            ${svgIcon(shiftKey === 'day' ? 'sun' : 'moon', 15)}
+            <strong>${escapeHtml(L(shiftCfg.ru, shiftCfg.en))}</strong>
+          </div>
+          <div class="card-sub">${L('Уровень:', 'Skill:')} <b>${lvl}/5 ★</b> · ${speedText}</div>
+          <div class="card-sub">${L('Зарплата:', 'Wage:')} <b>${formatRubles(wage)}/${L('ч', 'h')}</b> (~${formatRubles(shiftWageTotal)}/${L('смену', 'shift')})</div>
+        </div>
+        ${statusPill}
+      </div>
+      ${
+        lvl >= 5
+          ? `<span class="pill good">${svgIcon('check', 13)} ${L('Максимальный навык 5★', 'Max Skill 5★')}</span>`
+          : `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="upgrade-staff-shift" data-role="${roleId}" data-shift="${shiftKey}">
+              ${lvl === 0 ? L('Нанять на смену', 'Hire for Shift') : `${L('Повысить скилл до', 'Upgrade Skill to')} ${lvl + 1}★`} — ${formatRubles(check.cost || 0)}
+            </button>`
+      }
+    </div>
+  `;
+}
+
+function buildBuildingInspectorView() {
+  const state = getState();
+  const zoneId = state.runtime.selectedBuildingId;
+  const cfg = getZoneConfig(zoneId);
+  const z = getZoneState(zoneId);
+  if (!cfg || !z) return buildGarageHubView();
+
+  const lvl = z.level || 0;
+  const check = canUpgradeZone(zoneId);
+  const nextVisual = L(cfg.levelVisualRu?.[lvl + 1] || '', cfg.levelVisualEn?.[lvl + 1] || '');
+  const curVisual = L(cfg.levelVisualRu?.[lvl] || '', cfg.levelVisualEn?.[lvl] || '');
+
+  // 1. Показатели здания
+  const metricsRows = [];
+  if (cfg.baysByLevel) {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Вместимость / постов', 'Bays Capacity')}</span><b>${cfg.baysByLevel[lvl]}</b></div>`);
+  }
+  if (cfg.consumableMult && lvl > 0) {
+    const savePct = Math.round((1 - getZoneConsumableMultiplier(zoneId)) * 100);
+    metricsRows.push(`<div class="pnl-item"><span>${L('Экономия расходников', 'Supply Savings')}</span><b>${savePct > 0 ? `−${savePct}%` : '0%'}</b></div>`);
+  }
+  if (z.totalServed > 0) {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Всего обслужено', 'Total Served')}</span><b>${formatNumber(z.totalServed)}</b></div>`);
+  }
+  if (z.todayRevenue > 0) {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Выручка сегодня', 'Revenue Today')}</span><b style="color:#6ee7b7">+${formatRubles(z.todayRevenue)}</b></div>`);
+  }
+  if (zoneId === 'car_showroom') {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Скидка на покупку авто', 'Car Purchase Discount')}</span><b>−${Math.round((cfg.discountByLevel[lvl] || 0) * 100)}%</b></div>`);
+  } else if (zoneId === 'training_academy') {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Снижение риска штрафов', 'Fine Risk Reduction')}</span><b>−${Math.round((cfg.fineReduction[lvl] || 0) * 100)}%</b></div>`);
+  } else if (zoneId === 'park_hq') {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Снижение пеней по штрафам', 'Penalty Reduction')}</span><b>−${Math.round((cfg.penaltyReduction[lvl] || 0) * 100)}%</b></div>`);
+    metricsRows.push(`<div class="pnl-item"><span>${L('Скидка содержания авто', 'Fleet Upkeep Discount')}</span><b>−${Math.round((cfg.upkeepDiscount[lvl] || 0) * 100)}%</b></div>`);
+  } else if (zoneId === 'med_station') {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Бонус смены водителей', 'Driver Stamina Boost')}</span><b>+${Math.round((cfg.staminaBonus[lvl] || 0) * 100)}%</b></div>`);
+    metricsRows.push(`<div class="pnl-item"><span>${L('Бонус к оценкам', 'Passenger Rating Bonus')}</span><b>+${(cfg.ratingBonus[lvl] || 0).toFixed(2)}★</b></div>`);
+  } else if (zoneId === 'towing_depot') {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Ускорение поставок', 'Delivery Speedup')}</span><b>−${Math.round((1 - (cfg.deliverySpeedMult[lvl] || 1)) * 100)}%</b></div>`);
+  } else if (zoneId === 'logistics_depot') {
+    metricsRows.push(`<div class="pnl-item"><span>${L('Множитель склада', 'Storage Multiplier')}</span><b>×${cfg.capMult[lvl]}</b></div>`);
+    metricsRows.push(`<div class="pnl-item"><span>${L('Солнечная СЭС днём', 'Daytime Solar')}</span><b>+${cfg.solarKwhPerHour[lvl]} кВт·ч/ч</b></div>`);
+  } else if (zoneId === 'driver_cafe') {
+    const food = Math.round(getResourceStock('provisions'));
+    metricsRows.push(`<div class="pnl-item"><span>${L('Кофе и продукты на складе', 'Coffee & Food Stock')}</span><b>${food}</b></div>`);
+    metricsRows.push(`<div class="pnl-item"><span>${L('Скорость отдыха', 'Rest Speed')}</span><b>×${cfg.restSpeed[lvl]}</b></div>`);
+  }
+
+  // 2. Сотрудники этого здания (Дневная и Ночная смена)
+  const staffHtml = cfg.staffRole
+    ? `
+      <strong>${svgIcon('users', 14)} ${L('Персонал здания (2 смены по 12 часов)', 'Building Staff (Day / Night Shifts)')}</strong>
+      <div class="cards-stack">
+        ${buildShiftWorkerCardHtml(cfg.staffRole, 'day')}
+        ${buildShiftWorkerCardHtml(cfg.staffRole, 'night')}
+      </div>
+    `
+    : '';
+
+  // 3. Специальные действия здания
+  let specialHtml = '';
+  if (zoneId === 'fuel_station' || zoneId === 'car_wash' || zoneId === 'workshop' || zoneId === 'tire_center') {
+    const waitingCar = state.cars.find(
+      (c) =>
+        !c.tirePenaltyBreakdown &&
+        c.serviceTask?.zoneId === zoneId &&
+        c.serviceTask?.arrivedAtBay &&
+        (c.status === 'awaiting_manual' || c.serviceTask.pausedWorkerAway)
+    );
+    if (waitingCar) {
+      specialHtml += `
+        <button class="btn amber full" data-action="open-bay-minigame" data-car-id="${waitingCar.id}">
+          ${svgIcon('wrench', 15)} <span>${L('Подменить работника вручную', 'Cover Worker Manually')} (${escapeHtml(getCarDisplayName(waitingCar))})</span>
+        </button>
+      `;
+    }
+  }
+  if (zoneId === 'workshop' || zoneId === 'tire_center') {
+    const on = Boolean(state.plotOps?.seasonalTireOrder);
+    specialHtml += `
+      <div class="game-card">
+        <div class="card-top">
+          <div>
+            <strong>${L('Сезонный приказ переобувки', 'Seasonal Tire Swap Order')}</strong>
+            <div class="card-sub">${L('Автоматически переобувает машины, если на складе есть шины.', 'Auto-swaps seasonal tires when tires are in warehouse stock.')}</div>
+          </div>
+          <span class="pill ${on ? 'good' : 'warn'}">${on ? 'ВКЛ' : 'ВЫКЛ'}</span>
+        </div>
+        <button class="btn ${on ? 'emerald' : 'amber'} full" data-action="toggle-tire-order">
+          ${on ? L('Отключить авто-приказ', 'Disable Auto-Swap Order') : L('Включить авто-приказ переобувки', 'Enable Seasonal Swap Order')}
+        </button>
+      </div>
+    `;
+  }
+  if (zoneId === 'roadside_fuel' || zoneId === 'roadside_market') {
+    const resPct = state.plotOps?.roadsideReservePct ?? 30;
+    specialHtml += `
+      <div class="game-card">
+        <div class="card-top">
+          <strong>${L('Защитный резерв склада для парка', 'Fleet Reserve Threshold')}</strong>
+          <span id="lbl-reserve-pct" class="pill warn">${resPct}%</span>
+        </div>
+        <div class="card-sub">${L('Внешние клиенты с шоссе не забирают ресурс ниже этого остатка.', 'Highway clients stop buying if warehouse stock drops below this limit.')}</div>
+        <input type="range" class="ui-range" style="--pct:${(resPct / 80) * 100}%" min="0" max="80" step="5" value="${resPct}" data-action="roadside-reserve">
+      </div>
+    `;
+  }
+  if (zoneId === 'promo_plaza') {
+    const focus = state.plotOps?.promoFocus || 'balanced';
+    const modeBtns = CONFIG.PLOT_OPS.PROMO_MODES.map((m) => `
+      <button class="btn ${focus === m.id ? 'amber' : 'ghost'}" data-action="set-promo-focus" data-mode="${m.id}">${escapeHtml(L(m.ru, m.en))}</button>
+    `).join('');
+    specialHtml += `<div class="game-card"><div class="card-sub">${L('Акцент рекламы:', 'Promo Target:')}</div><div class="btn-row">${modeBtns}</div></div>`;
+  }
+  if (zoneId === 'dispatch_hub') {
+    const activeT = state.plotOps?.activeTender;
+    if (activeT) {
+      const tPct = Math.round((activeT.progress / Math.max(1, activeT.targetCount)) * 100);
+      specialHtml += `
+        <div class="game-card accent">
+          <div class="card-sub"><b>${escapeHtml(L(activeT.ru, activeT.en))}</b> · +${formatRubles(activeT.reward)}</div>
+          ${barHtml(tPct, 'good', `${activeT.progress}/${activeT.targetCount}`, `${Math.ceil(activeT.remainingHours)}ч`)}
+        </div>
+      `;
+    } else {
+      const offers = ensureTenderOffersPopulated();
+      specialHtml += `<div class="cards-stack">${offers.map((tnd) => `
+        <button class="btn ghost full" data-action="accept-tender" data-id="${tnd.id}">
+          <span>${escapeHtml(L(tnd.ru, tnd.en))}</span> <b>+${formatRubles(tnd.reward)}</b>
+        </button>
+      `).join('')}</div>`;
+    }
+  }
+  if (zoneId === 'logistics_depot') {
+    specialHtml += `
+      <div class="btn-row">
+        <button class="btn ghost" style="flex:1" data-action="sell-depot-surplus" data-res="fuel">${L('Продать 50% АИ-95', 'Sell 50% Fuel')}</button>
+        <button class="btn ghost" style="flex:1" data-action="sell-depot-surplus" data-res="energy">${L('Продать 50% EV', 'Sell 50% EV')}</button>
+      </div>
+    `;
+  }
+  if (zoneId === 'training_academy') {
+    const trainCost = CONFIG.ZONES.training_academy.trainCost[lvl] || 6500;
+    const drvCards = state.drivers.length
+      ? state.drivers.map((d) => `
+          <div class="pnl-item">
+            <span>${escapeHtml(d.name)} (${d.skill}★ · ${Number(d.rating).toFixed(2)})</span>
+            <button class="btn amber" data-action="train-driver" data-driver-id="${d.id}">${L('Обучить', 'Train')} (${formatRubles(trainCost)})</button>
+          </div>
+        `).join('')
+      : `<div class="card-sub">${L('Наймите водителей для обучения в Автошколе.', 'Hire drivers first to train them.')}</div>`;
+    specialHtml += `<div class="game-card"><strong>${L('Курсы повышения мастерства', 'Driver Training Courses')}</strong><div class="pnl-list">${drvCards}</div></div>`;
+  }
+
+  // 4. Улучшение и архитектура здания
+  let upgradeHtml = '';
+  if (z.isConstructing) {
+    const pct = Math.round((1 - z.buildRemainingSec / Math.max(1, z.buildTotalSec)) * 100);
+    upgradeHtml = `
+      ${barHtml(pct, 'warn', L('Строительство и расширение...', 'Building expansion...'), `${Math.ceil(z.buildRemainingSec)}s`)}
+      <button class="btn amber full" data-action="ad-speedup-build">${svgIcon('video', 14)} <span>${L('Ускорить стройку (Видео)', 'Finish Now (Video)')}</span></button>
+    `;
+  } else if (lvl >= cfg.maxLevel) {
+    upgradeHtml = `<span class="pill good">${svgIcon('check', 14)} ${L('Максимальный архитектурный уровень', 'Max Architectural Level')}</span>`;
+  } else {
+    upgradeHtml = `
+      <div class="game-card accent">
+        <strong>${L('Следующее расширение:', 'Next Expansion:')} ${L('Уровень', 'Level')} ${lvl + 1}</strong>
+        <div class="card-sub">${escapeHtml(nextVisual)}</div>
+        <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="upgrade-zone" data-zone="${zoneId}">
+          ${L('Модернизировать здание', 'Upgrade Building')} — ${formatRubles(check.cost || 0)}
+        </button>
+      </div>
+    `;
+  }
+
+  const brokenHtml = z.isBroken
+    ? `<button class="btn danger full" data-action="repair-station" data-zone-id="${zoneId}">${svgIcon('wrench', 15)} <span>${L('Авария станции — починить!', 'Station Broken — Repair!')}</span></button>`
+    : '';
+
+  return {
+    icon: 'building',
+    title: `${L(cfg.ru, cfg.en)} (${L('Ур.', 'Lvl')} ${lvl}/${cfg.maxLevel})`,
+    tabsHtml: '',
+    bodyHtml: `
+      <div class="game-card">
+        <div class="card-sub">${escapeHtml(L(cfg.descRu, cfg.descEn))}</div>
+        ${curVisual ? `<div class="card-sub" style="margin-top:4px;color:#fcd34d;"><b>${L('Архитектура:', 'Architecture:')}</b> ${escapeHtml(curVisual)}</div>` : ''}
+        <div class="pnl-list" style="margin-top:8px;">${metricsRows.join('')}</div>
+      </div>
+      ${brokenHtml}
+      ${specialHtml}
+      ${staffHtml}
+      ${upgradeHtml}
+    `
+  };
+}
+
+function buildSlotBuilderView() {
+  const slotId = getState().runtime.selectedSlotId;
+  const slotCfg = getSlotConfig(slotId);
+  if (!slotCfg) return buildGarageHubView();
+
+  const avail = getAvailableBuildingsForSlot(slotId);
+  const cards = avail.length
+    ? avail.map((zCfg) => {
+        const check = canBuildInSlot(slotId, zCfg.id);
+        return `
+          <div class="game-card accent">
+            <div class="card-top">
+              <div>
+                <div class="card-title-row">${zoneSvg(zCfg.id, 17)} <span>${escapeHtml(L(zCfg.ru, zCfg.en))}</span></div>
+                <div class="card-sub">${escapeHtml(L(zCfg.descRu, zCfg.descEn))}</div>
+                <div class="card-sub" style="color:#fcd34d;">${escapeHtml(L(zCfg.levelVisualRu?.[1] || '', zCfg.levelVisualEn?.[1] || ''))}</div>
+              </div>
+              <span class="price-tag">${formatRubles(zCfg.costs[0])}</span>
+            </div>
+            <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="build-in-slot" data-slot="${slotId}" data-zone="${zCfg.id}">
+              ${check.ok ? `${L('Построить здесь', 'Build Here')} — ${formatRubles(zCfg.costs[0])}` : escapeHtml(check.reason)}
+            </button>
+          </div>
+        `;
+      }).join('')
+    : `<div class="game-card"><div class="card-sub">${L('Все здания этого типа уже построены на вашей территории.', 'All buildings of this category are already built.')}</div></div>`;
+
+  return {
+    icon: 'land',
+    title: `${L('Застройка слота:', 'Build on Slot:')} ${L(slotCfg.ru, slotCfg.en)}`,
+    tabsHtml: '',
+    bodyHtml: `
+      <div class="card-sub">${slotCfg.slotType === 'roadside' ? L('Придорожная полоса с высоким потоком трафика шоссе.', 'Highway frontage slot with high traffic visibility.') : L('Внутренний дворовый сектор базы таксопарка.', 'Base courtyard slot for fleet operations.')}</div>
+      <div class="cards-stack">${cards}</div>
+    `
+  };
+}
+
+function buildLandBuyView() {
+  const sectorId = getState().runtime.selectedSectorId;
+  const cfg = CONFIG.LAND_SECTORS[sectorId];
+  if (!cfg) return buildGarageHubView();
+  const check = canBuyLandSector(sectorId);
+
+  return {
+    icon: 'land',
+    title: L(cfg.ru, cfg.en),
+    tabsHtml: '',
+    bodyHtml: `
+      <div class="game-card accent">
+        <div class="card-top">
+          <strong>${L('Расширение территории таксопарка', 'Expand Taxi Base Territory')}</strong>
+          <span class="price-tag">${formatRubles(cfg.cost)}</span>
+        </div>
+        <div class="card-sub">${escapeHtml(L(cfg.descRu, cfg.descEn))}</div>
+        <div class="pnl-list" style="margin-top:8px;">
+          <div class="pnl-item"><span>${L('Тип территории', 'Zone Type')}</span><b>${cfg.slotType === 'roadside' ? L('Придорожная (у шоссе)', 'Highway Frontage') : L('Дворовая (база)', 'Base Courtyard')}</b></div>
+          <div class="pnl-item"><span>${L('Слотов под здания', 'Build Slots')}</span><b>+${cfg.slotIds.length}</b></div>
+        </div>
+        <button class="btn amber full" style="margin-top:10px;" ${check.ok ? '' : 'disabled'} data-action="buy-land-sector" data-sector="${sectorId}">
+          ${check.ok ? `${L('Выкупить участок земли', 'Purchase Land Sector')} — ${formatRubles(cfg.cost)}` : escapeHtml(check.reason)}
+        </button>
+      </div>
+    `
+  };
+}
+
+// --- 5 ГЛАВНЫХ ХАБОВ КОНСОЛИ ---
 
 function buildGarageHubView() {
   const state = getState();
@@ -512,7 +1131,7 @@ function buildGarageHubView() {
         ${svgIcon('taxi', 14)} <span>${L('Гараж', 'Fleet')} (${state.cars.length}/${getParkingCapacity()})</span>
       </button>
       <button class="subtab-btn ${sub === 'zones' ? 'active' : ''}" data-action="hub-subtab" data-hub="garage" data-sub="zones">
-        ${svgIcon('building', 14)} <span>${L('Стройка базы', 'Base Zones')}</span>
+        ${svgIcon('land', 14)} <span>${L('Земля и Здания', 'Land & Buildings')}</span>
       </button>
       <button class="subtab-btn ${sub === 'market' ? 'active' : ''}" data-action="hub-subtab" data-hub="garage" data-sub="market">
         ${svgIcon('tag', 14)} <span>${L('Автосалон', 'Dealership')}</span>
@@ -521,6 +1140,7 @@ function buildGarageHubView() {
   `;
 
   if (sub === 'fleet') {
+    const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
     const cards = state.cars
       .map((car) => {
         const cls = getCarClassConfig(car.class);
@@ -528,24 +1148,25 @@ function buildGarageHubView() {
         const ev = isElectricCar(car);
         const sell = canSellCar(car.id);
         const tireChoice = selectedTireByCar[car.id] || car.tires.type;
+        const wrongTire = car.tires?.type !== reqTire;
 
         let statusHtml = `<span class="pill good">${L('На базе', 'Ready')}</span>`;
-        if (car.isBroken) statusHtml = `<span class="pill bad">${L('Поломка', 'Broken')}</span>`;
+        if (car.tirePenaltyBreakdown) {
+          const rem = Math.max(0, Math.ceil(car.hardLockRealSec || 0));
+          statusHtml = `<span class="pill bad">${L('Штраф шины', 'Tire Lock')} ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}</span>`;
+        } else if (car.isBroken) statusHtml = `<span class="pill bad">${L('Поломка', 'Broken')}</span>`;
         else if (car.status === 'on_trip') statusHtml = `<span class="pill comfort">${L('В рейсе', 'On Trip')}</span>`;
         else if (car.status === 'idle' && car.inCity) statusHtml = `<span class="pill good">${L('В городе', 'In City')}</span>`;
-        else if (
-          (car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') &&
-          !car.serviceTask?.arrivedAtBay
-        ) {
+        else if ((car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') && !car.serviceTask?.arrivedAtBay) {
           statusHtml = `<span class="pill warn">${L('Едет на пост', 'Driving to bay')}</span>`;
-        } else if (car.status === 'awaiting_manual') {
+        } else if (car.status === 'awaiting_manual' || car.serviceTask?.pausedWorkerAway) {
           statusHtml = `<button class="btn amber" data-action="open-bay-minigame" data-car-id="${car.id}">${L('Обслужить', 'Service')}</button>`;
         } else if (car.status === 'in_service' || car.status === 'in_repair') {
           statusHtml = `<span class="pill warn">${Math.ceil(car.serviceTask?.remainingSec || 0)}s</span>`;
         }
 
         return `
-          <div class="game-card ${car.isBroken ? 'broken' : ''}">
+          <div class="game-card ${car.isBroken || wrongTire ? 'broken' : ''}">
             <div class="card-top">
               <div>
                 <div class="card-title-row">
@@ -553,6 +1174,7 @@ function buildGarageHubView() {
                   <span>${escapeHtml(getCarDisplayName(car))}</span>
                 </div>
                 <div class="card-sub">${L('Экипаж:', 'Crew:')} <b>${drv ? escapeHtml(drv.name) : L('Свободна', 'Unassigned')}</b> · ${formatNumber(car.mileage)} ${L('км', 'km')}</div>
+                <div class="card-sub">${L('Шины:', 'Tires:')} <b style="color:${wrongTire ? '#fca5a5' : '#6ee7b7'}">${getTireName(car.tires.type)}</b> (${Math.round(car.tires.condition)}%)</div>
               </div>
               ${statusHtml}
             </div>
@@ -563,15 +1185,14 @@ function buildGarageHubView() {
               <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="refuel">${svgIcon(ev ? 'bolt' : 'fuel', 14)} <span>${L('ТРК', 'Fuel')}</span></button>
               <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="wash">${svgIcon('droplet', 14)} <span>${L('Мойка', 'Wash')}</span></button>
               <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="maintenance">${svgIcon('wrench', 14)} <span>${car.isBroken ? L('Ремонт', 'Repair') : L('ТО', 'Service')}</span></button>
-              <button class="btn amber" data-action="drive-this-car" data-car-id="${car.id}">${svgIcon('beacon', 14)} <span>${L('Сесть за руль', 'Drive')}</span></button>
+              <button class="btn amber" data-action="drive-this-car" data-car-id="${car.id}">${svgIcon('beacon', 14)} <span>${L('За руль', 'Drive')}</span></button>
             </div>
             <div class="btn-row">
               <select class="ui-select" style="flex:1" data-action="pick-tire" data-car-id="${car.id}" aria-label="${L('Тип шин', 'Tire Type')}">
-                <option value="allseason" ${tireChoice === 'allseason' ? 'selected' : ''}>${getTireName('allseason')}</option>
-                <option value="winter" ${tireChoice === 'winter' ? 'selected' : ''}>${getTireName('winter')}</option>
                 <option value="summer" ${tireChoice === 'summer' ? 'selected' : ''}>${getTireName('summer')}</option>
+                <option value="winter" ${tireChoice === 'winter' ? 'selected' : ''}>${getTireName('winter')}</option>
               </select>
-              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="tire_change">${svgIcon('tire', 14)} <span>${L('Шины', 'Swap')}</span></button>
+              <button class="btn ${wrongTire ? 'amber' : 'ghost'}" data-action="send-car-bay" data-car-id="${car.id}" data-service="tire_change">${svgIcon('tire', 14)} <span>${L('Переобуть', 'Swap Tires')}</span></button>
               <button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>
             </div>
           </div>
@@ -584,99 +1205,65 @@ function buildGarageHubView() {
 
   if (sub === 'zones') {
     const speedup = hasAnyActiveConstruction()
-      ? `<button class="btn ad-hero-cta full" data-action="ad-speedup-build">${svgIcon('video', 15)} <span>${L('Пропустить стройку мгновенно (Видео)', 'Skip Construction Instantly (Video)')}</span></button>`
+      ? `<button class="btn ad-hero-cta full" data-action="ad-speedup-build">${svgIcon('video', 15)} <span>${L('Завершить стройку мгновенно (Видео)', 'Skip Construction Instantly (Video)')}</span></button>`
       : '';
 
-    const cards = Object.values(CONFIG.ZONES)
+    const sectorsHtml = Object.values(CONFIG.LAND_SECTORS).map((sec) => {
+      const owned = Boolean(state.landSectors?.[sec.id]);
+      const check = canBuyLandSector(sec.id);
+      const freeSlotId = sec.slotIds.find((sid) => !state.buildSlots?.[sid]?.buildingId);
+      return `
+        <div class="game-card ${owned ? 'accent' : ''}">
+          <div class="card-top">
+            <div>
+              <div class="card-title-row">${svgIcon('land', 16)} <span>${escapeHtml(L(sec.ru, sec.en))}</span></div>
+              <div class="card-sub">${escapeHtml(L(sec.descRu, sec.descEn))}</div>
+            </div>
+            <span class="pill ${owned ? 'good' : 'warn'}">${owned ? L('Куплено', 'Owned') : formatRubles(sec.cost)}</span>
+          </div>
+          ${
+            owned
+              ? (freeSlotId
+                  ? `<button class="btn amber full" data-action="open-slot-build" data-slot="${freeSlotId}">${L('Построить на свободном слоте', 'Build on Open Slot')}</button>`
+                  : `<span class="pill good">${L('Все слоты сектора застроены', 'All sector slots built')}</span>`)
+              : `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="buy-land-sector" data-sector="${sec.id}">${L('Выкупить территорию', 'Buy Land')} — ${formatRubles(sec.cost)}</button>`
+          }
+        </div>
+      `;
+    }).join('');
+
+    const builtHtml = Object.values(CONFIG.ZONES)
+      .filter((cfg) => (state.zones[cfg.id]?.level || 0) >= 1 || state.zones[cfg.id]?.isConstructing)
       .map((cfg) => {
         const z = state.zones[cfg.id];
-        const lvl = z.level || 0;
-        const check = canUpgradeZone(cfg.id);
-
-        let actionHtml = '';
-        if (z.isConstructing) {
-          const pct = Math.round((1 - z.buildRemainingSec / Math.max(1, z.buildTotalSec)) * 100);
-          actionHtml = `
-            ${barHtml(pct, 'warn', L('Монтаж конструкции...', 'Building...'), `${Math.ceil(z.buildRemainingSec)}s`)}
-            <button class="btn amber full" data-action="ad-speedup-build">${svgIcon('video', 14)} <span>${L('Завершить стройку за видео', 'Finish Now (Video)')}</span></button>
-          `;
-        } else if (lvl >= cfg.maxLevel) {
-          actionHtml = `<span class="pill good">${svgIcon('check', 13)} ${L('Максимальный уровень', 'Max Level')}</span>`;
-        } else {
-          const lbl = lvl === 0 ? L('Выкупить и возвести', 'Unlock & Build') : `${L('Модернизировать до Ур.', 'Upgrade to Lvl')} ${lvl + 1}`;
-          actionHtml = `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="upgrade-zone" data-zone="${cfg.id}">${lbl} — ${formatRubles(check.cost || 0)}</button>`;
-        }
-
-        const brokenHtml = z.isBroken
-          ? `<button class="btn danger full" data-action="repair-station" data-zone-id="${cfg.id}">${svgIcon('wrench', 14)} <span>${L('Станция сломана — починить (мини-игра)', 'Station broken — Repair now')}</span></button>`
-          : '';
-
-        let plotControlHtml = '';
-        if (lvl >= 1 && !z.isConstructing) {
-          if (cfg.id === 'driver_cafe') {
-            const cStock = Math.round(state.plotOps?.cafeStock || 0);
-            const refillCost = Math.max(150, Math.round((100 - cStock) * CONFIG.PLOT_OPS.CAFE_REFILL_COST_PER_PCT));
-            plotControlHtml = `
-              ${barHtml(cStock, cStock > 25 ? 'good' : 'bad', L('Кофе и обеды водителям', 'Cafe Food & Coffee'), `${cStock}%`)}
-              <button class="btn ${cStock < 40 ? 'amber' : 'ghost'} full" ${cStock >= 99 || state.money < refillCost ? 'disabled' : ''} data-action="refill-cafe">
-                ${svgIcon('coffee', 14)} <span>${cStock >= 99 ? L('Запасы кафе полные', 'Cafe stocked') : `${L('Закупить продукты до 100%', 'Restock to 100%')} — ${formatRubles(refillCost)}`}</span>
-              </button>
-            `;
-          } else if (cfg.id === 'promo_plaza') {
-            const focus = state.plotOps?.promoFocus || 'balanced';
-            const modeBtns = CONFIG.PLOT_OPS.PROMO_MODES.map((m) => `
-              <button class="btn ${focus === m.id ? 'amber' : 'ghost'}" data-action="set-promo-focus" data-mode="${m.id}">${escapeHtml(L(m.ru, m.en))}</button>
-            `).join('');
-            plotControlHtml = `
-              <div class="card-sub">${L('Акцент рекламы (+35% к заказам класса):', 'Ad target (+35% class demand):')}</div>
-              <div class="btn-row">${modeBtns}</div>
-            `;
-          } else if (cfg.id === 'dispatch_hub') {
-            const activeT = state.plotOps?.activeTender;
-            if (activeT) {
-              const tPct = Math.round((activeT.progress / Math.max(1, activeT.targetCount)) * 100);
-              plotControlHtml = `
-                <div class="card-sub"><b>${escapeHtml(L(activeT.ru, activeT.en))}</b> · +${formatRubles(activeT.reward)}</div>
-                ${barHtml(tPct, 'good', `${activeT.progress}/${activeT.targetCount}`, `${Math.ceil(activeT.remainingHours)}${L('ч ост.', 'h left')}`)}
-              `;
-            } else {
-              const offers = ensureTenderOffersPopulated();
-              plotControlHtml = offers.map((tnd) => `
-                <button class="btn ghost full" data-action="accept-tender" data-id="${tnd.id}">
-                  <span>${escapeHtml(L(tnd.ru, tnd.en))}</span> <b>+${formatRubles(tnd.reward)}</b>
-                </button>
-              `).join('');
-            }
-          } else if (cfg.id === 'logistics_depot') {
-            const fPrice = getMarketResourceUnitCost('fuel');
-            const ePrice = getMarketResourceUnitCost('energy');
-            plotControlHtml = `
-              <div class="btn-row">
-                <button class="btn ghost" style="flex:1" data-action="sell-depot-surplus" data-res="fuel">${L('Продать 50% АИ-95', 'Sell 50% Fuel')} (~${Math.round(fPrice * CONFIG.PLOT_OPS.DEPOT_SELL_FACTOR)}₽)</button>
-                <button class="btn ghost" style="flex:1" data-action="sell-depot-surplus" data-res="energy">${L('Продать 50% EV', 'Sell 50% EV')} (~${Math.round(ePrice * CONFIG.PLOT_OPS.DEPOT_SELL_FACTOR)}₽)</button>
-              </div>
-            `;
-          }
-        }
-
         return `
-          <div class="game-card ${z.isBroken ? 'broken' : lvl > 0 ? 'accent' : ''}">
+          <div class="game-card ${z.isBroken ? 'broken' : 'accent'}">
             <div class="card-top">
               <div>
                 <div class="card-title-row">${zoneSvg(cfg.id, 17)} <span>${escapeHtml(L(cfg.ru, cfg.en))}</span></div>
-                <div class="card-sub">${escapeHtml(L(cfg.descRu, cfg.descEn))}</div>
+                <div class="card-sub">${escapeHtml(L(cfg.levelVisualRu?.[z.level] || cfg.descRu, cfg.levelVisualEn?.[z.level] || cfg.descEn))}</div>
               </div>
-              <span class="pill ${lvl > 0 ? 'good' : 'warn'}">${lvl}/${cfg.maxLevel}</span>
+              <span class="pill good">${z.level}/${cfg.maxLevel}</span>
             </div>
-            ${brokenHtml}
-            ${plotControlHtml}
-            ${actionHtml}
+            <button class="btn ghost full" data-action="inspect-building" data-zone="${cfg.id}">
+              ${svgIcon('settings', 14)} <span>${L('Открыть меню здания и персонала', 'Open Building & Staff Menu')}</span>
+            </button>
           </div>
         `;
-      })
-      .join('');
+      }).join('');
 
-    return { icon: 'building', title: L('Застройка территории', 'Base Architecture'), tabsHtml, bodyHtml: `${speedup}<div class="cards-stack">${cards}</div>` };
+    return {
+      icon: 'land',
+      title: L('Земля и Постройки базы', 'Territory & Buildings'),
+      tabsHtml,
+      bodyHtml: `
+        ${speedup}
+        <strong>${L('Построенные здания (нажмите или кликните в 3D)', 'Active Buildings (or click in 3D)')}</strong>
+        <div class="cards-stack">${builtHtml}</div>
+        <strong>${L('Участки земли для покупки и застройки', 'Land Expansion Sectors')}</strong>
+        <div class="cards-stack">${sectorsHtml}</div>
+      `
+    };
   }
 
   // sub === 'market'
@@ -705,6 +1292,7 @@ function buildGarageHubView() {
   const newCards = CONFIG.CARS.CATALOG.map((item) => {
     const check = canBuyNewCar(item.key);
     const cls = getCarClassConfig(item.carClass);
+    const effPrice = getEffectiveNewCarPrice(item.price);
     return `
       <div class="game-card accent">
         <div class="card-top">
@@ -712,7 +1300,7 @@ function buildGarageHubView() {
             <div class="card-title-row"><span class="pill ${item.carClass}">${L(cls.ru, cls.en)}</span> <span>${escapeHtml(L(item.ru, item.en))}</span></div>
             <div class="card-sub">100% · ${L('Содержание', 'Upkeep')} ${formatRubles(cls.dailyUpkeep)}/${L('дн', 'd')}</div>
           </div>
-          <span class="price-tag">${formatRubles(item.price)}</span>
+          <span class="price-tag">${formatRubles(effPrice)}</span>
         </div>
         <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="buy-new-car" data-key="${item.key}">
           ${check.ok ? L('Купить из салона', 'Buy New') : escapeHtml(check.reason)}
@@ -750,8 +1338,18 @@ function buildSupplyHubView() {
   `;
 
   if (sub === 'warehouse') {
+    const activeTier = state.plotOps?.selectedSupplierTier || 'standard';
+    const tierBtns = Object.values(CONFIG.WAREHOUSE.SUPPLIER_TIERS)
+      .map((t) => `<button class="btn ${activeTier === t.id ? 'amber' : 'ghost'}" style="flex:1" data-action="set-supplier-tier" data-tier="${t.id}">${escapeHtml(L(t.ru, t.en))}</button>`)
+      .join('');
+    const tierInfo = getSupplierTierConfig(activeTier);
+
     const transit = state.warehouse.deliveries
-      .map((d) => `<span class="pill warn">${svgIcon('supply', 12)} +${formatDecimal(d.amount, 1)} (${Math.ceil(d.remainingSec)}s)</span>`)
+      .map((d) =>
+        d.status === 'awaiting_receive'
+          ? `<button class="btn amber" data-action="open-waybill" data-id="${d.id}">${svgIcon('box', 13)} <span>${L('Принять накладную', 'Sign Waybill')} (+${formatDecimal(d.amount, 1)})</span></button>`
+          : `<span class="pill warn">${svgIcon('supply', 12)} +${formatDecimal(d.amount, 1)} (${Math.ceil(d.remainingSec)}s)</span>`
+      )
       .join(' ');
 
     const cards = Object.values(CONFIG.WAREHOUSE.RESOURCES)
@@ -763,7 +1361,6 @@ function buildSupplyHubView() {
         const maxLvl = CONFIG.WAREHOUSE.STORAGE_UPGRADES.MAX_LEVEL;
         const upgCost = getWarehouseUpgradeCost(res.id);
         const marketUnit = getMarketResourceUnitCost(res.id);
-        const marketContractor = getMarketContractorUnitCost(res.id);
         const marketPct = Math.round((getMarketResourceMultiplier(res.id) - 1) * 100);
         const marketCls = marketPct > 12 ? 'surge' : marketPct < -12 ? 'deal' : '';
         const marketBadge = marketPct !== 0
@@ -771,7 +1368,7 @@ function buildSupplyHubView() {
           : '';
 
         const btns = CONFIG.WAREHOUSE.BATCHES.map((b) => {
-          const prev = previewSupplyOrder(res.id, b.id);
+          const prev = previewSupplyOrder(res.id, b.id, activeTier);
           return `
             <button class="btn ${b.id === 'full' ? 'amber' : ''}" ${prev.ok ? '' : 'disabled'} data-action="order-supply" data-res="${res.id}" data-batch="${b.id}">
               ${L(b.ru.split(' ')[0], b.en.split(' ')[0])} ${prev.amount ? `(+${formatDecimal(prev.amount, 1)} · ${formatRubles(prev.cost)})` : ''}
@@ -786,12 +1383,12 @@ function buildSupplyHubView() {
             </button>`;
 
         return `
-          <div class="game-card">
+          <div class="game-card ${pct <= 15 ? 'broken' : ''}">
             <div class="card-top">
               <div class="card-title-row">${resourceSvg(res.id, 16)} <span>${escapeHtml(L(res.ru, res.en))}</span> ${marketBadge}</div>
               <span><b>${formatNumber(cur)} / ${formatNumber(cap)}</b> ${L(res.unitRu, res.unitEn)}</span>
             </div>
-            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Рынок:', 'Market:')} ${marketUnit} ₽`, `${L('Подрядчик:', 'Emergency:')} ${marketContractor} ₽`)}
+            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Рынок:', 'Market:')} ${marketUnit} ₽`, `${L('Уровень:', 'Storage:')} ${sLvl}/${maxLvl}`)}
             <div class="btn-row">${btns}</div>
             ${upgradeBtnHtml}
           </div>
@@ -801,10 +1398,15 @@ function buildSupplyHubView() {
 
     return {
       icon: 'supply',
-      title: L('Снабжение базы', 'Base Logistics'),
+      title: L('Снабжение 7 ресурсов', 'Base Supply (7 Resources)'),
       tabsHtml,
       bodyHtml: `
-        <button class="btn emerald full" data-action="ad-supply-drop">${svgIcon('video', 15)} <span>${L('Пополнить все резервуары +50% (Видео)', 'Restock All Tanks +50% (Video)')}</span></button>
+        <div class="game-card accent">
+          <strong>${L('Качество поставщика (влияет на цену, износ и оценку)', 'Supplier Quality Tier')}</strong>
+          <div class="btn-row" style="margin-top:6px;">${tierBtns}</div>
+          <div class="card-sub" style="margin-top:4px;">${escapeHtml(L(tierInfo.descRu, tierInfo.descEn))}</div>
+        </div>
+        <button class="btn emerald full" data-action="ad-supply-drop">${svgIcon('video', 15)} <span>${L('Экстренно пополнить склад +50% (Видео)', 'Emergency Restock +50% (Video)')}</span></button>
         ${transit ? `<div class="btn-row">${transit}</div>` : ''}
         <div class="cards-stack">${cards}</div>
       `
@@ -812,7 +1414,7 @@ function buildSupplyHubView() {
   }
 
   const pnl = getDailyPnLSummary(state.dailyStats);
-  const maxBar = Math.max(500, ...pnl.hourlyNet.map((v) => Math.abs(v)));
+  const maxBar = Math.max(1000, ...pnl.hourlyNet.map((v) => Math.abs(v)));
   const bars = pnl.hourlyNet
     .map((v, h) => {
       const pct = Math.max(4, Math.round((Math.abs(v) / maxBar) * 100));
@@ -829,12 +1431,14 @@ function buildSupplyHubView() {
         <div class="pnl-list">
           <div class="pnl-item"><span>${L('Выручка с рейсов', 'Ride Revenue')} (${pnl.ordersCompleted})</span><b style="color:#6ee7b7">+${formatRubles(pnl.revenue)}</b></div>
           <div class="pnl-item"><span>${L('Чаевые водителям', 'Driver Tips')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.tips)}</b></div>
-          <div class="pnl-item"><span>${L('Сеть филиалов', 'Branch Income')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.branchIncome)}</b></div>
-          <div class="pnl-item"><span>${L('Контракты и бонусы', 'Contracts & Interest')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.bonuses)}</b></div>
-          <div class="pnl-item"><span>${L('Снабжение ГСМ, EV и расходники', 'Supplies & Energy')}</span><b style="color:#fca5a5">−${formatRubles(pnl.fuel + pnl.supplies + pnl.wash + pnl.repairs)}</b></div>
-          <div class="pnl-item"><span>${L('Фонд оплаты труда', 'Staff & Driver Payroll')}</span><b style="color:#fca5a5">−${formatRubles(pnl.salaries)}</b></div>
-          <div class="pnl-item"><span>${L('Оплата штрафов ГИБДД', 'Traffic Fines Paid')}</span><b style="color:#fca5a5">−${formatRubles(pnl.fines)}</b></div>
-          <div class="pnl-item"><span>${L('Содержание автопарка', 'Fleet Daily Upkeep')}</span><b style="color:#fca5a5">−${formatRubles(pnl.upkeep)}</b></div>
+          <div class="pnl-item"><span>${L('Придорожный бизнес', 'Roadside Income')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.roadsideIncome)}</b></div>
+          <div class="pnl-item"><span>${L('Сеть и бонусы', 'Branches & Bonuses')}</span><b style="color:#6ee7b7">+${formatRubles(pnl.branchIncome + pnl.bonuses)}</b></div>
+          <div class="pnl-item"><span>${L('Зарплаты водителей', 'Driver Salaries')}</span><b style="color:#fca5a5">−${formatRubles(pnl.driverSalaries)}</b></div>
+          <div class="pnl-item"><span>${L('Зарплаты смен базы', 'Base Shift Staff')}</span><b style="color:#fca5a5">−${formatRubles(pnl.staffSalaries)}</b></div>
+          <div class="pnl-item"><span>${L('Топливо и заряд EV', 'Fuel & EV')}</span><b style="color:#fca5a5">−${formatRubles(pnl.fuel)}</b></div>
+          <div class="pnl-item"><span>${L('Расходники склада', 'Consumables')}</span><b style="color:#fca5a5">−${formatRubles(pnl.consumables)}</b></div>
+          <div class="pnl-item"><span>${L('Штрафы и пени', 'Fines & Penalties')}</span><b style="color:#fca5a5">−${formatRubles(pnl.fines + pnl.finePenalties)}</b></div>
+          <div class="pnl-item"><span>${L('Содержание и ремонты', 'Upkeep & Repairs')}</span><b style="color:#fca5a5">−${formatRubles(pnl.upkeep + pnl.repairs)}</b></div>
           <div class="pnl-item total"><span>${L('Операционная прибыль', 'Operating Profit')}</span><b>${formatRubles(pnl.operatingProfit)}</b></div>
         </div>
         <div class="hourly-chart">${bars}</div>
@@ -850,7 +1454,7 @@ function buildStaffHubView() {
   const tabsHtml = `
     <div class="console-tabs">
       <button class="subtab-btn ${sub === 'specialists' ? 'active' : ''}" data-action="hub-subtab" data-hub="staff" data-sub="specialists">
-        ${svgIcon('wrench', 14)} <span>${L('Авто-посты', 'Station Staff')}</span>
+        ${svgIcon('wrench', 14)} <span>${L('Смены постов', 'Post Shifts')}</span>
       </button>
       <button class="subtab-btn ${sub === 'drivers' ? 'active' : ''}" data-action="hub-subtab" data-hub="staff" data-sub="drivers">
         ${svgIcon('users', 14)} <span>${L('Водители', 'Drivers')} (${state.drivers.length})</span>
@@ -862,37 +1466,22 @@ function buildStaffHubView() {
   `;
 
   if (sub === 'specialists') {
-    const roleIcons = { fueler: 'fuel', washer: 'droplet', mechanic: 'wrench', dispatcher: 'radar' };
     const cards = Object.values(CONFIG.STAFF_ROLES)
-      .map((role) => {
-        const lvl = getStaffLevel(role.id);
-        const sObj = state.staff[role.id];
-        const check = canUpgradeStaffRole(role.id);
-        const curWage = Math.round(
-          role.hourlyWage * (lvl > 0 ? 1 + (lvl - 1) * 0.35 : 1) * (sObj?.salaryBonusMult || 1.0)
-        );
-        return `
-          <div class="game-card ${lvl > 0 ? 'accent' : ''}">
-            <div class="card-top">
-              <div>
-                <div class="card-title-row">${svgIcon(roleIcons[role.id] || 'users', 16)} <span>${escapeHtml(L(role.ru, role.en))}</span></div>
-                <div class="card-sub">${escapeHtml(L(role.descRu, role.descEn))} · ${L('Ставка:', 'Wage:')} <b>${formatRubles(curWage)}/${L('ч', 'h')}</b></div>
-              </div>
-              <span class="pill ${lvl > 0 ? 'good' : 'warn'}">${lvl === 0 ? L('Ручной пост', 'Manual') : `${lvl}★`}</span>
+      .map((role) => `
+        <div class="game-card">
+          <div class="card-top">
+            <div>
+              <strong>${escapeHtml(L(role.ru, role.en))}</strong>
+              <div class="card-sub">${escapeHtml(L(role.descRu, role.descEn))}</div>
             </div>
-            ${
-              lvl >= 3
-                ? `<span class="pill good">${svgIcon('check', 13)} ${L('Мастер смены 3★', 'Master 3★')}</span>`
-                : `<button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="upgrade-staff" data-role="${role.id}">
-                    ${lvl === 0 ? L('Нанять на пост', 'Hire Specialist') : L('Повысить разряд', 'Promote')} — ${formatRubles(check.cost || 0)}
-                  </button>`
-            }
           </div>
-        `;
-      })
+          ${buildShiftWorkerCardHtml(role.id, 'day')}
+          ${buildShiftWorkerCardHtml(role.id, 'night')}
+        </div>
+      `)
       .join('');
 
-    return { icon: 'users', title: L('Сотрудники и Автоматизация', 'Staff & Automation'), tabsHtml, bodyHtml: `<div class="cards-stack">${cards}</div>` };
+    return { icon: 'users', title: L('Персонал смен (День / Ночь)', 'Shift Staff (Day / Night)'), tabsHtml, bodyHtml: `<div class="cards-stack">${cards}</div>` };
   }
 
   if (sub === 'drivers') {
@@ -908,6 +1497,7 @@ function buildStaffHubView() {
         const finePct = Math.round(calculateDriverFineChance(drvRating, false) * 100);
         const unpaidDrvFines = getUnpaidFinesForDriver(d.id).length;
         const suspended = isDriverSuspendedByFines(d.id);
+        const dailyPayEst = Math.round(d.salaryPerHour * 16);
         return `
           <div class="game-card ${suspended ? 'broken' : ''}">
             <div class="card-top">
@@ -916,7 +1506,7 @@ function buildStaffHubView() {
                   <strong>${escapeHtml(d.name)}</strong>
                   <span class="pill ${ratingCls}">★ ${drvRating.toFixed(2)}</span>
                 </div>
-                <div class="card-sub">${L('Класс', 'Skill')} ${d.skill}★ · ${formatRubles(d.salaryPerHour)}/${L('ч', 'h')} · ${L('Риск штрафа:', 'Fine risk:')} <b>${finePct}%</b></div>
+                <div class="card-sub">${L('Класс', 'Skill')} ${d.skill}★ · <b>${formatRubles(d.salaryPerHour)}/${L('ч', 'h')}</b> (~${formatRubles(dailyPayEst)}/${L('дн', 'd')}) · ${L('Штраф:', 'Fine:')} ${finePct}%</div>
                 <div class="card-sub">${L('Штрафы:', 'Fines:')} ${d.finesCount || 0} (${L('к оплате:', 'unpaid:')} ${unpaidDrvFines}) · ${L('Чаевые:', 'Tips:')} +${formatRubles(d.tipsEarned || 0)}</div>
               </div>
               <span class="pill ${suspended ? 'bad' : d.status === 'working' ? 'good' : 'warn'}">${suspended ? L('ОТСТРАНЁН', 'SUSPENDED') : d.status}</span>
@@ -943,9 +1533,6 @@ function buildStaffHubView() {
         const candRating = Number(c.rating || (2.5 + c.skill * 0.38));
         const ratingCls = candRating >= 4.4 ? 'good' : candRating >= 3.6 ? 'warn' : 'bad';
         const finePct = Math.round(calculateDriverFineChance(candRating, false) * 100);
-        const styleHint = candRating >= 4.2
-          ? L('Чаевые от клиентов, редкие штрафы', 'Earns tips, rare fines')
-          : L('Высокий риск штрафов ГИБДД!', 'High traffic fine risk!');
         return `
           <div class="game-card">
             <div class="card-top">
@@ -954,8 +1541,8 @@ function buildStaffHubView() {
                   <strong>${escapeHtml(c.name)}</strong>
                   <span class="pill ${ratingCls}">★ ${candRating.toFixed(2)}</span>
                 </div>
-                <div class="card-sub">${L('Навык', 'Skill')} ${c.skill}★ · ${L('Вежл.', 'Polite')} ${c.politeness}★ · ${formatRubles(c.baseSalaryPerHour)}/${L('ч', 'h')}</div>
-                <div class="card-sub">${L('Штраф/рейс:', 'Fine/trip:')} ${finePct}% · ${styleHint}</div>
+                <div class="card-sub">${L('Навык', 'Skill')} ${c.skill}★ · ${L('Вежл.', 'Polite')} ${c.politeness}★ · <b>${formatRubles(c.baseSalaryPerHour)}/${L('ч', 'h')}</b> (~${formatRubles(c.baseSalaryPerHour * 16)}/${L('дн', 'd')})</div>
+                <div class="card-sub">${L('Риск штрафа/рейс:', 'Fine risk:')} ${finePct}%</div>
               </div>
               <span class="price-tag">${formatRubles(c.hireCost)}</span>
             </div>
@@ -1065,12 +1652,12 @@ function buildEmpireHubView() {
     const commPct = Math.round(((comm - 15) / 20) * 100);
 
     const strategyHint = compSummary.marginWarning
-      ? L('Топливо подорожало, а ваши тарифы заметно ниже рынка — повышайте цены, чтобы не возить в убыток!', 'Fuel surged while your tariffs are low — raise fares to protect margins!')
+      ? L('Топливо подорожало, а ваши тарифы заметно ниже рынка — повышайте цены!', 'Fuel surged while tariffs are low — raise fares!')
       : compSummary.diffPct > 12
-        ? L('Ваш ценник заметно выше конкурентов — часть клиентов уходит к соперникам!', 'Your fares are well above rivals — orders are flowing to competitors!')
+        ? L('Ваш ценник выше конкурентов — часть клиентов уходит к соперникам.', 'Your fares are above rivals — orders go to competitors.')
         : compSummary.diffPct < -8
-          ? L('Вы дешевле конкурентов — поток заказов повышен!', 'You are undercutting rivals — boosted order demand!')
-          : L('Тарифы в балансе с конкурентами города.', 'Your fares match the current competitor average.');
+          ? L('Вы дешевле конкурентов — поток заказов повышен!', 'You undercut rivals — boosted demand!')
+          : L('Тарифы в балансе с конкурентами города.', 'Your fares match competitor average.');
 
     const sliders = ['economy', 'comfort', 'electro', 'business']
       .map((clsId) => {
@@ -1092,14 +1679,14 @@ function buildEmpireHubView() {
               <strong><span class="pill ${clsId}">${L(cls.ru, cls.en)}</span> <span id="lbl-rate-${clsId}">${effRate} ₽/${L('км', 'km')}</span></strong>
               <div class="btn-row">${cmpBadge}<span id="lbl-off-${clsId}" class="pill ${offset > 20 ? 'warn' : 'good'}">${offset >= 0 ? `+${offset}%` : `${offset}%`}</span></div>
             </div>
-            <label class="card-sub" for="rng-${clsId}">${L('Тариф (−30%..+60%) · Ставка конкурентов:', 'Tariff (−30%..+60%) · Rivals:')} <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b></label>
+            <label class="card-sub" for="rng-${clsId}">${L('Тариф (−30%..+60%) · Конкуренты:', 'Tariff (−30%..+60%) · Rivals:')} <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b></label>
             <div class="range-stepper">
-              <button class="btn ghost stepper-btn" data-action="step-price-offset" data-class="${clsId}" data-delta="-5" aria-label="${L('Уменьшить тариф', 'Decrease tariff')}">−</button>
+              <button class="btn ghost stepper-btn" data-action="step-price-offset" data-class="${clsId}" data-delta="-5">−</button>
               <div class="range-wrap">
                 <input id="rng-${clsId}" class="ui-range" style="--pct:${pct}%" type="range" min="-30" max="60" step="5" value="${offset}" data-action="price-offset" data-class="${clsId}">
                 <div class="range-ticks"><span>−30%</span><span>0%</span><span>+60%</span></div>
               </div>
-              <button class="btn amber stepper-btn" data-action="step-price-offset" data-class="${clsId}" data-delta="5" aria-label="${L('Увеличить тариф', 'Increase tariff')}">+</button>
+              <button class="btn amber stepper-btn" data-action="step-price-offset" data-class="${clsId}" data-delta="5">+</button>
             </div>
           </div>
         `;
@@ -1126,12 +1713,12 @@ function buildEmpireHubView() {
             <span id="lbl-comm-val" class="pill warn">${comm}%</span>
           </div>
           <div class="range-stepper">
-            <button class="btn ghost stepper-btn" data-action="step-commission" data-delta="-1" aria-label="${L('Снизить комиссию', 'Decrease commission')}">−</button>
+            <button class="btn ghost stepper-btn" data-action="step-commission" data-delta="-1">−</button>
             <div class="range-wrap">
               <input id="rng-comm" class="ui-range" style="--pct:${commPct}%" type="range" min="15" max="35" step="1" value="${comm}" data-action="park-commission">
               <div class="range-ticks"><span>15%</span><span>25%</span><span>35%</span></div>
             </div>
-            <button class="btn amber stepper-btn" data-action="step-commission" data-delta="1" aria-label="${L('Повысить комиссию', 'Increase commission')}">+</button>
+            <button class="btn amber stepper-btn" data-action="step-commission" data-delta="1">+</button>
           </div>
           <div class="card-sub">${L('Спрос против конкурентов:', 'Demand vs competitors:')} <b id="lbl-demand-mult">×${demandMult.toFixed(2)}</b></div>
         </div>
@@ -1199,7 +1786,7 @@ function buildEmpireHubView() {
         <div class="game-card accent">
           <div class="card-top">
             <div>
-              <strong>${L('Депозит (+4% каждые сутки)', 'Deposit (+4% daily)')}</strong>
+              <strong>${L('Депозит (+3.5% каждые сутки)', 'Deposit (+3.5% daily)')}</strong>
               <div class="card-sub">${L('Начисление в 00:00', 'Credited at midnight')}</div>
             </div>
             <span class="price-tag">${formatRubles(state.bank.depositBalance)}</span>
@@ -1210,7 +1797,6 @@ function buildEmpireHubView() {
             <button class="btn emerald" data-action="bank-withdraw">${L('Снять всё', 'Withdraw All')}</button>
           </div>
         </div>
-        <div class="card-sub">${L('Развитие парка строится на собственной прибыли, депозитах и управлении тарифами (кредиты отключены).', 'Grow through earnings, deposits & tariff strategy (loans are disabled).')}</div>
       `
     };
   }
@@ -1259,7 +1845,7 @@ function buildEmpireHubView() {
     };
   }
 
-  // sub === 'rank' (Яны, Лидерборд, Достижения, Язык, Облако)
+  // sub === 'rank'
   const iapCards = CONFIG.IAP_PRODUCTS.map((p) => {
     const owned =
       !p.consumable &&
@@ -1286,8 +1872,6 @@ function buildEmpireHubView() {
   }).join('');
 
   const lb = buildDisplayLeaderboardEntries();
-  const myRowIdx = lb.entries.findIndex((e) => e.isCurrentUser);
-  const aboveRow = myRowIdx > 0 ? lb.entries[myRowIdx - 1] : null;
   const lbRows = lb.entries
     .map((e) => {
       const rankCls = e.rank <= 3 ? `r${e.rank}` : '';
@@ -1303,10 +1887,6 @@ function buildEmpireHubView() {
     })
     .join('');
 
-  const lbHint = aboveRow
-    ? L(`До ${aboveRow.rank}-го места (${aboveRow.name}): +${formatRubles(Math.max(1, aboveRow.score - calculateParkValuation() + 1))}`, `To reach #${aboveRow.rank} (${aboveRow.name}): +${formatRubles(Math.max(1, aboveRow.score - calculateParkValuation() + 1))}`)
-    : L('Вы на 1-м месте среди всех таксопарков!', 'You are #1 across all taxi fleets!');
-
   const auth = state.runtime.auth;
   return {
     icon: 'trophy',
@@ -1317,12 +1897,10 @@ function buildEmpireHubView() {
         <div class="card-top">
           <div>
             <strong>${svgIcon('trophy', 15)} ${L('Таблица рейтинга таксопарков', 'Fleet Valuation Leaderboard')}</strong>
-            <div class="card-sub">${lb.isLiveSdk ? L('Мировой топ Яндекс Игр', 'Live Yandex Games Global Top') : L('Городская лига + ваш текущий капитал', 'City League + your live valuation')}</div>
           </div>
           <button class="btn ghost" data-action="refresh-lb">${L('Обновить', 'Refresh')}</button>
         </div>
         <div class="lb-table">${lbRows}</div>
-        <div class="card-sub">${escapeHtml(lbHint)}</div>
       </div>
 
       <div class="btn-row">
@@ -1355,19 +1933,16 @@ function buildEmpireHubView() {
 function buildOrdersHubView() {
   const state = getState();
   const mult = getTotalRevenueMultiplier();
-  const opCfg = CONFIG.STAFF_ROLES.dispatcher;
-  const opCost = opCfg.costs[0];
-  const autoUnlocked = isAutoDispatchUnlocked();
+  const dispStatus = getActiveShiftStatus('dispatcher');
   const autoActive = isAutoDispatchActive();
 
-  const autoCardHtml = autoUnlocked
+  const autoCardHtml = dispStatus.isHired
     ? `
       <div class="game-card accent">
         <div class="card-top">
-          <div class="card-title-row">${svgIcon('radar', 16)} <span>${escapeHtml(L(opCfg.ru, opCfg.en))}</span></div>
-          <span class="pill ${autoActive ? 'good' : 'warn'}">${autoActive ? L('АВТО ВКЛ', 'AUTO ON') : L('ПАУЗА', 'OFF')}</span>
+          <div class="card-title-row">${svgIcon('radar', 16)} <span>${L('Оператор эфира', 'Radio Operator')} (${dispStatus.level}★)</span></div>
+          <span class="pill ${dispStatus.isOnBreak ? 'bad' : autoActive ? 'good' : 'warn'}">${dispStatus.isOnBreak ? getBreakReasonLabel(dispStatus.breakKind) : autoActive ? L('АВТО ВКЛ', 'AUTO ON') : L('ПАУЗА', 'OFF')}</span>
         </div>
-        <div class="card-sub">${L('Водители сами берут заказы и не возвращаются зря в парк до ТО/отдыха.', 'Drivers chain orders in city and return only for service or rest.')}</div>
         <button class="btn ${autoActive ? 'emerald' : 'amber'} full" data-action="toggle-auto-dispatch">
           ${autoActive ? L('Поставить автоприём на паузу', 'Pause Operator') : L('Включить автоприём оператора', 'Resume Operator')}
         </button>
@@ -1377,14 +1952,10 @@ function buildOrdersHubView() {
       <div class="game-card">
         <div class="card-top">
           <div>
-            <div class="card-title-row">${svgIcon('radar', 16)} <span>${escapeHtml(L(opCfg.ru, opCfg.en))}</span></div>
-            <div class="card-sub">${L('Без оператора заказы назначаются вручную, а водители возвращаются после каждого рейса.', 'Without Operator orders are manual & drivers return after every trip.')} · ${formatRubles(opCfg.hourlyWage)}/${L('ч', 'h')}</div>
+            <div class="card-title-row">${svgIcon('radar', 16)} <span>${L('Оператор эфира не нанят на смену', 'No Radio Operator on Shift')}</span></div>
+            <div class="card-sub">${L('Постройте IT-Диспетчерскую на купленном слоте и наймите Дневную/Ночную смену.', 'Build IT Dispatch Center on a bought slot and hire Day/Night shift.')}</div>
           </div>
-          <span class="pill warn">${formatRubles(opCost)}</span>
         </div>
-        <button class="btn amber full" ${state.money >= opCost ? '' : 'disabled'} data-action="upgrade-staff" data-role="dispatcher">
-          ${L('Нанять оператора', 'Hire Operator')} — ${formatRubles(opCost)}
-        </button>
       </div>
     `;
 
@@ -1445,20 +2016,21 @@ function buildFinesHubView() {
   const state = getState();
   const fines = [...(state.fines || [])].sort((a, b) => Number(isFineOverdue(b)) - Number(isFineOverdue(a)));
   const totalDue = getTotalUnpaidFinesAmount();
+  const totalPen = getTotalUnpaidFinePenaltiesAmount();
   const paidCount = state.lifetimeStats.finesPaidCount || 0;
-  const paidTotal = state.lifetimeStats.finesPaidTotal || 0;
+  const paidTotal = (state.lifetimeStats.finesPaidTotal || 0) + (state.lifetimeStats.finePenaltiesPaidTotal || 0);
 
   const summaryHtml = `
     <div class="game-card ${fines.length > 0 ? 'broken' : 'accent'}">
       <div class="card-top">
         <div>
-          <strong>${L('Постановления ГИБДД к оплате', 'Pending Traffic Fines')}</strong>
-          <div class="card-sub">${L('Водители с низким рейтингом нарушают чаще; отличники приносят чаевые и реже получают штрафы. 3 штрафа или просрочка 2+ дня отстраняют водителя.', 'Low-rated drivers get more fines; high-rated drivers bring tips & fewer fines. 3+ fines or 2d overdue suspend the driver.')}</div>
+          <strong>${L('Постановления ГИБДД и Пени', 'Traffic Fines & Late Penalties')}</strong>
+          <div class="card-sub">${L('1 день без пеней, далее +20%/сутки! На 4-й день просрочки — принудительное списание приставами и штраф к рейтингу.', '1 grace day, then +20%/day penalty! Day 4 overdue triggers bailiff seizure & rating loss.')}</div>
         </div>
         <span class="pill ${fines.length > 0 ? 'bad' : 'good'}">${fines.length} ${L('шт.', 'pcs')}</span>
       </div>
       <div class="pnl-list">
-        <div class="pnl-item"><span>${L('К оплате сейчас', 'Total Due')}</span><b style="color:${totalDue > 0 ? '#fca5a5' : '#6ee7b7'}">${formatRubles(totalDue)}</b></div>
+        <div class="pnl-item"><span>${L('К оплате сейчас (в т.ч. пени)', 'Total Due (incl. penalties)')}</span><b style="color:${totalDue > 0 ? '#fca5a5' : '#6ee7b7'}">${formatRubles(totalDue)} (${formatRubles(totalPen)} ${L('пени', 'pen.')})</b></div>
         <div class="pnl-item"><span>${L('Оплачено за всё время', 'Paid Lifetime')} (${paidCount})</span><b>${formatRubles(paidTotal)}</b></div>
       </div>
     </div>
@@ -1468,6 +2040,7 @@ function buildFinesHubView() {
     ? fines
         .map((f) => {
           const overdue = isFineOverdue(f);
+          const penAmt = f.penaltyAmount || 0;
           const article = getLang() === 'en' ? f.articleEn : f.articleRu;
           const carTitle = getLang() === 'en' ? f.carNameEn || f.carName : f.carName;
           return `
@@ -1475,11 +2048,11 @@ function buildFinesHubView() {
               <div class="card-top">
                 <div>
                   <div class="card-title-row">
-                    <span class="pill ${overdue ? 'bad' : 'warn'}">${overdue ? L('ПРОСРОЧЕН', 'OVERDUE') : L('НЕ ОПЛАЧЕН', 'UNPAID')}</span>
+                    <span class="pill ${overdue ? 'bad' : 'warn'}">${overdue ? L(`ПРОСРОЧЕН (${f.overdueDays || 1}д)`, `OVERDUE (${f.overdueDays || 1}d)`) : L('НЕ ОПЛАЧЕН', 'UNPAID')}</span>
                     <span>${escapeHtml(f.protocolNo)}</span>
                   </div>
-                  <div class="card-sub"><b>${escapeHtml(f.driverName)}</b> (★ ${Number(f.driverRating || 3.5).toFixed(2)}) · ${escapeHtml(carTitle)} [${escapeHtml(f.carPlate)}]</div>
-                  <div class="card-sub">${escapeHtml(article)} · ${L('День', 'Day')} ${f.day}, ${escapeHtml(f.timeStr)}</div>
+                  <div class="card-sub"><b>${escapeHtml(f.driverName)}</b> · ${escapeHtml(carTitle)} [${escapeHtml(f.carPlate)}]</div>
+                  <div class="card-sub">${escapeHtml(article)} · ${L('День', 'Day')} ${f.day}${penAmt > 0 ? ` · <b>${L('Пени:', 'Penalty:')} +${formatRubles(penAmt)}</b>` : ''}</div>
                 </div>
                 <span class="price-tag" style="color:#fca5a5">${formatRubles(f.amount)}</span>
               </div>
@@ -1493,13 +2066,12 @@ function buildFinesHubView() {
     : `
       <div class="game-card">
         <div class="card-title-row">${svgIcon('check', 16)} <span>${L('Неоплаченных штрафов нет', 'No unpaid traffic fines')}</span></div>
-        <div class="card-sub">${L('Новые постановления будут появляться здесь, если водитель попадёт под камеру на линии.', 'New citations will appear here whenever a driver commits a road violation.')}</div>
       </div>
     `;
 
   return {
     icon: 'document',
-    title: L('Штрафы ГИБДД и Подпись', 'Traffic Fines Registry'),
+    title: L('Штрафы ГИБДД и Пени', 'Traffic Fines Registry'),
     tabsHtml: '',
     bodyHtml: `${summaryHtml}<div class="cards-stack">${listHtml}</div>`
   };
@@ -1523,6 +2095,9 @@ export function renderSideConsole() {
 
   let view = null;
   switch (hubId) {
+    case 'building': view = buildBuildingInspectorView(); break;
+    case 'slot_build': view = buildSlotBuilderView(); break;
+    case 'land_buy': view = buildLandBuyView(); break;
     case 'garage': view = buildGarageHubView(); break;
     case 'supply': view = buildSupplyHubView(); break;
     case 'staff': view = buildStaffHubView(); break;
@@ -1532,7 +2107,7 @@ export function renderSideConsole() {
     default: view = buildGarageHubView(); break;
   }
 
-  const sub = runtime.modalSubTab[hubId] || '';
+  const sub = runtime.modalSubTab[hubId] || runtime.selectedBuildingId || runtime.selectedSlotId || runtime.selectedSectorId || '';
   const nextKey = `${hubId}:${sub}`;
   const headHtml = `<h2>${svgIcon(view.icon, 18)} <span>${escapeHtml(view.title)}</span></h2><button class="icon-ctrl-btn" data-action="close-console" aria-label="${L('Свернуть консоль', 'Close Console')}">${svgIcon('close', 16)}</button>`;
   const tabsHtml = view.tabsHtml || '';
@@ -1601,11 +2176,6 @@ function handleQuestCardShortcut() {
     openMiniGameForWaitingCar(waitingArrived.id);
     return;
   }
-  const waitingInTransit = state.cars.find((c) => c.status === 'awaiting_manual' && c.serviceTask && !c.serviceTask.arrivedAtBay);
-  if (waitingInTransit && (quest.id === 'q1_refuel' || quest.id === 'q2_wash')) {
-    showToast(L('Машина едет на пост — дождитесь подъезда', 'Car is driving to bay — wait for arrival'), 'warn');
-    return;
-  }
 
   if (quest.id.includes('operator') || quest.id.includes('staff')) setActiveModal('staff', 'specialists');
   else if (quest.id.includes('research')) setActiveModal('staff', 'research');
@@ -1647,6 +2217,83 @@ function setupUiEvents() {
     const action = el.getAttribute('data-action');
 
     switch (action) {
+      case 'close-day-summary':
+        playSfx('click');
+        setDaySummaryReport(null);
+        setPauseReason('dayReport', false);
+        saveGame({ flushCloud: false });
+        renderDaySummaryOverlay();
+        renderHudAll();
+        break;
+      case 'open-waybill':
+        openWaybillModal(el.getAttribute('data-id'));
+        renderWaybillOverlay();
+        break;
+      case 'close-waybill':
+        playSfx('click');
+        setPendingWaybill(null);
+        renderWaybillOverlay();
+        break;
+      case 'confirm-waybill': {
+        const res = confirmReceiveDelivery(el.getAttribute('data-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        renderWaybillOverlay();
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'inspect-building':
+        playSfx('click');
+        setSelectedBuilding(el.getAttribute('data-zone'));
+        break;
+      case 'open-slot-build':
+        playSfx('click');
+        setSelectedSlot(el.getAttribute('data-slot'));
+        break;
+      case 'build-in-slot': {
+        const res = startBuildInSlot(el.getAttribute('data-slot'), el.getAttribute('data-zone'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        else setSelectedBuilding(el.getAttribute('data-zone'));
+        consoleDirty = true;
+        break;
+      }
+      case 'buy-land-sector': {
+        const res = buyLandSector(el.getAttribute('data-sector'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        else setActiveModal('garage', 'zones');
+        consoleDirty = true;
+        break;
+      }
+      case 'upgrade-staff-shift': {
+        const res = upgradeStaffShift(el.getAttribute('data-role'), el.getAttribute('data-shift'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'set-supplier-tier':
+        playSfx('click');
+        setSelectedSupplierTier(el.getAttribute('data-tier'));
+        consoleDirty = true;
+        break;
+      case 'toggle-tire-order':
+        toggleSeasonalTireOrder();
+        consoleDirty = true;
+        break;
+      case 'train-driver': {
+        const res = trainDriverInAcademy(el.getAttribute('data-driver-id'));
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'resolve-incident':
+        resolveDirectorIncident(Number(el.getAttribute('data-idx')));
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      case 'unfreeze-aggregator':
+        unfreezeAggregatorByDirector();
+        renderHudAll();
+        break;
       case 'open-hub': {
         const hub = el.getAttribute('data-hub');
         const sub = el.getAttribute('data-sub');
@@ -1738,7 +2385,7 @@ function setupUiEvents() {
       case 'send-car-bay': {
         const carId = el.getAttribute('data-car-id');
         const srv = el.getAttribute('data-service');
-        const res = sendCarToBay(carId, srv, srv === 'tire_change' ? selectedTireByCar[carId] || 'winter' : null);
+        const res = sendCarToBay(carId, srv, srv === 'tire_change' ? selectedTireByCar[carId] || getRequiredTireTypeForSeason() : null);
         if (!res.ok) showToast(res.reason, 'warn');
         else showToast(L('Машина направлена на пост — дождитесь подъезда', 'Car heading to bay — wait for arrival'), 'good');
         consoleDirty = true;
@@ -1765,9 +2412,6 @@ function setupUiEvents() {
       case 'accept-order': {
         const res = acceptOrderById(el.getAttribute('data-order-id'), { manualClick: true });
         if (!res.ok) showToast(res.reason, 'warn');
-        else if (res.awaitingDeparture) {
-          showToast(L('Такси выезжает на трассу — заказ начнётся после выезда', 'Taxi departing — ride begins once off-site'), 'good');
-        }
         renderHudAll();
         consoleDirty = true;
         break;
@@ -1779,12 +2423,6 @@ function setupUiEvents() {
         break;
       case 'upgrade-warehouse': {
         const res = upgradeWarehouseStorage(el.getAttribute('data-res'));
-        if (!res.ok) showToast(res.reason, 'warn');
-        consoleDirty = true;
-        break;
-      }
-      case 'refill-cafe': {
-        const res = refillDriverCafe(1.0);
         if (!res.ok) showToast(res.reason, 'warn');
         consoleDirty = true;
         break;
@@ -1832,19 +2470,14 @@ function setupUiEvents() {
         consoleDirty = true;
         break;
       case 'order-supply': {
-        const res = placeSupplyOrder(el.getAttribute('data-res'), el.getAttribute('data-batch'));
+        const tier = getState().plotOps?.selectedSupplierTier || 'standard';
+        const res = placeSupplyOrder(el.getAttribute('data-res'), el.getAttribute('data-batch'), tier);
         if (!res.ok) showToast(res.reason, 'warn');
         consoleDirty = true;
         break;
       }
       case 'buy-research': {
         const res = buyResearchUpgrade(el.getAttribute('data-id'));
-        if (!res.ok) showToast(res.reason, 'warn');
-        consoleDirty = true;
-        break;
-      }
-      case 'upgrade-staff': {
-        const res = upgradeStaffRole(el.getAttribute('data-role'));
         if (!res.ok) showToast(res.reason, 'warn');
         consoleDirty = true;
         break;
@@ -1973,6 +2606,8 @@ function setupUiEvents() {
         await saveGame({ flushCloud: false });
         renderHudAll();
         renderSideConsole();
+        renderDaySummaryOverlay();
+        renderWaybillOverlay();
         break;
       case 'toggle-low-gfx':
         updateSettings({ lowGraphics: !getState().settings.lowGraphics });
@@ -2001,7 +2636,13 @@ function setupUiEvents() {
   document.addEventListener('input', (e) => {
     const t = e.target;
     const act = t.getAttribute('data-action');
-    if (act === 'price-offset') {
+    if (act === 'roadside-reserve') {
+      const val = Number(t.value);
+      setRoadsideReservePct(val);
+      t.style.setProperty('--pct', `${(val / 80) * 100}%`);
+      const lbl = document.getElementById('lbl-reserve-pct');
+      if (lbl) lbl.textContent = `${val}%`;
+    } else if (act === 'price-offset') {
       const clsId = t.getAttribute('data-class');
       const val = Number(t.value);
       setClassFareOffset(clsId, val);
@@ -2030,7 +2671,7 @@ function setupUiEvents() {
   document.addEventListener('change', (e) => {
     const t = e.target;
     const act = t.getAttribute('data-action');
-    if (act === 'price-offset' || act === 'park-commission') {
+    if (act === 'price-offset' || act === 'park-commission' || act === 'roadside-reserve') {
       renderSideConsole();
     } else if (act === 'pick-tire') {
       selectedTireByCar[t.getAttribute('data-car-id')] = t.value;
@@ -2047,6 +2688,31 @@ export function initUi() {
   subscribe('modal_changed', () => {
     renderHudAll();
     renderSideConsole();
+  });
+
+  subscribe('day_summary_changed', () => {
+    renderDaySummaryOverlay();
+    renderHudAll();
+  });
+
+  subscribe('waybill_changed', () => {
+    renderWaybillOverlay();
+    renderHudAll();
+  });
+
+  subscribe('director_changed', () => {
+    renderHudAll();
+    consoleDirty = true;
+  });
+
+  subscribe('staff_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
+  });
+
+  subscribe('zones_changed', () => {
+    consoleDirty = true;
+    renderHudAll();
   });
 
   subscribe('orders_changed', () => {
@@ -2104,20 +2770,22 @@ export function initUi() {
 
   subscribe('season_changed', ({ seasonIndex }) => {
     const s = getCurrentSeasonConfig(seasonIndex);
-    const tip = s.id === 'winter'
-      ? L('Наступила зима — переобуйте авто в зимние шины!', 'Winter arrived — equip winter tires!')
-      : `${L('Новый сезон:', 'New season:')} ${L(s.ru, s.en)}`;
-    showToast(tip, s.id === 'winter' ? 'warn' : 'good');
+    const reqLbl = s.requiredTire === 'winter' ? L('Зимние шины', 'Winter tires') : L('Летние шины', 'Summer tires');
+    showToast(L(`Новый сезон: ${s.ru}! Требуются ${reqLbl}!`, `New season: ${s.en}! Equip ${reqLbl}!`), 'warn');
     renderHudAll();
   });
 
   onLangChange(() => {
     renderHudAll();
     renderSideConsole();
+    renderDaySummaryOverlay();
+    renderWaybillOverlay();
   });
 
   renderHudAll();
   renderSideConsole();
+  renderDaySummaryOverlay();
+  renderWaybillOverlay();
 }
 
 export function tickUi(realDtSec) {

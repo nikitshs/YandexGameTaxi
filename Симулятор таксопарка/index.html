@@ -30,25 +30,28 @@
 
   <!-- Авторский интерфейс «Бортовой пульт и Таксометр» -->
   <div class="cockpit-ui">
-    <!-- Сверху по центру: единая капсула телеметрии таксометра и коробки скоростей времени -->
     <header id="telemetry-pod" class="telemetry-pod" role="banner"></header>
-
-    <!-- Слева: выезжающая боковая консоль управления без затемнения 3D-сцены -->
     <aside id="side-console" class="side-console" aria-label="Консоль управления таксопарком"></aside>
-
-    <!-- Справа: живая лента рации заказов и текущей цели парка -->
     <aside id="dispatch-feed" class="dispatch-feed" aria-label="Рация эфира и цель парка"></aside>
 
-    <!-- Срочное предупреждение о требовании повышения зарплаты -->
+    <!-- Срочные предупреждения: инциденты директора, шины, повышение ЗП -->
+    <div id="tire-warning-banner" class="tire-warning-banner" role="alert"></div>
+    <div id="incident-alert-banner" class="incident-alert-banner" role="alert" aria-live="assertive"></div>
     <div id="raise-alert-banner" class="raise-alert-banner" role="alert" aria-live="assertive"></div>
 
-    <!-- Снизу: круговые приборные датчики склада + автомобильный Док из 6 хабов с центральной шашкой «НА ЛИНИЮ» -->
+    <!-- Снизу: круговые приборные датчики 7 расходников + Док хабов -->
     <div class="cockpit-bottom">
       <div id="bay-alert-pill" class="bay-alert-pill"></div>
       <div id="instrument-gauges" class="instrument-gauges" role="region" aria-label="Приборные датчики склада"></div>
       <nav id="cockpit-dock" class="cockpit-dock" aria-label="Главные разделы парка"></nav>
     </div>
   </div>
+
+  <!-- Полноэкранный отчёт «Итоги дня» ровно в 00:00 (на паузе) -->
+  <div id="day-summary-overlay" class="day-summary-overlay" style="display:none;"></div>
+
+  <!-- Оверлей ручной приёмки груза и подписания накладной -->
+  <div id="waybill-overlay" class="waybill-overlay" style="display:none;"></div>
 
   <!-- Приборный оверлей тактильных мини-механик на постах -->
   <div id="minigame-overlay" class="minigame-overlay" style="display:none;"></div>

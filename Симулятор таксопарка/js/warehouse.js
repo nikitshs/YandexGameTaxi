@@ -1,5 +1,6 @@
 // js/warehouse.js
-// Склад 5 ресурсов базы (Бензин, Заряд EV, Автохимия, Запчасти, Шины), доставка бензовозом/фургоном и солнечная генерация
+// Склад 7 ресурсов базы, 3 уровня качества поставщиков, плавный расход зданий,
+// ручная приёмка прибывших грузовиков снабжения (без бесконечного авто-подрядчика)
 
 import { CONFIG } from './config.js';
 import {
@@ -8,31 +9,46 @@ import {
   clamp,
   adjustMoney,
   pushFloatingFeedback,
+  setPendingWaybill,
   emitEvent
 } from './state.js';
 import { L, formatNumber, formatDecimal } from './i18n.js';
 import { playSfx } from './audio.js';
 import {
   getMarketResourceMultiplier,
-  getMarketResourceUnitCost,
-  getMarketContractorUnitCost
+  getMarketResourceUnitCost
 } from './market.js';
 
-let autoRestockCheckSec = 0;
+let lowStockAlertAcc = 0;
 
 export function getResourceConfig(resId) {
   return CONFIG.WAREHOUSE.RESOURCES[resId] || null;
+}
+
+export function getSupplierTierConfig(tierId = null) {
+  const chosen = tierId || getState().plotOps?.selectedSupplierTier || 'standard';
+  return CONFIG.WAREHOUSE.SUPPLIER_TIERS[chosen] || CONFIG.WAREHOUSE.SUPPLIER_TIERS.standard;
+}
+
+export function setSelectedSupplierTier(tierId) {
+  if (!CONFIG.WAREHOUSE.SUPPLIER_TIERS[tierId]) return;
+  getState().plotOps.selectedSupplierTier = tierId;
+  emitEvent('warehouse_changed', getState().warehouse);
 }
 
 export function getWarehouseStorageLevel(resId) {
   return Math.max(1, Number(getState().warehouse.levels?.[resId]) || 1);
 }
 
+export function getResourceQualityScore(resId) {
+  return clamp(Number(getState().warehouse.quality?.[resId]) || 1.0, 0.72, 1.25);
+}
+
 export function getWarehouseUpgradeCost(resId) {
   const up = CONFIG.WAREHOUSE.STORAGE_UPGRADES;
   const lvl = getWarehouseStorageLevel(resId);
   if (lvl >= up.MAX_LEVEL) return 0;
-  const base = up.BASE_COSTS[resId] || 15000;
+  const base = up.BASE_COSTS[resId] || 20000;
   return Math.round(base * Math.pow(up.COST_MULT, lvl - 1));
 }
 
@@ -55,7 +71,7 @@ export function upgradeWarehouseStorage(resId) {
   state.warehouse.levels[resId] = lvl + 1;
   playSfx('service_done');
   pushFloatingFeedback({
-    text: `${cfg.icon} ${L('Склад расширен', 'Storage upgraded')} (${L('Ур.', 'Lvl')} ${lvl + 1})`,
+    text: `${L('Склад расширен', 'Storage upgraded')} (${L('Ур.', 'Lvl')} ${lvl + 1})`,
     subtext: `−${formatNumber(cost)} ₽`,
     color: '#4ade80'
   });
@@ -97,15 +113,19 @@ export function getPendingDeliveryAmount(resId) {
     .reduce((sum, d) => sum + d.amount, 0);
 }
 
-export function getWholesaleDiscountRatio() {
-  const state = getState();
-  return state.research.bulk_contracts ? 0.18 : 0.0;
+export function getAwaitingReceiveDeliveries() {
+  return (getState().warehouse.deliveries || []).filter((d) => d.status === 'awaiting_receive');
 }
 
-export function previewSupplyOrder(resId, batchId = 'medium') {
+export function getWholesaleDiscountRatio() {
+  return getState().research.bulk_contracts ? 0.18 : 0.0;
+}
+
+export function previewSupplyOrder(resId, batchId = 'medium', tierId = null) {
   const state = getState();
   const cfg = getResourceConfig(resId);
   const batch = CONFIG.WAREHOUSE.BATCHES.find((b) => b.id === batchId) || CONFIG.WAREHOUSE.BATCHES[1];
+  const tier = getSupplierTierConfig(tierId);
   if (!cfg) return { ok: false, reason: L('Ресурс не найден', 'Resource not found') };
 
   const cap = getResourceCapacity(resId);
@@ -118,7 +138,7 @@ export function previewSupplyOrder(resId, batchId = 'medium') {
       ok: false,
       amount: 0,
       cost: 0,
-      reason: L('Склад уже заполнен (или едет доставка)', 'Storage full (or truck in transit)')
+      reason: L('Склад уже полон (или едет доставка)', 'Storage full (or truck waiting)')
     };
   }
 
@@ -127,18 +147,24 @@ export function previewSupplyOrder(resId, batchId = 'medium') {
 
   const researchDisc = getWholesaleDiscountRatio();
   const marketUnit = getMarketResourceUnitCost(resId);
-  const unitPrice = marketUnit * (1 - batch.discount) * (1 - researchDisc);
-  const cost = Math.max(50, Math.round(amount * unitPrice));
+  const unitPrice = marketUnit * tier.costMult * (1 - batch.discount) * (1 - researchDisc);
+  const cost = Math.max(60, Math.round(amount * unitPrice));
   const marketMult = getMarketResourceMultiplier(resId);
+
+  const towingLvl = state.zones.towing_depot?.level || 0;
+  const towMult = CONFIG.ZONES.towing_depot.deliverySpeedMult[towingLvl] || 1.0;
+  const autoLogMult = state.research.auto_logistics ? 0.85 : 1.0;
+  const deliverySec = Math.max(6, Math.round(batch.deliverySec * tier.deliveryMult * towMult * autoLogMult));
 
   if (state.money < cost) {
     return {
       ok: false,
       amount,
       cost,
-      unitPrice: marketUnit,
+      unitPrice: Math.round(unitPrice),
       marketMult,
-      deliverySec: batch.deliverySec,
+      deliverySec,
+      tierId: tier.id,
       reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`)
     };
   }
@@ -147,32 +173,34 @@ export function previewSupplyOrder(resId, batchId = 'medium') {
     ok: true,
     amount,
     cost,
-    unitPrice: marketUnit,
+    unitPrice: Math.round(unitPrice),
     marketMult,
-    deliverySec: batch.deliverySec,
+    deliverySec,
+    tierId: tier.id,
     reason: ''
   };
 }
 
-export function placeSupplyOrder(resId, batchId = 'medium', { silent = false } = {}) {
-  const check = previewSupplyOrder(resId, batchId);
+export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { silent = false } = {}) {
+  const check = previewSupplyOrder(resId, batchId, tierId);
   if (!check.ok) return check;
 
   const state = getState();
   const cfg = getResourceConfig(resId);
+  const category = resId === 'fuel' || resId === 'energy' ? 'fuel' : 'consumables';
 
-  adjustMoney(-check.cost, resId === 'fuel' || resId === 'energy' ? 'fuel' : 'supplies', {
-    resId,
-    amount: check.amount
-  });
+  adjustMoney(-check.cost, category, { resId, amount: check.amount, tierId: check.tierId });
 
   const delivery = {
     id: generateId('dlv'),
     resourceId: resId,
-    isTanker: resId === 'fuel',
+    tierId: check.tierId,
+    isTanker: resId === 'fuel' || resId === 'oil',
     amount: check.amount,
+    cost: check.cost,
     remainingSec: check.deliverySec,
-    totalSec: check.deliverySec
+    totalSec: check.deliverySec,
+    status: 'in_transit' // in_transit | awaiting_receive
   };
 
   state.warehouse.deliveries.push(delivery);
@@ -181,7 +209,7 @@ export function placeSupplyOrder(resId, batchId = 'medium', { silent = false } =
   if (!silent) {
     playSfx('horn');
     pushFloatingFeedback({
-      text: `${cfg.icon} ${L('Выехал снабженец', 'Supply truck dispatched')}: +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`,
+      text: `${L('Выехал снабженец:', 'Supply truck dispatched:')} +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`,
       subtext: `−${formatNumber(check.cost)} ₽`,
       color: '#38bdf8'
     });
@@ -191,37 +219,79 @@ export function placeSupplyOrder(resId, batchId = 'medium', { silent = false } =
   return { ok: true, delivery, cost: check.cost };
 }
 
-// Списывает ресурс со склада; если на складе не хватает — докупает недостачу у внешнего подрядчика по повышенной цене
-export function consumeWarehouseResource(resId, neededAmount, moneyCategory = 'supplies') {
+// Ручная приёмка груза и подписание накладной (обязательно против AFK)
+export function openWaybillModal(deliveryId) {
+  const d = (getState().warehouse.deliveries || []).find((x) => x.id === deliveryId && x.status === 'awaiting_receive');
+  if (!d) return false;
+  setPendingWaybill(d.id);
+  playSfx('click');
+  return true;
+}
+
+export function confirmReceiveDelivery(deliveryId) {
+  const state = getState();
+  const idx = (state.warehouse.deliveries || []).findIndex((d) => d.id === deliveryId);
+  if (idx === -1) return { ok: false, reason: L('Накладная не найдена', 'Waybill not found') };
+
+  const d = state.warehouse.deliveries[idx];
+  state.warehouse.deliveries.splice(idx, 1);
+
+  const cap = getResourceCapacity(d.resourceId);
+  const prevStock = getResourceStock(d.resourceId);
+  const nextStock = Math.min(cap, Math.round((prevStock + d.amount) * 100) / 100);
+  const added = Math.max(0, nextStock - prevStock);
+
+  const tierCfg = getSupplierTierConfig(d.tierId || 'standard');
+  const prevQuality = getResourceQualityScore(d.resourceId);
+  const blendedQuality = (prevStock * prevQuality + added * tierCfg.qualityScore) / Math.max(0.1, prevStock + added);
+
+  state.warehouse.stock[d.resourceId] = nextStock;
+  state.warehouse.quality = state.warehouse.quality || {};
+  state.warehouse.quality[d.resourceId] = Math.round(clamp(blendedQuality, 0.72, 1.25) * 100) / 100;
+  if (state.warehouse.lowAlertSent) state.warehouse.lowAlertSent[d.resourceId] = false;
+
+  if (state.runtime.pendingWaybillId === deliveryId) {
+    setPendingWaybill(null);
+  }
+
+  const cfg = getResourceConfig(d.resourceId);
+  playSfx('service_done');
+  pushFloatingFeedback({
+    text: `+${formatDecimal(added, 1)} ${L(cfg.unitRu, cfg.unitEn)} ${L('принято на склад!', 'received!')}`,
+    subtext: L(cfg.ru, cfg.en),
+    color: '#4ade80',
+    worldPos: { x: -12, y: 0, z: -6 }
+  });
+  emitEvent('warehouse_changed', state.warehouse);
+  return { ok: true, added, resourceId: d.resourceId };
+}
+
+// Строгое списание со склада: если ресурса не хватает, возвращает shortage > 0 (никакой авто-покупки подрядчиком)
+export function tryConsumeWarehouseResource(resId, neededAmount) {
   const state = getState();
   const cfg = getResourceConfig(resId);
   if (!cfg || neededAmount <= 0) {
-    return { fromStock: 0, fromContractor: 0, contractorCost: 0 };
+    return { consumed: 0, shortage: 0, quality: 1.0 };
   }
 
   const available = getResourceStock(resId);
-  const fromStock = Math.min(available, neededAmount);
-  const missing = Math.max(0, neededAmount - fromStock);
-
-  state.warehouse.stock[resId] = Math.round((available - fromStock) * 10) / 10;
-
-  let contractorCost = 0;
-  if (missing > 0) {
-    const rawContractor = Math.round(missing * getMarketContractorUnitCost(resId));
-    contractorCost = Math.min(state.money, rawContractor);
-    if (contractorCost > 0) {
-      adjustMoney(-contractorCost, moneyCategory, { contractorFallback: true, resId });
-    }
-  }
+  const consumed = Math.min(available, neededAmount);
+  const shortage = Math.max(0, neededAmount - consumed);
+  const nextVal = Math.max(0, Math.round((available - consumed) * 100) / 100);
+  state.warehouse.stock[resId] = nextVal;
 
   emitEvent('warehouse_changed', state.warehouse);
-  return { fromStock, fromContractor: missing, contractorCost };
+  return {
+    consumed,
+    shortage,
+    quality: getResourceQualityScore(resId)
+  };
 }
 
 export function sellDepotSurplus(resId, ratio = 0.5) {
   const state = getState();
   if ((state.zones.logistics_depot?.level || 0) < 1) {
-    return { ok: false, reason: L('Сначала постройте Склад и СЭС', 'Build Depot & Solar first') };
+    return { ok: false, reason: L('Сначала постройте Склад и СЭС', 'Build Logistics Depot first') };
   }
   if (resId !== 'fuel' && resId !== 'energy') {
     return { ok: false, reason: L('На биржу продаются только топливо и EV', 'Only fuel and EV energy can be sold') };
@@ -240,7 +310,7 @@ export function sellDepotSurplus(resId, ratio = 0.5) {
   const cfg = getResourceConfig(resId);
   playSfx('cash');
   pushFloatingFeedback({
-    text: `📈 +${formatNumber(payout)} ₽`,
+    text: `+${formatNumber(payout)} ₽`,
     subtext: `${L('Биржа:', 'Market sale:')} −${formatNumber(amount)} ${L(cfg.unitRu, cfg.unitEn)}`,
     color: '#4ade80'
   });
@@ -272,51 +342,71 @@ export function calculateWarehouseValuation() {
 export function tickWarehouse(dtSec, dtGameHours) {
   const state = getState();
 
-  // 1. Солнечная электростанция на участке «Склад и СЭС» бесплатно копит кВт·ч днём
+  // 1. Солнечная генерация СЭС днём
   const depotLvl = state.zones.logistics_depot?.level || 0;
   if (depotLvl >= 1 && dtGameHours > 0) {
     const hour = state.gameTime.minuteOfDay / 60;
     if (hour >= 7 && hour <= 19) {
       const kwhGain = (CONFIG.ZONES.logistics_depot.solarKwhPerHour[depotLvl] || 0) * dtGameHours;
       const cap = getResourceCapacity('energy');
-      state.warehouse.stock.energy = Math.round(Math.min(cap, (state.warehouse.stock.energy || 0) + kwhGain) * 10) / 10;
+      state.warehouse.stock.energy = Math.round(Math.min(cap, (state.warehouse.stock.energy || 0) + kwhGain) * 100) / 100;
     }
   }
 
-  // 2. Движение машин доставки (бензовоз и фургон)
+  // 2. Медленный операционный расход расходников на работу самих зданий (освещение, кафе, СТО)
+  if (dtGameHours > 0) {
+    const drain = CONFIG.WAREHOUSE.BUILDING_HOURLY_DRAIN;
+    const builtCount = Object.values(state.zones).filter((z) => (z.level || 0) >= 1 && !z.isConstructing).length;
+    if (builtCount > 0) {
+      tryConsumeWarehouseResource('energy', builtCount * drain.energyPerActiveBuilding * dtGameHours * 0.25);
+    }
+    if ((state.zones.driver_cafe?.level || 0) >= 1 && state.drivers.length > 0) {
+      tryConsumeWarehouseResource('provisions', Math.max(0.4, state.drivers.length * 0.35) * drain.provisionsPerCafeHour * dtGameHours);
+    }
+    if ((state.zones.workshop?.level || 0) >= 1) {
+      tryConsumeWarehouseResource('oil', drain.oilPerWorkshopHour * dtGameHours);
+    }
+  }
+
+  // 3. Движение грузовиков снабжения -> остановка в awaiting_receive до подписи директора
   const deliveries = state.warehouse.deliveries;
-  for (let i = deliveries.length - 1; i >= 0; i -= 1) {
-    const d = deliveries[i];
+  for (const d of deliveries) {
+    if (d.status === 'awaiting_receive') continue;
     d.remainingSec -= dtSec;
     if (d.remainingSec <= 0) {
-      deliveries.splice(i, 1);
-      const cap = getResourceCapacity(d.resourceId);
-      state.warehouse.stock[d.resourceId] = Math.min(
-        cap,
-        Math.round(((state.warehouse.stock[d.resourceId] || 0) + d.amount) * 10) / 10
-      );
+      d.remainingSec = 0;
+      d.status = 'awaiting_receive';
       const cfg = getResourceConfig(d.resourceId);
-      playSfx('service_done');
+      playSfx('horn');
       pushFloatingFeedback({
-        text: `${cfg.icon} +${formatNumber(d.amount)} ${L(cfg.unitRu, cfg.unitEn)} ${L('на складе!', 'delivered!')}`,
-        color: '#4ade80',
-        worldPos: { x: -10.5, y: 0, z: -6.5 }
+        text: `${L('Груз прибыл:', 'Cargo arrived:')} ${L(cfg.ru, cfg.en)}!`,
+        subtext: L('Подпишите накладную у склада для разгрузки', 'Sign waybill at depot to unload'),
+        color: '#ffb800',
+        worldPos: { x: -12, y: 0, z: -6 }
       });
       emitEvent('warehouse_changed', state.warehouse);
     }
   }
 
-  // 3. Авто-логистика склада (если открыта технология auto_logistics)
-  if (state.research.auto_logistics) {
-    autoRestockCheckSec += dtSec;
-    if (autoRestockCheckSec >= 3.0) {
-      autoRestockCheckSec = 0;
-      for (const resId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
-        const cap = getResourceCapacity(resId);
-        const total = getResourceStock(resId) + getPendingDeliveryAmount(resId);
-        if (total / cap < 0.2) {
-          placeSupplyOrder(resId, 'medium', { silent: true });
-        }
+  // 4. Предупреждение о низком остатке (особенно при исследовании auto_logistics)
+  lowStockAlertAcc += dtSec;
+  if (lowStockAlertAcc >= 4.0) {
+    lowStockAlertAcc = 0;
+    const threshold = state.research.auto_logistics ? 0.30 : 0.15;
+    state.warehouse.lowAlertSent = state.warehouse.lowAlertSent || {};
+    for (const resId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
+      const cap = getResourceCapacity(resId);
+      const ratio = getResourceStock(resId) / Math.max(1, cap);
+      if (ratio < threshold && !state.warehouse.lowAlertSent[resId]) {
+        state.warehouse.lowAlertSent[resId] = true;
+        const cfg = getResourceConfig(resId);
+        pushFloatingFeedback({
+          text: `${L('Мало ресурса:', 'Low stock:')} ${L(cfg.ru, cfg.en)}!`,
+          subtext: L('Закажите поставку в Снабжении', 'Order restock in Supply'),
+          color: '#fbbf24'
+        });
+      } else if (ratio >= threshold + 0.1) {
+        state.warehouse.lowAlertSent[resId] = false;
       }
     }
   }
