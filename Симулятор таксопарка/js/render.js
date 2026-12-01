@@ -10,10 +10,12 @@ import {
   getCurrentCityConfig,
   getCurrentPark,
   getParkRt,
+  getCarDisplayName,
   isBackgroundSim,
   setSelectedBuilding,
   setSelectedSlot,
   setSelectedSector,
+  setSelectedCar,
   setHoveredPick,
   subscribe
 } from './state.js';
@@ -23,23 +25,37 @@ import { getSkyLightingState } from './time.js';
 import {
   getZoneLevel,
   getActiveShiftStatus,
+  markStaffArrivedAtBreak,
   getBreakReasonLabel,
   isStationBroken,
   openStationRepairMiniGame,
+  getActiveBuildingEvent,
+  getBuildingInteractionSpec,
+  openBuildingInteraction,
   getSlotConfig,
+  getCityLotIds,
+  isSlotOwned,
+  isLandSectorOwned,
+  getBuildSlotPurchaseCost,
   getSectorBounds,
   getParkFenceLevel,
   getInflatableBonuses
 } from './buildings.js';
 import {
   isElectricCar,
+  isHelicopter,
   checkCarReadyForTrip,
   doesCarNeedBaseService,
   openMiniGameForWaitingCar,
   markCarArrivedAtBay,
   getManualBayActionLabel
 } from './cars.js';
-import { getDriverAssignedToCar, isDriverOnActiveBreak, getDriverBreakLabel } from './drivers.js';
+import {
+  getDriverAssignedToCar,
+  isDriverOnActiveBreak,
+  getDriverBreakLabel,
+  markDriverArrivedAtBreak
+} from './drivers.js';
 import { openWaybillModal } from './warehouse.js';
 import { isAutoDispatchActive, markTripDepartedView } from './orders.js';
 import {
@@ -59,11 +75,24 @@ import {
   buildCoreBuildings3D,
   getCoreDelta
 } from './buildings3d.js';
-import { createDetailedCarMesh, getCarVisualKey } from './cars3d.js';
+import {
+  createDetailedCarMesh,
+  createDetailedHelicopterMesh,
+  getCarVisualKey,
+  getAdditiveGlowMat,
+  getRadialGlowTexture,
+  getVehicleShadowMat,
+  setVehicleShadowOpacity
+} from './cars3d.js';
+import { getDeviceProfile } from './sdk.js';
 
+const HORIZON_X = 158;
 const TRUCK_WHEEL_GEO = new THREE.CylinderGeometry(0.28, 0.28, 0.24, 12);
 TRUCK_WHEEL_GEO.rotateZ(Math.PI / 2);
 TRUCK_WHEEL_GEO.userData.shared = true;
+const LIGHT_POOL_GEO = new THREE.PlaneGeometry(1, 1);
+LIGHT_POOL_GEO.rotateX(-Math.PI / 2);
+LIGHT_POOL_GEO.userData.shared = true;
 
 let canvas = null;
 let markersLayer = null;
@@ -72,21 +101,43 @@ let scene = null;
 let camera = null;
 let sunLight = null;
 let hemiLight = null;
+let yardHubLight = null;
+let serviceBayLight = null;
+let smokingZoneLight = null;
 let groundMesh = null;
 
 let worldStaticGroup = null;
 let dynamicZonesGroup = null;
+let cityLifeGroup = null;
 let hoverHighlightMesh = null;
+let carHoverHighlightRig = null;
+let carSelectedHighlightRig = null;
 let zonesSignature = '';
 let zonesDirty = true;
 
 const taxiActors = new Map();
 const deliveryActors = new Map();
+const staffActors = new Map();
+const driverBreakActors = new Map();
+const breakSlotAssignments = new Map();
+export const SMOKING_AREA_CENTER = Object.freeze({ x: -19.2, z: 12.0 });
+export const WC_CABIN_CENTER = Object.freeze({ x: -26.2, z: 12.2 });
+export const EAST_REST_CENTER = Object.freeze({ x: 20.0, z: 12.0 });
+const courtyardBreakSpots = {
+  smoke: { x: SMOKING_AREA_CENTER.x, z: SMOKING_AREA_CENTER.z },
+  restroom: { x: WC_CABIN_CENTER.x, z: 11.1 },
+  lunchFallback: { x: EAST_REST_CENTER.x, z: 11.45 }
+};
 const ambientTraffic = [];
+const cityStreetTraffic = [];
+const cityPedestrians = [];
 const commercialVisitors = [];
 let visitorSpawnAcc = 1.5;
 const spinningBeacons = [];
 const lampBulbs = [];
+const staticNightGlowMeshes = [];
+const zoneNightGlowMeshes = [];
+const trafficLightSignals = [];
 const nightWindowMatCache = new Map();
 const constructionAnimators = [];
 const radarDishes = [];
@@ -98,6 +149,7 @@ let animClock = 0;
 
 let lastHoverRayMs = 0;
 let lastHoveredPickKey = '';
+let hoveredCarId = null;
 let hoverCursor = 'grab';
 
 let viewportWidth = 1280;
@@ -106,7 +158,6 @@ let sceneDirty = true;
 let shadowNeedsUpdate = true;
 let markersForceUpdate = true;
 let lastRenderMs = 0;
-let lastShadowMs = 0;
 let lastMarkersMs = 0;
 let lastLightingKey = '';
 let lastWeatherSeason = -1;
@@ -125,6 +176,10 @@ const camCtrl = {
   targetZ: -1.5,
   distance: 52,
   yaw: 0.35,
+  goalTargetX: 0,
+  goalTargetZ: -1.5,
+  goalDistance: 52,
+  goalYaw: 0.35,
   pitch: 0.62,
   isDragging: false,
   dragMoved: false,
@@ -136,6 +191,7 @@ const camCtrl = {
   startYaw: 0.35,
   pinchDist: 0
 };
+const heldCameraKeys = new Set();
 
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
@@ -287,6 +343,44 @@ function getParkingBaysForCity(cityCfg = getCurrentCityConfig()) {
   return cachedParkingBays;
 }
 
+const BROKEN_LOT_COORDS = Object.freeze({
+  rural_plain: [-21.5, 2.2],
+  forest_outpost: [21.5, 2.2],
+  village_town: [21.5, 2.3],
+  industrial_zone: [-21.5, -13.0],
+  provincial_city: [-21.5, -13.0],
+  waterfront_bay: [21.5, 2.2],
+  regional_center: [21.5, 2.2],
+  capital_metro: [21.5, -13.0]
+});
+
+export function getBrokenCarLotLayout(cityCfg = getCurrentCityConfig()) {
+  const [x, z] = BROKEN_LOT_COORDS[cityCfg?.id] || [-21.5, 2.2];
+  const yaw = z > 0 ? Math.PI : 0;
+  return {
+    x,
+    z,
+    w: 10.2,
+    d: 4.4,
+    yaw,
+    spots: [-3.6, -1.2, 1.2, 3.6].map((dx) => ({ x: x + dx, z, yaw }))
+  };
+}
+
+function getBrokenQueueSpotMap(state, cityCfg) {
+  const lot = getBrokenCarLotLayout(cityCfg);
+  const queued = (state.cars || [])
+    .filter((c) => !isHelicopter(c) && c.isBroken && c.status === 'idle')
+    .sort((a, b) => (a.brokenSinceMs || 0) - (b.brokenSinceMs || 0));
+  const map = new Map();
+  for (let i = 0; i < queued.length; i += 1) {
+    if (i < lot.spots.length) {
+      map.set(queued[i].id, { idx: i, spot: lot.spots[i] });
+    }
+  }
+  return map;
+}
+
 function getServiceBaySpots(zoneId) {
   const cityCfg = getCurrentCityConfig();
   if (zoneId === 'tire_center') {
@@ -297,7 +391,7 @@ function getServiceBaySpots(zoneId) {
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
       const fwdZ = 3.5;
-      return [-1.4, 1.4, 0].map((lx) => ({
+      return [-2.4, 0, 2.4].map((lx) => ({
         x: slotCfg.x + lx * cosY + fwdZ * sinY,
         z: slotCfg.z - lx * sinY + fwdZ * cosY,
         yaw
@@ -345,6 +439,1116 @@ function addUrbanTree(parent, x, z, scale = 1.0, seasonIndex = 0) {
   crown.castShadow = castS;
   g.add(crown);
   parent.add(g);
+}
+
+const STAFF_SHIRT_COLORS = Object.freeze({
+  fueler: '#10b981',
+  washer: '#38bdf8',
+  mechanic: '#ffb800',
+  tire_master: '#f97316',
+  dispatcher: '#22c55e',
+  lawyer: '#eab308'
+});
+
+function createArticulatedPersonMesh(shirtHex = '#38bdf8', pantsHex = '#1e293b', hatHex = null) {
+  const g = new THREE.Group();
+
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.09, 0.42, 0);
+  addBox(leftLegPivot, 0.14, 0.42, 0.15, pantsHex, 0, -0.42, 0, { castShadow: false });
+  g.add(leftLegPivot);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.09, 0.42, 0);
+  addBox(rightLegPivot, 0.14, 0.42, 0.15, pantsHex, 0, -0.42, 0, { castShadow: false });
+  g.add(rightLegPivot);
+
+  addBox(g, 0.34, 0.48, 0.22, shirtHex, 0, 0.42, 0, { castShadow: false });
+  addBox(g, 0.24, 0.24, 0.24, '#f1c27d', 0, 0.92, 0, { castShadow: false });
+  if (hatHex) {
+    addBox(g, 0.27, 0.09, 0.28, hatHex, 0, 1.14, 0.02, { castShadow: false });
+  }
+
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.22, 0.84, 0);
+  addBox(leftArmPivot, 0.11, 0.40, 0.12, shirtHex, 0, -0.36, 0, { castShadow: false });
+  g.add(leftArmPivot);
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.22, 0.84, 0);
+  addBox(rightArmPivot, 0.11, 0.40, 0.12, shirtHex, 0, -0.36, 0, { castShadow: false });
+  g.add(rightArmPivot);
+
+  // Съёмные 3D-инструменты и атрибуты
+  const props = {};
+
+  // 1. Заправочный пистолет (fueler)
+  const nozzle = new THREE.Group();
+  addBox(nozzle, 0.07, 0.07, 0.36, '#0f172a', 0, -0.36, 0.18, { castShadow: false });
+  addBox(nozzle, 0.05, 0.05, 0.22, '#94a3b8', 0, -0.33, 0.38, { castShadow: false });
+  nozzle.visible = false;
+  rightArmPivot.add(nozzle);
+  props.nozzle = nozzle;
+
+  // 2. Пистолет Керхера и струя пены (washer)
+  const karcher = new THREE.Group();
+  addBox(karcher, 0.08, 0.10, 0.44, '#facc15', 0, -0.36, 0.24, { castShadow: false });
+  addBox(karcher, 0.04, 0.04, 0.38, '#cbd5e1', 0, -0.34, 0.56, { castShadow: false });
+  const spray = new THREE.Group();
+  for (let s = 0; s < 4; s += 1) {
+    addBox(spray, 0.14 + s * 0.05, 0.14 + s * 0.04, 0.16, s % 2 === 0 ? '#bae6fd' : '#f8fafc', 0, -0.32, 0.78 + s * 0.26, { castShadow: false });
+  }
+  karcher.add(spray);
+  karcher.visible = false;
+  rightArmPivot.add(karcher);
+  props.karcher = karcher;
+  props.karcherSpray = spray;
+
+  // 3. Гаечный ключ + искры (mechanic)
+  const wrench = new THREE.Group();
+  addBox(wrench, 0.06, 0.06, 0.38, '#e2e8f0', 0, -0.36, 0.2, { castShadow: false });
+  const spark = addBox(wrench, 0.18, 0.18, 0.18, '#fbbf24', 0, -0.34, 0.42, { castShadow: false });
+  wrench.visible = false;
+  rightArmPivot.add(wrench);
+  props.wrench = wrench;
+  props.wrenchSpark = spark;
+
+  // 4. Запасное колесо в руках (tire_master)
+  const tireProp = new THREE.Mesh(SHARED_GEOS.UNIT_TORUS_TIRE, getLambertMat('#0b0d11'));
+  tireProp.scale.setScalar(0.75);
+  tireProp.position.set(0, 0.65, 0.34);
+  tireProp.visible = false;
+  g.add(tireProp);
+  props.tire = tireProp;
+
+  // 5. Планшет / документы (dispatcher / lawyer)
+  const clipboard = addBox(rightArmPivot, 0.24, 0.04, 0.30, '#38bdf8', 0, -0.34, 0.18, { castShadow: false });
+  clipboard.visible = false;
+  props.clipboard = clipboard;
+
+  // 6. Сигарета и клубы дыма (перекур)
+  const cigGrp = new THREE.Group();
+  addBox(cigGrp, 0.04, 0.04, 0.16, '#f8fafc', 0, -0.36, 0.12, { castShadow: false });
+  addBox(cigGrp, 0.045, 0.045, 0.04, '#ef4444', 0, -0.36, 0.21, { castShadow: false });
+  const smokePuffs = [];
+  for (let sp = 0; sp < 3; sp += 1) {
+    const puff = new THREE.Mesh(
+      SHARED_GEOS.UNIT_ICO,
+      getLambertMat('#cbd5e1', { transparent: true, opacity: 0.65 })
+    );
+    puff.scale.setScalar(0.08 + sp * 0.03);
+    puff.position.set(0, -0.2 + sp * 0.2, 0.22);
+    cigGrp.add(puff);
+    smokePuffs.push(puff);
+  }
+  cigGrp.visible = false;
+  rightArmPivot.add(cigGrp);
+  props.cigarette = cigGrp;
+  props.smokePuffs = smokePuffs;
+
+  // 7. Стаканчик кофе (обед)
+  const coffee = addBox(rightArmPivot, 0.10, 0.16, 0.10, '#f59e0b', 0, -0.36, 0.12, { castShadow: false });
+  coffee.visible = false;
+  props.coffee = coffee;
+
+  return {
+    group: g,
+    leftLegPivot,
+    rightLegPivot,
+    leftArmPivot,
+    rightArmPivot,
+    props
+  };
+}
+
+function setPersonActiveProp(actor, activeName = '') {
+  for (const key of ['nozzle', 'karcher', 'wrench', 'tire', 'clipboard', 'cigarette', 'coffee']) {
+    if (actor.props[key]) {
+      actor.props[key].visible = key === activeName;
+    }
+  }
+}
+
+function getCourtyardLunchSpot(state) {
+  const cafe = state.zones?.driver_cafe;
+  if (cafe && cafe.level >= 1 && cafe.slotId) {
+    const sCfg = getSlotConfig(cafe.slotId, getCurrentCityConfig());
+    if (sCfg && sCfg.slotType !== 'street') {
+      return { x: sCfg.x, z: sCfg.z + 2.4 };
+    }
+  }
+  return courtyardBreakSpots.lunchFallback;
+}
+
+function checkLotOwnedInState(slotId, state, cityCfg) {
+  const lotIds = getCityLotIds(cityCfg);
+  if (!lotIds.includes(slotId)) return false;
+  const st = state?.buildSlots?.[slotId];
+  const cfg = CONFIG.BUILD_SLOTS?.[slotId];
+  if (cfg && (cfg.lotCost || 0) === 0) return true;
+  return Boolean(st?.owned || st?.buildingId);
+}
+
+export function getCompoundFenceRegions(state = getState(), cityCfg = getCurrentCityConfig()) {
+  const hasNorth = ['slot_nc_1', 'slot_nc_2', 'slot_nc_3'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+  const hasWest = ['slot_wi_1', 'slot_wi_2', 'slot_wi_3'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+  const hasEast = ['slot_ei_1', 'slot_ei_2'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+
+  const baseW = -30.2;
+  const baseE = 30.2;
+  const baseN = -20.5;
+  const frontZ = 13.8;
+  const regions = [
+    { id: 'main', minX: baseW, maxX: baseE, minZ: baseN, maxZ: frontZ, hasNorth, hasWest, hasEast }
+  ];
+
+  if (hasNorth) {
+    const ncBounds = getSectorBounds(CONFIG.LAND_SECTORS.north_courtyard, cityCfg);
+    regions.push({
+      id: 'north',
+      minX: ncBounds.cx - ncBounds.w * 0.5 - 0.3,
+      maxX: ncBounds.cx + ncBounds.w * 0.5 + 0.3,
+      minZ: -34.0,
+      maxZ: baseN
+    });
+  }
+  if (hasWest) {
+    const wiBounds = getSectorBounds(CONFIG.LAND_SECTORS.west_industrial, cityCfg);
+    regions.push({
+      id: 'west',
+      minX: -46.0,
+      maxX: baseW,
+      minZ: Math.min(baseN, wiBounds.cz - wiBounds.d * 0.5 - 0.3),
+      maxZ: Math.max(frontZ, wiBounds.cz + wiBounds.d * 0.5 + 0.3)
+    });
+  }
+  if (hasEast) {
+    const eiBounds = getSectorBounds(CONFIG.LAND_SECTORS.east_industrial, cityCfg);
+    regions.push({
+      id: 'east',
+      minX: baseE,
+      maxX: 46.0,
+      minZ: Math.min(baseN, eiBounds.cz - eiBounds.d * 0.5 - 0.3),
+      maxZ: Math.max(frontZ, eiBounds.cz + eiBounds.d * 0.5 + 0.3)
+    });
+  }
+  return regions;
+}
+
+function getInsetFenceBoxes(state, cityCfg, margin = 0.65) {
+  const raw = getCompoundFenceRegions(state, cityCfg);
+  const main = raw[0];
+  return raw.map((r) => {
+    if (r.id === 'main') {
+      return {
+        minX: r.hasWest ? r.minX - margin : r.minX + margin,
+        maxX: r.hasEast ? r.maxX + margin : r.maxX - margin,
+        minZ: r.hasNorth ? r.minZ - margin : r.minZ + margin,
+        maxZ: r.maxZ - margin
+      };
+    }
+    if (r.id === 'north') {
+      return { minX: r.minX + margin, maxX: r.maxX - margin, minZ: r.minZ + margin, maxZ: r.maxZ + margin };
+    }
+    if (r.id === 'west') {
+      return { minX: r.minX + margin, maxX: r.maxX + margin, minZ: r.minZ + margin, maxZ: r.maxZ - margin };
+    }
+    return { minX: r.minX - margin, maxX: r.maxX - margin, minZ: r.minZ + margin, maxZ: r.maxZ - margin };
+  });
+}
+
+export function isInsideCompoundFence(x, z, state = getState(), cityCfg = getCurrentCityConfig(), margin = 0.65) {
+  const boxes = getInsetFenceBoxes(state, cityCfg, margin);
+  for (let i = 0; i < boxes.length; i += 1) {
+    const b = boxes[i];
+    if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
+  }
+  return false;
+}
+
+export function clampInsideCompoundFence(x, z, state = getState(), cityCfg = getCurrentCityConfig(), margin = 0.72) {
+  const boxes = getInsetFenceBoxes(state, cityCfg, margin);
+  let bestX = clamp(x, boxes[0].minX, boxes[0].maxX);
+  let bestZ = clamp(z, boxes[0].minZ, boxes[0].maxZ);
+  let bestDist2 = (bestX - x) ** 2 + (bestZ - z) ** 2;
+  for (let i = 1; i < boxes.length; i += 1) {
+    const b = boxes[i];
+    const cx = clamp(x, b.minX, b.maxX);
+    const cz = clamp(z, b.minZ, b.maxZ);
+    const d2 = (cx - x) ** 2 + (cz - z) ** 2;
+    if (d2 < bestDist2) {
+      bestDist2 = d2;
+      bestX = cx;
+      bestZ = cz;
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
+export function getSmokingAreaSlots() {
+  return [
+    { x: -21.3, z: 11.4, yaw: 0 },
+    { x: -19.9, z: 11.4, yaw: 0 },
+    { x: -18.5, z: 11.4, yaw: 0 },
+    { x: -17.1, z: 11.4, yaw: 0 },
+    { x: -20.7, z: 12.6, yaw: Math.PI },
+    { x: -19.3, z: 12.6, yaw: Math.PI },
+    { x: -17.9, z: 12.6, yaw: Math.PI },
+    { x: -16.5, z: 12.6, yaw: Math.PI }
+  ];
+}
+
+export function getWcQueueSlots() {
+  return [
+    { x: -26.2, z: 10.9, yaw: 0 },
+    { x: -24.8, z: 11.2, yaw: -Math.PI / 2 },
+    { x: -27.5, z: 11.2, yaw: Math.PI / 2 }
+  ];
+}
+
+export function getShiftChangeSlots(cityCfg = getCurrentCityConfig()) {
+  const kppX = cityCfg?.layout?.kpp?.x ?? 0;
+  return [-1.5, 0, 1.5].map((ox) => ({
+    x: clamp(kppX + ox, -28.8, 28.8),
+    z: 11.45,
+    yaw: 0
+  }));
+}
+
+export function getRestAreaSlots(state = getState(), cityCfg = getCurrentCityConfig()) {
+  const cafe = state?.zones?.driver_cafe;
+  if (cafe && cafe.level >= 1 && cafe.slotId) {
+    const sCfg = getSlotConfig(cafe.slotId, cityCfg);
+    if (sCfg && sCfg.slotType !== 'street') {
+      const yaw = sCfg.yaw || 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      return [-2.2, -1.1, 0, 1.1, 2.2].map((lat) => {
+        const pt = clampInsideCompoundFence(
+          sCfg.x + fx * 3.15 + rx * lat,
+          sCfg.z + fz * 3.15 + rz * lat,
+          state,
+          cityCfg,
+          0.72
+        );
+        return { x: pt.x, z: pt.z, yaw: yaw + Math.PI };
+      });
+    }
+  }
+  return [17.6, 18.9, 20.2, 21.5, 22.8].map((x) => ({ x, z: 11.45, yaw: 0 }));
+}
+
+function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfig()) {
+  const list = [];
+  const lay = cityCfg.layout;
+  const parkZones = state?.zones || {};
+
+  // Основные постройки двора (парковка, мойка, СТО, КПП, санузел)
+  const wash = lay.core.car_wash;
+  const shop = lay.core.workshop;
+  const fuel = lay.core.fuel_station;
+  if (wash) list.push({ minX: wash.x - 3.6, maxX: wash.x + 3.6, minZ: wash.z - 2.6, maxZ: wash.z + 2.6 });
+  if (shop) list.push({ minX: shop.x - 4.0, maxX: shop.x + 4.0, minZ: shop.z - 2.8, maxZ: shop.z + 2.8 });
+  if (fuel) {
+    // Операторская будка АЗС
+    const boothX = fuel.x + (fuel.x > 0 ? 2.4 : -2.4);
+    list.push({ minX: boothX - 1.5, maxX: boothX + 1.5, minZ: fuel.z - 2.2, maxZ: fuel.z + 2.2 });
+  }
+  const brokenLot = getBrokenCarLotLayout(cityCfg);
+  if (brokenLot) {
+    list.push({
+      minX: brokenLot.x - brokenLot.w * 0.5,
+      maxX: brokenLot.x + brokenLot.w * 0.5,
+      minZ: brokenLot.z - brokenLot.d * 0.5,
+      maxZ: brokenLot.z + brokenLot.d * 0.5
+    });
+  }
+  list.push({ minX: WC_CABIN_CENTER.x - 1.05, maxX: WC_CABIN_CENTER.x + 1.05, minZ: WC_CABIN_CENTER.z - 1.0, maxZ: WC_CABIN_CENTER.z + 1.0 });
+
+  for (const sid of getCityLotIds(cityCfg)) {
+    const sc = getSlotConfig(sid, cityCfg);
+    const zId = state?.buildSlots?.[sid]?.buildingId;
+    if (!sc || !zId || sc.slotType === 'street' || sc.slotType === 'roadside') continue;
+    const zObj = parkZones[zId];
+    if (!zObj || zObj.level < 1) continue;
+    const rotSide = Math.abs(Math.sin(sc.yaw || 0)) > 0.7;
+    const hw = rotSide ? 2.15 : 2.75;
+    const hd = rotSide ? 2.75 : 2.15;
+    list.push({ minX: sc.x - hw, maxX: sc.x + hw, minZ: sc.z - hd, maxZ: sc.z + hd });
+  }
+  return list;
+}
+
+function segmentCrossesObstacle(ax, az, bx, bz, obs, pad = 0.28) {
+  const minX = obs.minX - pad;
+  const maxX = obs.maxX + pad;
+  const minZ = obs.minZ - pad;
+  const maxZ = obs.maxZ + pad;
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dz = bz - az;
+  for (const [p, q] of [[-dx, ax - minX], [dx, maxX - ax], [-dz, az - minZ], [dz, maxZ - az]]) {
+    if (Math.abs(p) < 1e-8) {
+      if (q < 0) return false;
+    } else {
+      const t = q / p;
+      if (p < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+function isSegmentClearForPerson(ax, az, bx, bz, state, cityCfg, obstacles) {
+  const steps = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 2.2));
+  for (let i = 1; i < steps; i += 1) {
+    const t = i / steps;
+    const px = ax + (bx - ax) * t;
+    const pz = az + (bz - az) * t;
+    if (!isInsideCompoundFence(px, pz, state, cityCfg, 0.55)) return false;
+  }
+  for (let i = 0; i < obstacles.length; i += 1) {
+    if (segmentCrossesObstacle(ax, az, bx, bz, obstacles[i], 0.24)) return false;
+  }
+  return true;
+}
+
+export function buildPersonWalkPath(fromX, fromZ, toX, toZ, state = getState(), cityCfg = getCurrentCityConfig()) {
+  const start = clampInsideCompoundFence(fromX, fromZ, state, cityCfg, 0.72);
+  const goal = clampInsideCompoundFence(toX, toZ, state, cityCfg, 0.72);
+  const directDist = Math.hypot(goal.x - start.x, goal.z - start.z);
+  if (directDist < 0.35) return [{ x: goal.x, z: goal.z }];
+
+  const obstacles = getCourtyardObstacles(state, cityCfg);
+  if (directDist < 4.5 && isSegmentClearForPerson(start.x, start.z, goal.x, goal.z, state, cityCfg, obstacles)) {
+    return [{ x: goal.x, z: goal.z }];
+  }
+
+  const lay = cityCfg.layout;
+  const laneZ = lay.laneZ || 7.2;
+  const zS = Math.min(10.55, laneZ + 2.35);
+  const zN = Math.max(laneZ - 2.35, 3.8);
+  const kppX = clamp(lay.kpp?.x ?? 0, -24, 24);
+
+  const nodes = [
+    { id: 's_w2', x: -27.2, z: zS },
+    { id: 's_wc', x: -26.2, z: zS },
+    { id: 's_sm', x: -19.2, z: zS },
+    { id: 's_wl', x: -14.0, z: zS },
+    { id: 's_kpp', x: kppX, z: zS },
+    { id: 's_c', x: 0, z: zS },
+    { id: 's_el', x: 14.0, z: zS },
+    { id: 's_rest', x: 20.0, z: zS },
+    { id: 's_e2', x: 27.2, z: zS },
+
+    { id: 'n_w2', x: -27.2, z: zN },
+    { id: 'n_wl', x: -14.0, z: zN },
+    { id: 'n_c', x: 0, z: zN },
+    { id: 'n_el', x: 14.0, z: zN },
+    { id: 'n_e2', x: 27.2, z: zN },
+
+    { id: 'w_mid', x: -14.0, z: -2.5 },
+    { id: 'w_up', x: -14.0, z: -10.5 },
+    { id: 'w_top', x: -14.0, z: -17.6 },
+    { id: 'e_mid', x: 14.0, z: -2.5 },
+    { id: 'e_up', x: 14.0, z: -10.5 },
+    { id: 'e_top', x: 14.0, z: -17.6 },
+    { id: 'top_c', x: 0, z: -17.6 }
+  ];
+
+  const edges = [
+    ['s_w2', 's_wc'], ['s_wc', 's_sm'], ['s_sm', 's_wl'], ['s_wl', 's_kpp'],
+    ['s_kpp', 's_c'], ['s_c', 's_el'], ['s_el', 's_rest'], ['s_rest', 's_e2'],
+    ['n_w2', 'n_wl'], ['n_wl', 'n_c'], ['n_c', 'n_el'], ['n_el', 'n_e2'],
+    ['s_wl', 'n_wl'], ['s_el', 'n_el'], ['s_kpp', 'n_c'],
+    ['n_wl', 'w_mid'], ['w_mid', 'w_up'], ['w_up', 'w_top'],
+    ['n_el', 'e_mid'], ['e_mid', 'e_up'], ['e_up', 'e_top'],
+    ['w_top', 'top_c'], ['top_c', 'e_top']
+  ];
+
+  // Коридоры к 3 сервисным зданиям от продольных аллей (-14 / +14)
+  for (const coreId of ['fuel_station', 'car_wash', 'workshop', 'parking_canopy']) {
+    const cp = lay.core?.[coreId];
+    if (!cp) continue;
+    const doorX = coreId === 'parking_canopy' ? cp.x : cp.x + (cp.x > 0 ? -4.3 : 4.3);
+    const doorZ = clamp(cp.z + (coreId === 'parking_canopy' ? 2.4 : 1.5), -19.2, zN);
+    const nid = `core_${coreId}`;
+    nodes.push({ id: nid, x: doorX, z: doorZ });
+    if (coreId === 'parking_canopy') {
+      edges.push([nid, 'n_c']);
+    } else if (doorX < 0) {
+      edges.push([nid, 'n_wl'], [nid, 'w_mid'], [nid, 'w_up']);
+    } else {
+      edges.push([nid, 'n_el'], [nid, 'e_mid'], [nid, 'e_up']);
+    }
+  }
+
+  const hasNorth = ['slot_nc_1', 'slot_nc_2', 'slot_nc_3'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+  if (hasNorth) {
+    nodes.push(
+      { id: 'nc_wl', x: -14.0, z: -22.0 },
+      { id: 'nc_c', x: 0, z: -22.0 },
+      { id: 'nc_el', x: 14.0, z: -22.0 }
+    );
+    edges.push(['w_top', 'nc_wl'], ['e_top', 'nc_el'], ['nc_wl', 'nc_c'], ['nc_c', 'nc_el']);
+    for (const sid of ['slot_nc_1', 'slot_nc_2', 'slot_nc_3']) {
+      if (!checkLotOwnedInState(sid, state, cityCfg)) continue;
+      const sc = getSlotConfig(sid, cityCfg);
+      if (!sc) continue;
+      nodes.push({ id: sid, x: sc.x, z: sc.z + 3.3 });
+      edges.push([sid, sc.x < -5 ? 'nc_wl' : sc.x > 5 ? 'nc_el' : 'nc_c']);
+    }
+  }
+
+  const hasWest = ['slot_wi_1', 'slot_wi_2', 'slot_wi_3'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+  if (hasWest) {
+    nodes.push(
+      { id: 'wi_s', x: -32.6, z: zS },
+      { id: 'wi_n', x: -32.6, z: zN },
+      { id: 'wi_mid', x: -32.6, z: -5.5 },
+      { id: 'wi_top', x: -32.6, z: -16.5 }
+    );
+    edges.push(['s_w2', 'wi_s'], ['n_w2', 'wi_n'], ['wi_s', 'wi_n'], ['wi_n', 'wi_mid'], ['wi_mid', 'wi_top']);
+    for (const sid of ['slot_wi_1', 'slot_wi_2', 'slot_wi_3']) {
+      if (!checkLotOwnedInState(sid, state, cityCfg)) continue;
+      const sc = getSlotConfig(sid, cityCfg);
+      if (!sc) continue;
+      nodes.push({ id: sid, x: sc.x + 3.3, z: sc.z });
+      edges.push([sid, sc.z < -10 ? 'wi_top' : sc.z < 1 ? 'wi_mid' : 'wi_n']);
+    }
+  }
+
+  const hasEast = ['slot_ei_1', 'slot_ei_2'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+  if (hasEast) {
+    nodes.push(
+      { id: 'ei_s', x: 32.6, z: zS },
+      { id: 'ei_n', x: 32.6, z: zN },
+      { id: 'ei_mid', x: 32.6, z: -4.0 },
+      { id: 'ei_top', x: 32.6, z: -13.2 }
+    );
+    edges.push(['s_e2', 'ei_s'], ['n_e2', 'ei_n'], ['ei_s', 'ei_n'], ['ei_n', 'ei_mid'], ['ei_mid', 'ei_top']);
+    for (const sid of ['slot_ei_1', 'slot_ei_2']) {
+      if (!checkLotOwnedInState(sid, state, cityCfg)) continue;
+      const sc = getSlotConfig(sid, cityCfg);
+      if (!sc) continue;
+      nodes.push({ id: sid, x: sc.x - 3.3, z: sc.z });
+      edges.push([sid, sc.z < -6 ? 'ei_top' : 'ei_mid']);
+    }
+  }
+
+  const adj = new Map();
+  const nodeMap = new Map();
+  for (const n of nodes) {
+    nodeMap.set(n.id, n);
+    adj.set(n.id, []);
+  }
+  for (const [aId, bId] of edges) {
+    const a = nodeMap.get(aId);
+    const b = nodeMap.get(bId);
+    if (!a || !b) continue;
+    const w = Math.hypot(b.x - a.x, b.z - a.z);
+    adj.get(aId).push({ to: bId, w });
+    adj.get(bId).push({ to: aId, w });
+  }
+
+  const connectEndpoint = (epId, pt) => {
+    nodeMap.set(epId, pt);
+    adj.set(epId, []);
+    const ranked = nodes
+      .map((n) => ({ n, d: Math.hypot(n.x - pt.x, n.z - pt.z) }))
+      .sort((u, v) => u.d - v.d);
+    let added = 0;
+    for (const item of ranked) {
+      if (isSegmentClearForPerson(pt.x, pt.z, item.n.x, item.n.z, state, cityCfg, obstacles)) {
+        adj.get(epId).push({ to: item.n.id, w: item.d });
+        adj.get(item.n.id).push({ to: epId, w: item.d });
+        added += 1;
+        if (added >= 3) break;
+      }
+    }
+    if (added === 0 && ranked.length > 0) {
+      adj.get(epId).push({ to: ranked[0].n.id, w: ranked[0].d });
+      adj.get(ranked[0].n.id).push({ to: epId, w: ranked[0].d });
+    }
+  };
+
+  connectEndpoint('__start', start);
+  connectEndpoint('__goal', goal);
+
+  const dist = new Map([['__start', 0]]);
+  const prev = new Map();
+  const visited = new Set();
+
+  while (true) {
+    let cur = null;
+    let bestD = Infinity;
+    for (const [id, d] of dist.entries()) {
+      if (!visited.has(id) && d < bestD) {
+        bestD = d;
+        cur = id;
+      }
+    }
+    if (!cur || cur === '__goal') break;
+    visited.add(cur);
+    for (const e of adj.get(cur) || []) {
+      if (visited.has(e.to)) continue;
+      const nd = bestD + e.w;
+      if (nd < (dist.get(e.to) ?? Infinity)) {
+        dist.set(e.to, nd);
+        prev.set(e.to, cur);
+      }
+    }
+  }
+
+  const routeIds = [];
+  let trace = '__goal';
+  while (trace && trace !== '__start') {
+    routeIds.push(trace);
+    trace = prev.get(trace);
+  }
+  routeIds.reverse();
+  if (routeIds.length === 0 || routeIds[routeIds.length - 1] !== '__goal') {
+    return [{ x: goal.x, z: goal.z }];
+  }
+
+  const out = [];
+  for (const id of routeIds) {
+    const pt = nodeMap.get(id);
+    if (!pt) continue;
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(pt.x - last.x, pt.z - last.z) >= 0.35) {
+      out.push({ x: pt.x, z: pt.z });
+    }
+  }
+  if (out.length === 0) out.push({ x: goal.x, z: goal.z });
+  else out[out.length - 1] = { x: goal.x, z: goal.z };
+  return out;
+}
+
+function getStaffHomeSpot(roleId, state, cityCfg) {
+  const lay = cityCfg.layout;
+  let spot = null;
+  if (roleId === 'fueler') {
+    const p = lay.core.fuel_station;
+    spot = { x: p.x + (p.x > 0 ? -4.3 : 4.3), z: p.z + 1.5 };
+  } else if (roleId === 'washer') {
+    const p = lay.core.car_wash;
+    spot = { x: p.x + (p.x > 0 ? -4.3 : 4.3), z: p.z + 1.5 };
+  } else if (roleId === 'mechanic') {
+    const p = lay.core.workshop;
+    spot = { x: p.x + (p.x > 0 ? -4.3 : 4.3), z: p.z + 1.5 };
+  } else {
+    const zoneId = CONFIG.STAFF_ROLES[roleId]?.zoneId;
+    const zObj = zoneId ? state.zones?.[zoneId] : null;
+    if (!zObj || zObj.level < 1 || !zObj.slotId) return null;
+    const sCfg = getSlotConfig(zObj.slotId, cityCfg);
+    if (!sCfg) return null;
+    const yaw = sCfg.yaw || 0;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    spot = { x: sCfg.x + fx * 3.3, z: sCfg.z + fz * 3.3 };
+  }
+  return clampInsideCompoundFence(spot.x, spot.z, state, cityCfg, 0.72);
+}
+
+function pushOutOfObstacles(x, z, obstacles, radius = 0.36) {
+  let px = x;
+  let pz = z;
+  for (let i = 0; i < obstacles.length; i += 1) {
+    const o = obstacles[i];
+    const minX = o.minX - radius;
+    const maxX = o.maxX + radius;
+    const minZ = o.minZ - radius;
+    const maxZ = o.maxZ + radius;
+    if (px > minX && px < maxX && pz > minZ && pz < maxZ) {
+      const dLeft = px - minX;
+      const dRight = maxX - px;
+      const dTop = pz - minZ;
+      const dBot = maxZ - pz;
+      const minD = Math.min(dLeft, dRight, dTop, dBot);
+      if (minD === dLeft) px = minX;
+      else if (minD === dRight) px = maxX;
+      else if (minD === dTop) pz = minZ;
+      else pz = maxZ;
+    }
+  }
+  return { x: px, z: pz };
+}
+
+function checkYieldForApproachingVehicle(actor) {
+  let threat = null;
+  let bestD2 = Infinity;
+  for (let i = 0; i < frameVehicles.length; i += 1) {
+    const v = frameVehicles[i];
+    if (v.isParked || (v.speed || 0) < 0.35) continue;
+    const dx = actor.x - v.x;
+    const dz = actor.z - v.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 58) continue;
+    const along = dx * v.fx + dz * v.fz;
+    const rx = -v.fz;
+    const rz = v.fx;
+    const lat = dx * rx + dz * rz;
+    if (along >= -0.9 && along <= 6.8 && Math.abs(lat) <= 2.35 && d2 < bestD2) {
+      bestD2 = d2;
+      threat = { v, lat, rx, rz };
+    }
+  }
+  return threat;
+}
+
+function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed, faceYaw, state, cityCfg, obstacles, allPeople) {
+  const goal = clampInsideCompoundFence(targetX, targetZ, state, cityCfg, 0.72);
+  if (
+    !actor.waypoints ||
+    actor.waypoints.length === 0 ||
+    Math.hypot((actor.wpGoalX ?? -999) - goal.x, (actor.wpGoalZ ?? -999) - goal.z) > 0.45
+  ) {
+    actor.waypoints = buildPersonWalkPath(actor.x, actor.z, goal.x, goal.z, state, cityCfg);
+    actor.wpGoalX = goal.x;
+    actor.wpGoalZ = goal.z;
+  }
+
+  while (actor.waypoints.length > 1 && Math.hypot(actor.waypoints[0].x - actor.x, actor.waypoints[0].z - actor.z) < 0.32) {
+    actor.waypoints.shift();
+  }
+
+  const finalWp = actor.waypoints[actor.waypoints.length - 1] || goal;
+  const distToFinal = Math.hypot(finalWp.x - actor.x, finalWp.z - actor.z);
+  const wp = actor.waypoints[0] || goal;
+  const dx = wp.x - actor.x;
+  const dz = wp.z - actor.z;
+  const dist = Math.hypot(dx, dz);
+
+  // 1. Пропуск приближающегося транспорта + шаг в сторону с полосы
+  const vehicleThreat = distToFinal > 0.16 ? checkYieldForApproachingVehicle(actor) : null;
+  if (vehicleThreat) {
+    actor.leftLegPivot.rotation.x = 0;
+    actor.rightLegPivot.rotation.x = 0;
+    actor.leftArmPivot.rotation.x = 0;
+    actor.rightArmPivot.rotation.x = 0;
+    const vAngle = Math.atan2(vehicleThreat.v.x - actor.x, vehicleThreat.v.z - actor.z);
+    actor.yaw = lerpAngle(actor.yaw, vAngle, 1 - Math.exp(-8 * dtSec));
+    if (Math.abs(vehicleThreat.lat) < 1.45) {
+      const sideSign = vehicleThreat.lat >= 0 ? 1 : -1;
+      const sideStep = 0.95 * dtSec * sideSign;
+      const moved = clampInsideCompoundFence(
+        actor.x + vehicleThreat.rx * sideStep,
+        actor.z + vehicleThreat.rz * sideStep,
+        state,
+        cityCfg,
+        0.72
+      );
+      const safe = pushOutOfObstacles(moved.x, moved.z, obstacles, 0.35);
+      actor.x = safe.x;
+      actor.z = safe.z;
+    }
+    return false;
+  }
+
+  if (distToFinal <= 0.16) {
+    actor.waypoints = [];
+    actor.leftLegPivot.rotation.x = 0;
+    actor.rightLegPivot.rotation.x = 0;
+    actor.leftArmPivot.rotation.x = 0;
+    actor.rightArmPivot.rotation.x = 0;
+    if (typeof faceYaw === 'number') {
+      actor.yaw = lerpAngle(actor.yaw, faceYaw, 1 - Math.exp(-8 * dtSec));
+    }
+    return true;
+  }
+
+  // 2. Движение по маршруту + мягкое отталкивание от встречных людей
+  let dirX = dist > 1e-4 ? dx / dist : 0;
+  let dirZ = dist > 1e-4 ? dz / dist : 0;
+  let sepX = 0;
+  let sepZ = 0;
+  for (let i = 0; i < allPeople.length; i += 1) {
+    const p = allPeople[i];
+    if (p.key === actorKey) continue;
+    const ox = actor.x - p.x;
+    const oz = actor.z - p.z;
+    const d = Math.hypot(ox, oz);
+    if (d < 1.05 && d > 1e-4) {
+      const w = (1.05 - d) / 1.05;
+      // Добавим лёгкий правый обход, чтобы встречные прохожие не запирали друг друга лоб в лоб
+      sepX += (ox / d) * w * 1.4 - (oz / d) * w * 0.45;
+      sepZ += (oz / d) * w * 1.4 + (ox / d) * w * 0.45;
+    } else if (d <= 1e-4) {
+      sepX += 0.5;
+    }
+  }
+
+  const moveX = dirX + sepX * 0.85;
+  const moveZ = dirZ + sepZ * 0.85;
+  const moveLen = Math.hypot(moveX, moveZ) || 1;
+  const step = Math.min(dist, walkSpeed * dtSec);
+  const rawNextX = actor.x + (moveX / moveLen) * step;
+  const rawNextZ = actor.z + (moveZ / moveLen) * step;
+  const unblocked = pushOutOfObstacles(rawNextX, rawNextZ, obstacles, 0.35);
+  const clamped = clampInsideCompoundFence(unblocked.x, unblocked.z, state, cityCfg, 0.72);
+  actor.x = clamped.x;
+  actor.z = clamped.z;
+  actor.yaw = lerpAngle(actor.yaw, Math.atan2(dx, dz), 1 - Math.exp(-10 * dtSec));
+
+  const swing = Math.sin(animClock * 10.5 + actor.phase) * 0.55;
+  actor.leftLegPivot.rotation.x = swing;
+  actor.rightLegPivot.rotation.x = -swing;
+  actor.leftArmPivot.rotation.x = -swing * 0.7;
+  actor.rightArmPivot.rotation.x = swing * 0.5;
+  return false;
+}
+
+function reserveBreakSlot(actorKey, breakKind, state, cityCfg) {
+  const slots =
+    breakKind === 'smoke'
+      ? getSmokingAreaSlots()
+      : breakKind === 'lunch'
+        ? getRestAreaSlots(state, cityCfg)
+        : breakKind === 'handover'
+          ? getShiftChangeSlots(cityCfg)
+          : getWcQueueSlots();
+
+  const existing = breakSlotAssignments.get(actorKey);
+  if (existing && existing.kind === breakKind && existing.idx < slots.length) {
+    let takenByOther = false;
+    for (const [k, rec] of breakSlotAssignments.entries()) {
+      if (k !== actorKey && rec.kind === breakKind && rec.idx === existing.idx) {
+        takenByOther = true;
+        break;
+      }
+    }
+    if (!takenByOther) {
+      const s = slots[existing.idx];
+      existing.x = s.x;
+      existing.z = s.z;
+      existing.yaw = s.yaw;
+      return existing;
+    }
+  }
+
+  const used = new Set();
+  for (const [k, rec] of breakSlotAssignments.entries()) {
+    if (k !== actorKey && rec.kind === breakKind) used.add(rec.idx);
+  }
+  let pickIdx = 0;
+  for (let i = 0; i < slots.length; i += 1) {
+    if (!used.has(i)) {
+      pickIdx = i;
+      break;
+    }
+  }
+  const chosen = slots[pickIdx];
+  const assigned = { kind: breakKind, idx: pickIdx, x: chosen.x, z: chosen.z, yaw: chosen.yaw };
+  breakSlotAssignments.set(actorKey, assigned);
+  return assigned;
+}
+
+function animatePersonActivity(actor, propName) {
+  if (propName === 'nozzle') {
+    actor.rightArmPivot.rotation.x = -0.85 + Math.sin(animClock * 3.5 + actor.phase) * 0.12;
+  } else if (propName === 'karcher') {
+    actor.rightArmPivot.rotation.x = -0.95 + Math.sin(animClock * 5.0 + actor.phase) * 0.16;
+    if (actor.props.karcherSpray) {
+      const pulse = 0.75 + Math.abs(Math.sin(animClock * 12 + actor.phase)) * 0.5;
+      actor.props.karcherSpray.scale.set(1, 1, pulse);
+    }
+  } else if (propName === 'wrench') {
+    actor.rightArmPivot.rotation.x = -0.75 + Math.sin(animClock * 9.0 + actor.phase) * 0.45;
+    if (actor.props.wrenchSpark) {
+      const flash = Math.sin(animClock * 26 + actor.phase) > 0.35;
+      actor.props.wrenchSpark.visible = flash;
+      actor.props.wrenchSpark.scale.setScalar(flash ? 0.8 + Math.random() * 0.7 : 0.01);
+    }
+  } else if (propName === 'cigarette') {
+    const puffWave = Math.sin(animClock * 1.8 + actor.phase);
+    actor.rightArmPivot.rotation.x = puffWave > 0.25 ? -1.15 : -0.35;
+    if (actor.props.smokePuffs) {
+      for (let i = 0; i < actor.props.smokePuffs.length; i += 1) {
+        const pf = actor.props.smokePuffs[i];
+        const age = (animClock * 0.75 + i * 0.33 + actor.phase) % 1;
+        pf.position.y = -0.15 + age * 0.85;
+        pf.position.x = Math.sin(age * 6 + i) * 0.06;
+        pf.scale.setScalar(0.06 + age * 0.09);
+      }
+    }
+  } else if (propName === 'coffee') {
+    actor.rightArmPivot.rotation.x = -0.75 + Math.sin(animClock * 1.4 + actor.phase) * 0.22;
+  } else if (propName === 'clipboard') {
+    actor.rightArmPivot.rotation.x = -0.65;
+  }
+}
+
+function updateLivingPeopleActors(state, simDt) {
+  if (!scene) return;
+  const cityCfg = getCurrentCityConfig();
+  const lay = cityCfg.layout;
+  const roleKeys = Object.keys(CONFIG.STAFF_ROLES);
+  const obstacles = getCourtyardObstacles(state, cityCfg);
+  const dt = Math.max(0.016, simDt);
+
+  // Собираем текущие координаты всех людей во дворе для взаимного расхождения
+  const allPeople = [];
+  for (const [roleId, a] of staffActors.entries()) {
+    allPeople.push({ key: `staff:${roleId}`, x: a.x, z: a.z });
+  }
+  for (const [drvId, a] of driverBreakActors.entries()) {
+    allPeople.push({ key: `drv:${drvId}`, x: a.x, z: a.z });
+  }
+
+  const updatePersonEntry = (key, x, z) => {
+    for (let i = 0; i < allPeople.length; i += 1) {
+      if (allPeople[i].key === key) {
+        allPeople[i].x = x;
+        allPeople[i].z = z;
+        return;
+      }
+    }
+    allPeople.push({ key, x, z });
+  };
+
+  // 1. Персонал базы (заправщик, мойщик, механик, шиномонтажник, диспетчер, юрист)
+  for (let rIdx = 0; rIdx < roleKeys.length; rIdx += 1) {
+    const roleId = roleKeys[rIdx];
+    const rCfg = CONFIG.STAFF_ROLES[roleId];
+    const sh = getActiveShiftStatus(roleId);
+    const home = getStaffHomeSpot(roleId, state, cityCfg);
+    const actorKey = `staff:${roleId}`;
+    let actor = staffActors.get(roleId);
+
+    if (!sh.isHired || !home) {
+      breakSlotAssignments.delete(actorKey);
+      if (actor) {
+        scene.remove(actor.group);
+        disposeObject3D(actor.group);
+        staffActors.delete(roleId);
+        sceneDirty = true;
+      }
+      continue;
+    }
+
+    if (!actor) {
+      const mesh = createArticulatedPersonMesh(
+        STAFF_SHIRT_COLORS[roleId] || '#38bdf8',
+        '#1e293b',
+        roleId === 'mechanic' || roleId === 'tire_master' ? '#facc15' : '#0f172a'
+      );
+      mesh.group.position.set(home.x, 0.08, home.z);
+      scene.add(mesh.group);
+      actor = {
+        ...mesh,
+        x: home.x,
+        z: home.z,
+        yaw: 0,
+        phase: rIdx * 1.15,
+        patrolLeg: 0,
+        waypoints: []
+      };
+      staffActors.set(roleId, actor);
+      updatePersonEntry(actorKey, actor.x, actor.z);
+      sceneDirty = true;
+    }
+
+    let targetX = home.x;
+    let targetZ = home.z;
+    let faceYaw = null;
+    let activeProp = '';
+
+    if (sh.isOnBreak && sh.breakKind !== 'handover') {
+      const bKind = sh.breakKind === 'smoke' || sh.breakKind === 'lunch' ? sh.breakKind : 'restroom';
+      const slot = reserveBreakSlot(actorKey, bKind, state, cityCfg);
+      targetX = slot.x;
+      targetZ = slot.z;
+      faceYaw = slot.yaw;
+
+      const arrived = stepPersonAlongPath(actor, actorKey, targetX, targetZ, dt, 2.75, faceYaw, state, cityCfg, obstacles, allPeople);
+      if (arrived) {
+        if (!sh.breakArrived) {
+          markStaffArrivedAtBreak(roleId, sh.shiftKey);
+        }
+        activeProp = bKind === 'smoke' ? 'cigarette' : bKind === 'lunch' ? 'coffee' : '';
+      }
+      setPersonActiveProp(actor, activeProp);
+      if (arrived && activeProp) animatePersonActivity(actor, activeProp);
+    } else {
+      breakSlotAssignments.delete(actorKey);
+      if (roleId === 'fueler' || roleId === 'washer' || roleId === 'mechanic' || roleId === 'tire_master') {
+        const svcCar = state.cars.find(
+          (c) =>
+            (c.status === 'in_service' || c.status === 'in_repair') &&
+            c.serviceTask?.zoneId === rCfg.zoneId &&
+            c.serviceTask?.arrivedAtBay &&
+            !c.serviceTask?.pausedWorkerAway &&
+            !c.serviceTask?.pausedNoStock
+        );
+        const ca = svcCar ? taxiActors.get(svcCar.id) : null;
+        if (ca && ca.group?.visible && isInsideCompoundFence(ca.x, ca.z, state, cityCfg, 0.3)) {
+          if (roleId === 'washer') {
+            targetX = ca.x + Math.sin(animClock * 1.45) * 1.05;
+            targetZ = ca.z + 1.25;
+            activeProp = 'karcher';
+          } else if (roleId === 'fueler') {
+            targetX = ca.x + 1.15;
+            targetZ = ca.z + 0.1;
+            activeProp = 'nozzle';
+          } else if (roleId === 'mechanic') {
+            targetX = ca.x + 0.95;
+            targetZ = ca.z - 0.85;
+            activeProp = 'wrench';
+          } else {
+            targetX = ca.x - 1.18;
+            targetZ = ca.z + 0.45;
+            activeProp = 'tire';
+          }
+          faceYaw = Math.atan2(ca.x - actor.x, ca.z - actor.z);
+          const arrived = stepPersonAlongPath(actor, actorKey, targetX, targetZ, dt, 2.9, faceYaw, state, cityCfg, obstacles, allPeople);
+          setPersonActiveProp(actor, arrived ? activeProp : roleId === 'tire_master' ? 'tire' : '');
+          if (arrived) animatePersonActivity(actor, activeProp);
+        } else {
+          const arrived = stepPersonAlongPath(actor, actorKey, home.x, home.z, dt, 2.6, 0, state, cityCfg, obstacles, allPeople);
+          setPersonActiveProp(actor, arrived && roleId === 'mechanic' ? 'wrench' : '');
+        }
+      } else {
+        // Диспетчер и Юрист с планшетом ходят по дорожкам между своим зданием и внутренней стороной КПП
+        const patrolEnd = clampInsideCompoundFence(
+          lay.kpp.x + (roleId === 'lawyer' ? 2.1 : -2.1),
+          Math.min(11.3, (lay.laneZ || 7.2) + 2.8),
+          state,
+          cityCfg,
+          0.72
+        );
+        const pt = actor.patrolLeg === 0 ? home : patrolEnd;
+        const arrived = stepPersonAlongPath(actor, actorKey, pt.x, pt.z, dt, 2.15, 0, state, cityCfg, obstacles, allPeople);
+        if (arrived) {
+          actor.patrolPause = (actor.patrolPause || 0) + dt;
+          if (actor.patrolPause >= 2.2) {
+            actor.patrolPause = 0;
+            actor.patrolLeg = actor.patrolLeg === 0 ? 1 : 0;
+          }
+        }
+        setPersonActiveProp(actor, 'clipboard');
+        if (arrived) animatePersonActivity(actor, 'clipboard');
+      }
+    }
+
+    updatePersonEntry(actorKey, actor.x, actor.z);
+    actor.group.position.set(actor.x, 0.08, actor.z);
+    actor.group.rotation.y = actor.yaw;
+  }
+
+  // 2. Водители таксопарка на перерывах (выходят из припаркованного авто и идут в Курилку/Отдых/WC строго по дорожкам)
+  const driversById = new Map();
+  for (let dIdx = 0; dIdx < (state.drivers || []).length; dIdx += 1) {
+    const d = state.drivers[dIdx];
+    driversById.set(d.id, { drv: d, idx: dIdx });
+    if (!isDriverOnActiveBreak(d) || d.status === 'resting') continue;
+
+    const actorKey = `drv:${d.id}`;
+    let actor = driverBreakActors.get(d.id);
+    const carActor = d.assignedCarId ? taxiActors.get(d.assignedCarId) : null;
+    if (!actor) {
+      const bayCenter = lay.core.parking_canopy;
+      const rawSpawnX = carActor && carActor.group?.visible && isInsideCompoundFence(carActor.x, carActor.z, state, cityCfg, 0.3)
+        ? carActor.x - 1.05
+        : bayCenter.x;
+      const rawSpawnZ = carActor && carActor.group?.visible && isInsideCompoundFence(carActor.x, carActor.z, state, cityCfg, 0.3)
+        ? carActor.z
+        : bayCenter.z + 1.8;
+      const clampedSpawn = clampInsideCompoundFence(rawSpawnX, rawSpawnZ, state, cityCfg, 0.72);
+      const mesh = createArticulatedPersonMesh('#f8fafc', '#1e293b', '#ffb800');
+      mesh.group.position.set(clampedSpawn.x, 0.08, clampedSpawn.z);
+      scene.add(mesh.group);
+      actor = {
+        ...mesh,
+        x: clampedSpawn.x,
+        z: clampedSpawn.z,
+        yaw: 0,
+        phase: dIdx * 1.4,
+        returning: false,
+        breakKind: d.breakKind,
+        waypoints: []
+      };
+      driverBreakActors.set(d.id, actor);
+      updatePersonEntry(actorKey, actor.x, actor.z);
+      sceneDirty = true;
+    }
+
+    actor.returning = false;
+    actor.breakKind = d.breakKind;
+    const bKind = d.breakKind === 'smoke' || d.breakKind === 'lunch' ? d.breakKind : 'restroom';
+    const slot = reserveBreakSlot(actorKey, bKind, state, cityCfg);
+
+    const arrived = stepPersonAlongPath(actor, actorKey, slot.x, slot.z, dt, 2.65, slot.yaw, state, cityCfg, obstacles, allPeople);
+    if (arrived) {
+      if (!d.breakArrived) {
+        markDriverArrivedAtBreak(d.id);
+      }
+      const prop = bKind === 'smoke' ? 'cigarette' : bKind === 'lunch' ? 'coffee' : '';
+      setPersonActiveProp(actor, prop);
+      if (prop) animatePersonActivity(actor, prop);
+    } else {
+      setPersonActiveProp(actor, '');
+    }
+
+    updatePersonEntry(actorKey, actor.x, actor.z);
+    actor.group.position.set(actor.x, 0.08, actor.z);
+    actor.group.rotation.y = actor.yaw;
+  }
+
+  // Возврат водителей обратно к двери своей машины после завершения перерыва
+  for (const [drvId, actor] of driverBreakActors.entries()) {
+    const rec = driversById.get(drvId);
+    const d = rec?.drv;
+    const actorKey = `drv:${drvId}`;
+    if (!d) {
+      breakSlotAssignments.delete(actorKey);
+      scene.remove(actor.group);
+      disposeObject3D(actor.group);
+      driverBreakActors.delete(drvId);
+      sceneDirty = true;
+      continue;
+    }
+    if (isDriverOnActiveBreak(d) && d.status !== 'resting') continue;
+
+    breakSlotAssignments.delete(actorKey);
+    const assignedCar = d.assignedCarId ? state.cars.find((c) => c.id === d.assignedCarId) : null;
+    if (assignedCar && assignedCar.status !== 'idle') {
+      scene.remove(actor.group);
+      disposeObject3D(actor.group);
+      driverBreakActors.delete(drvId);
+      sceneDirty = true;
+      continue;
+    }
+
+    const carActor = d.assignedCarId ? taxiActors.get(d.assignedCarId) : null;
+    const carInside = Boolean(carActor && carActor.group?.visible && isInsideCompoundFence(carActor.x, carActor.z, state, cityCfg, 0.3));
+    const retTarget = clampInsideCompoundFence(
+      carInside ? carActor.x - 1.0 : lay.kpp.x,
+      carInside ? carActor.z : 11.4,
+      state,
+      cityCfg,
+      0.72
+    );
+    setPersonActiveProp(actor, '');
+    const backHome = stepPersonAlongPath(actor, actorKey, retTarget.x, retTarget.z, dt, 2.85, Math.PI / 2, state, cityCfg, obstacles, allPeople);
+    updatePersonEntry(actorKey, actor.x, actor.z);
+    actor.group.position.set(actor.x, 0.08, actor.z);
+    actor.group.rotation.y = actor.yaw;
+    if (backHome) {
+      scene.remove(actor.group);
+      disposeObject3D(actor.group);
+      driverBreakActors.delete(drvId);
+      sceneDirty = true;
+    }
+  }
 }
 
 function getZoneScaffoldBounds(zoneId, state = getState()) {
@@ -400,12 +1604,12 @@ function addConstructionScaffolding(parent, zoneId, bounds) {
 
   const hoistPivot = new THREE.Group();
   hoistPivot.position.set(-hw * 0.45, h - 0.25, -hd * 0.35);
-  addBox(hoistPivot, 0.18, 0.75, 0.18, '#ffb800', 0, 0, 0);
-  addBox(hoistPivot, 1.85, 0.14, 0.16, '#ffb800', 0.8, 0.65, 0);
+  addBox(hoistPivot, 0.18, 0.75, 0.18, '#ffb800', 0, 0, 0, { castShadow: false });
+  addBox(hoistPivot, 1.85, 0.14, 0.16, '#ffb800', 0.8, 0.65, 0, { castShadow: false });
   const hoistLoad = new THREE.Group();
   hoistLoad.position.set(1.55, 0.15, 0);
-  addBox(hoistLoad, 0.05, 0.65, 0.05, '#cbd5e1', 0, 0, 0);
-  addBox(hoistLoad, 0.65, 0.38, 0.55, '#475569', 0, -0.38, 0);
+  addBox(hoistLoad, 0.05, 0.65, 0.05, '#cbd5e1', 0, 0, 0, { castShadow: false });
+  addBox(hoistLoad, 0.65, 0.38, 0.55, '#475569', 0, -0.38, 0, { castShadow: false });
   hoistPivot.add(hoistLoad);
   g.add(hoistPivot);
 
@@ -521,33 +1725,450 @@ function buildAmbientRoadsideShop3D(parent, shopSpec) {
   parent.add(g);
 }
 
-function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
-  const biome = cityCfg.biome || 'rural';
+function addPalmTree(parent, x, z, scale = 1.0) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  addBox(g, 0.34 * scale, 2.2 * scale, 0.34 * scale, '#7c4a2d', 0, 0, 0, { castShadow: false });
+  addBox(g, 0.28 * scale, 2.0 * scale, 0.28 * scale, '#8b5a2b', 0.25 * scale, 2.0 * scale, 0, { castShadow: false });
+  for (const [fx, fz, ry] of [[-1.1, 0, 0.3], [1.1, 0, -0.3], [0, -1.1, -0.3], [0, 1.1, 0.3]]) {
+    addBox(g, 2.2 * scale, 0.22 * scale, 0.65 * scale, '#16a34a', 0.25 * scale + fx * scale * 0.5, 4.0 * scale, fz * scale * 0.5, { castShadow: false, ry });
+  }
+  parent.add(g);
+}
 
-  // Придорожные магазины вдоль трассы с собственными парковками для покупателей
+function addPassengerJet3D(parent, x, z, ry = 0, airlineHex = '#0284c7') {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = ry;
+  const fuse = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#f8fafc'));
+  fuse.scale.set(1.5, 16.5, 1.5);
+  fuse.rotation.z = Math.PI / 2;
+  fuse.position.set(0, 2.2, 0);
+  g.add(fuse);
+  addBox(g, 4.2, 0.28, 17.5, '#cbd5e1', 0, 1.75, 0, { castShadow: false }); // Крылья
+  addBox(g, 2.8, 3.6, 0.38, airlineHex, -6.8, 2.8, 0, { castShadow: false }); // Хвостовое оперение
+  addBox(g, 1.8, 0.65, 1.0, '#0f172a', 6.4, 2.35, 0, { castShadow: false }); // Остекление кабины
+  addBox(g, 1.4, 1.0, 1.2, '#334155', 1.2, 0.9, -4.4, { castShadow: false }); // Двигатель L
+  addBox(g, 1.4, 1.0, 1.2, '#334155', 1.2, 0.9, 4.4, { castShadow: false }); // Двигатель R
+  parent.add(g);
+}
+
+function addGroundLightPool(parent, x, z, radius = 4.6, hex = 0xffe58f, opacity = 0.34, y = 0.112, glowList = staticNightGlowMeshes) {
+  const mat = getAdditiveGlowMat(hex, opacity, 'radial');
+  const pool = new THREE.Mesh(LIGHT_POOL_GEO, mat);
+  pool.scale.set(radius * 2, 1, radius * 2);
+  pool.position.set(x, y, z);
+  pool.renderOrder = 2;
+  pool.visible = false;
+  parent.add(pool);
+  glowList.push(pool);
+  return pool;
+}
+
+function addLampPost(parent, x, z, ry = 0, { height = 4.8, warmHex = 0xffe58f, poleHex = '#1e222b', doubleArm = false } = {}, glowList = staticNightGlowMeshes) {
+  const lg = new THREE.Group();
+  lg.position.set(x, 0, z);
+  lg.rotation.y = ry;
+  addBox(lg, 0.18, height, 0.18, poleHex, 0, 0, 0, { castShadow: false });
+  const bulbMat = getBasicMat(warmHex);
+
+  const armOffsets = doubleArm ? [-0.65, 0.65] : [0.55];
+  for (const az of armOffsets) {
+    addBox(lg, 0.2, 0.14, 1.35, '#2d3340', 0, height - 0.05, az, { castShadow: false });
+    const bulb = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, bulbMat);
+    bulb.scale.set(0.38, 0.12, 0.56);
+    bulb.position.set(0, height - 0.12, az + (az >= 0 ? 0.45 : -0.45));
+    bulb.castShadow = false;
+    bulb.receiveShadow = false;
+    lg.add(bulb);
+    lampBulbs.push(bulb);
+  }
+  parent.add(lg);
+
+  const poolOffset = doubleArm ? 0 : 1.1;
+  const px = x + Math.sin(ry) * poolOffset;
+  const pz = z + Math.cos(ry) * poolOffset;
+  addGroundLightPool(parent, px, pz, 5.2, warmHex, 0.36, 0.114, glowList);
+}
+
+function addStreetBench(parent, x, z, ry = 0, woodHex = '#92400e', frameHex = '#1e293b') {
+  const g = new THREE.Group();
+  g.position.set(x, 0.12, z);
+  g.rotation.y = ry;
+  addBox(g, 1.55, 0.09, 0.48, woodHex, 0, 0.36, 0, { castShadow: false });
+  addBox(g, 1.55, 0.38, 0.09, woodHex, 0, 0.44, -0.2, { castShadow: false });
+  addBox(g, 0.1, 0.36, 0.42, frameHex, -0.62, 0, 0, { castShadow: false });
+  addBox(g, 0.1, 0.36, 0.42, frameHex, 0.62, 0, 0, { castShadow: false });
+  // Рядом небольшая урна
+  addBox(g, 0.34, 0.52, 0.34, '#334155', 1.08, 0, 0, { castShadow: false });
+  addBox(g, 0.38, 0.07, 0.38, '#ffb800', 1.08, 0.52, 0, { castShadow: false });
+  parent.add(g);
+}
+
+function addTrafficLightPole(parent, x, z, ry = 0, axisGroup = 'ew') {
+  const g = new THREE.Group();
+  g.position.set(x, 0.1, z);
+  g.rotation.y = ry;
+  addBox(g, 0.18, 4.1, 0.18, '#334155', 0, 0, 0, { castShadow: false });
+  addBox(g, 0.14, 0.14, 1.45, '#334155', 0, 3.85, 0.65, { castShadow: false });
+  addBox(g, 0.36, 1.15, 0.32, '#0f172a', 0, 3.15, 1.25, { castShadow: false });
+
+  const red = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getBasicMat(0xef4444));
+  const amber = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getBasicMat(0xf59e0b));
+  const green = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getBasicMat(0x22c55e));
+  for (const [m, ly] of [[red, 4.02], [amber, 3.68], [green, 3.34]]) {
+    m.scale.set(0.22, 0.22, 0.36);
+    m.position.set(0, ly, 1.25);
+    m.castShadow = false;
+    g.add(m);
+  }
+  parent.add(g);
+  trafficLightSignals.push({ axisGroup, red, amber, green });
+}
+
+function getBiomeStreetTheme(cityCfg, seasonIndex) {
+  const biome = cityCfg.biome || 'highway_rural';
+  const tier = cityCfg.tier || 1;
+  if (biome === 'highway_rural' || biome === 'forest') {
+    return {
+      walkHex: seasonIndex === 3 ? '#7c828d' : '#645c50',
+      curbHex: '#4b453d',
+      benchHex: '#78350f',
+      poleHex: '#4b453f',
+      lampHex: 0xfde68a
+    };
+  }
+  if (biome === 'village') {
+    return {
+      walkHex: '#786e62',
+      curbHex: '#94a3b8',
+      benchHex: '#92400e',
+      poleHex: '#334155',
+      lampHex: 0xffe58f
+    };
+  }
+  if (biome === 'waterfront') {
+    return {
+      walkHex: '#cbd5e1',
+      curbHex: '#0284c7',
+      benchHex: '#b45309',
+      poleHex: '#e2e8f0',
+      lampHex: 0xfef08a
+    };
+  }
+  if (tier >= 7) {
+    return {
+      walkHex: '#334155',
+      curbHex: '#38bdf8',
+      benchHex: '#64748b',
+      poleHex: '#0f172a',
+      lampHex: 0xbae6fd
+    };
+  }
+  return {
+    walkHex: '#475569',
+    curbHex: '#64748b',
+    benchHex: '#854d0e',
+    poleHex: '#1e222b',
+    lampHex: 0xfef08a
+  };
+}
+
+export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
+  const biome = cityCfg?.biome || 'highway_rural';
+  const streetsLvl = cityCfg?.layout?.streetsLevel || 1;
+  const afX = cityCfg?.layout?.acrossFuelX ?? 18.0;
+  const fuelRight = afX > 0;
+  const specs = [];
+
+  const palettes = {
+    highway_rural: { kind: 'cottage', h: 3.4, floors: 1, wall: '#7c4a2d', trim: '#4a3728', accent: '#eab308', win: 0xfef08a },
+    forest: { kind: 'cabin', h: 3.8, floors: 1, wall: '#6b4226', trim: '#3f2e21', accent: '#22c55e', win: 0xfef08a },
+    village: { kind: 'cottage', h: 4.2, floors: 2, wall: '#a86944', trim: '#7c2d12', accent: '#f59e0b', win: 0xfde68a },
+    industrial: { kind: 'warehouse', h: 6.4, floors: 2, wall: '#57534e', trim: '#1e293b', accent: '#f59e0b', win: 0xfde047 },
+    town: { kind: 'midrise', h: 9.2, floors: 4, wall: '#64748b', trim: '#334155', accent: '#38bdf8', win: 0xfde68a },
+    waterfront: { kind: 'resort', h: 11.5, floors: 5, wall: '#e2e8f0', trim: '#0284c7', accent: '#06b6d4', win: 0xfef9c3 },
+    metro_center: { kind: 'tower', h: 18.5, floors: 7, wall: '#1e293b', trim: '#0f172a', accent: '#38bdf8', win: 0x67e8f9 },
+    airport: { kind: 'terminal', h: 13.5, floors: 5, wall: '#0f172a', trim: '#1e293b', accent: '#22d3ee', win: 0xbae6fd }
+  };
+  const pal = palettes[biome] || palettes.town;
+
+  // 1. Вдоль южного шоссе (z = 42.2, фасад к тротуару z = 33.4 — гарантированно вне слотов АЗС и магазинов)
+  const hwyXs = [fuelRight ? -38.5 : 38.5, -67.0, 67.0];
+  for (let i = 0; i < hwyXs.length; i += 1) {
+    specs.push({
+      ...pal,
+      x: hwyXs[i],
+      z: 42.4,
+      w: i === 0 ? 8.2 : 9.4,
+      d: 6.8,
+      h: pal.h + (i % 2) * 1.4,
+      yaw: Math.PI,
+      hasParking: true,
+      hasBench: true,
+      roadSideZ: 34.4
+    });
+  }
+
+  // 2. Вдоль Северной улицы (z = -50.2, фасад к тротуару z = -42.2 — вне slot_city_n1 (-18) и n2 (+18))
+  if (streetsLvl >= 2) {
+    const northXs = [-63.5, -35.0, 0.0, 35.0, 63.5];
+    for (let i = 0; i < northXs.length; i += 1) {
+      if (northXs[i] === 0 && biome === 'village') continue; // Пруд в деревне по центру севера
+      specs.push({
+        ...pal,
+        x: northXs[i],
+        z: -50.4,
+        w: 9.8,
+        d: 7.2,
+        h: pal.h + (i % 3) * 2.1,
+        yaw: 0,
+        hasParking: i % 2 === 1,
+        hasBench: true,
+        roadSideZ: -42.8
+      });
+    }
+
+    // Вдоль Западного проспекта (x = -62.5 — строго между slot_city_nw (-24) и slot_city_sw (+11))
+    specs.push({
+      ...pal,
+      x: -63.0,
+      z: -8.5,
+      w: 7.2,
+      d: 9.6,
+      h: pal.h + 1.8,
+      yaw: Math.PI / 2,
+      hasParking: true,
+      hasBench: true,
+      roadSideX: -53.2
+    });
+  }
+
+  // 3. Вдоль Восточного проспекта (x = +63.0 — между slot_city_ne и slot_city_se)
+  if (streetsLvl >= 3) {
+    specs.push({
+      ...pal,
+      x: 63.0,
+      z: -8.5,
+      w: 7.2,
+      d: 9.6,
+      h: pal.h + 2.2,
+      yaw: -Math.PI / 2,
+      hasParking: true,
+      hasBench: true,
+      roadSideX: 53.2
+    });
+  }
+
+  // 4. Вдоль Южного бульвара (z = 64.0 — вне пляжа и входов)
+  if (streetsLvl >= 4 && biome !== 'waterfront') {
+    for (const sx of [-62.0, -37.0, -15.0, 15.0, 37.0, 62.0]) {
+      specs.push({
+        ...pal,
+        x: sx,
+        z: 64.0,
+        w: 11.2,
+        d: 8.0,
+        h: pal.h + (Math.abs(sx) < 25 ? 4.5 : 1.5),
+        yaw: Math.PI,
+        hasParking: Math.abs(sx) < 40,
+        hasBench: true,
+        roadSideZ: 56.0
+      });
+    }
+  }
+
+  return specs;
+}
+
+function buildRoadAlignedBuilding3D(parent, spec, theme, seasonIndex) {
+  const g = new THREE.Group();
+  g.position.set(spec.x, 0, spec.z);
+  g.rotation.y = spec.yaw || 0;
+
+  const isRotated = Math.abs(Math.sin(spec.yaw || 0)) > 0.7;
+  const bw = isRotated ? spec.d : spec.w;
+  const bd = isRotated ? spec.w : spec.d;
+
+  // Отмостка и дорожка ко входу (+Z локальная сторона)
+  addBox(g, bw + 1.4, 0.08, bd + 2.4, '#272c35', 0, 0.01, 0.6, { castShadow: false });
+  addGroundPlane(g, 2.2, 4.4, theme.walkHex, 0, 0.095, bd * 0.5 + 2.2);
+
+  // Основное здание, цоколь, кровля и светящиеся окна
+  addSurroundingBuilding(g, bw, spec.h, bd, spec.wall, spec.trim, 0, 0, spec.floors, spec.win, spec.h >= 12);
+  // Входной козырёк и стеклянная дверь
+  addBox(g, 1.6, 2.1, 0.14, '#0f172a', 0, 0.1, bd * 0.5 + 0.06, { castShadow: false });
+  addBox(g, 2.4, 0.22, 1.3, spec.accent, 0, 2.25, bd * 0.5 + 0.5, { castShadow: false });
+
+  // Скатная крыша для загородных домов/коттеджей
+  if (spec.kind === 'cottage' || spec.kind === 'cabin') {
+    addBox(g, bw * 0.85, 0.7, bd * 0.72, spec.trim, 0, spec.h + 0.3, 0, { castShadow: false });
+  }
+
+  // Парковочный карман сбоку от входа с припаркованным авто
+  if (spec.hasParking) {
+    addGroundPlane(g, 3.2, 4.2, '#1b1f26', bw * 0.5 + 1.8, 0.092, 1.4);
+    addGroundPlane(g, 0.12, 3.8, '#e2e8f0', bw * 0.5 + 0.4, 0.096, 1.4);
+    addGroundPlane(g, 0.12, 3.8, '#e2e8f0', bw * 0.5 + 3.2, 0.096, 1.4);
+    addBox(g, 1.45, 0.85, 2.8, spec.accent, bw * 0.5 + 1.8, 0.12, 1.4, { castShadow: false });
+  }
+
+  if (spec.hasBench) {
+    addStreetBench(g, -bw * 0.28, bd * 0.5 + 1.15, 0, theme.benchHex);
+    addUrbanTree(g, bw * 0.36, bd * 0.5 + 1.2, 0.78, seasonIndex);
+  }
+  parent.add(g);
+
+  // Тёплый пул света перед входом ночью
+  const fx = Math.sin(spec.yaw || 0);
+  const fz = Math.cos(spec.yaw || 0);
+  addGroundLightPool(
+    parent,
+    spec.x + fx * (bd * 0.5 + 1.6),
+    spec.z + fz * (bd * 0.5 + 1.6),
+    3.6,
+    spec.win,
+    0.26,
+    0.114
+  );
+}
+
+function buildStreetInfrastructure(parent, cityCfg, seasonIndex) {
+  const lay = cityCfg.layout;
+  const streetsLvl = lay.streetsLevel || 1;
+  const theme = getBiomeStreetTheme(cityCfg, seasonIndex);
+  const leftGate = Math.min(lay.entryX, lay.exitX);
+  const rightGate = Math.max(lay.entryX, lay.exitX);
+  const afX = lay.acrossFuelX ?? 18.0;
+  const fuelRight = afX > 0;
+  const stopX = fuelRight ? -3.2 : 3.2;
+
+  const addSidewalkStrip = (x, z, w, d) => {
+    addGroundPlane(parent, w, d, theme.walkHex, x, 0.096, z);
+    addBox(parent, w, 0.14, 0.24, theme.curbHex, x, 0.02, z - d * 0.5, { castShadow: false });
+    addBox(parent, w, 0.14, 0.24, theme.curbHex, x, 0.02, z + d * 0.5, { castShadow: false });
+  };
+  const addVerticalSidewalk = (x, z, w, d) => {
+    addGroundPlane(parent, w, d, theme.walkHex, x, 0.096, z);
+    addBox(parent, 0.24, 0.14, d, theme.curbHex, x - w * 0.5, 0.02, z, { castShadow: false });
+    addBox(parent, 0.24, 0.14, d, theme.curbHex, x + w * 0.5, 0.02, z, { castShadow: false });
+  };
+
+  // 1. Южный тротуар вдоль шоссе (z = 33.4) — по нему всегда гуляют горожане
+  addSidewalkStrip(0, 33.4, 240, 2.7);
+  // Скамейки, урны, фонари и деревья вдоль южного тротуара (вдали от въездов на АЗС и в магазины)
+  const blockedSouthXs = [afX, fuelRight ? -24 : 24, fuelRight ? 43 : -43, stopX];
+  const isClearSouthX = (px) => blockedSouthXs.every((bx) => Math.abs(px - bx) > 8.6);
+  for (let px = -78; px <= 78; px += 16) {
+    if (!isClearSouthX(px)) continue;
+    addStreetBench(parent, px, 34.4, Math.PI, theme.benchHex);
+    addLampPost(parent, px + 4.8, 34.7, Math.PI, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+    addUrbanTree(parent, px - 4.2, 35.6, 0.92, seasonIndex);
+  }
+
+  // 2. Северная сторона шоссе (z = 22.8, разрывы у ворот)
+  const midStart = leftGate + 2.9;
+  const midEnd = rightGate - 2.9;
+  if (midEnd > midStart + 0.6) {
+    addSidewalkStrip((midStart + midEnd) * 0.5, 22.7, midEnd - midStart, 1.8);
+  }
+  addSidewalkStrip(-92, 22.7, 130, 1.8);
+  addSidewalkStrip(92, 22.7, 130, 1.8);
+
+  // 3. Западный проспект (x = -52.4) и Северная улица (z = -42.2)
+  if (streetsLvl >= 2) {
+    addSidewalkStrip(0, -42.2, 240, 2.6);
+    addVerticalSidewalk(-52.4, streetsLvl >= 4 ? 0 : -44, 2.6, streetsLvl >= 4 ? 220 : 140);
+
+    for (const nx of [-74, -52, -31, -6, 6, 31, 52, 74]) {
+      addLampPost(parent, nx, -43.2, 0, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      if (Math.abs(nx - (-18)) > 7 && Math.abs(nx - 18) > 7 && Math.abs(nx) > 10) {
+        addStreetBench(parent, nx + 2.4, -43.0, 0, theme.benchHex);
+      }
+    }
+    for (const wz of [-34, -14, 2, 20]) {
+      addLampPost(parent, -53.2, wz, Math.PI / 2, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      if (Math.abs(wz + 24) > 7 && Math.abs(wz - 11) > 7) {
+        addStreetBench(parent, -53.3, wz + 3.0, Math.PI / 2, theme.benchHex);
+      }
+    }
+    // Светофоры и зебра на перекрёстках Западный пр. × Шоссе и Северная × Западный пр.
+    addTrafficLightPole(parent, -52.6, 22.4, 0, 'ns');
+    addTrafficLightPole(parent, -44.4, 33.4, Math.PI, 'ns');
+    addTrafficLightPole(parent, -52.6, 33.4, Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, -44.4, -42.2, -Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, -52.6, -34.2, 0, 'ns');
+    for (let zb = -2.0; zb <= 2.0; zb += 0.9) {
+      addGroundPlane(parent, 0.4, 2.2, '#f8fafc', -48.5 + zb, 0.095, -42.2);
+      addGroundPlane(parent, 2.2, 0.4, '#f8fafc', -52.4, 0.095, 28.0 + zb);
+    }
+  }
+
+  // 4. Восточный проспект (x = +52.4)
+  if (streetsLvl >= 3) {
+    addVerticalSidewalk(52.4, streetsLvl >= 4 ? 0 : -44, 2.6, streetsLvl >= 4 ? 220 : 140);
+    for (const ez of [-34, -14, 2, 20]) {
+      addLampPost(parent, 53.2, ez, -Math.PI / 2, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      if (Math.abs(ez + 24) > 7 && Math.abs(ez - 11) > 7) {
+        addStreetBench(parent, 53.3, ez + 3.0, -Math.PI / 2, theme.benchHex);
+      }
+    }
+    addTrafficLightPole(parent, 52.6, 22.4, 0, 'ns');
+    addTrafficLightPole(parent, 44.4, 33.4, Math.PI, 'ns');
+    addTrafficLightPole(parent, 52.6, 33.4, -Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, 44.4, -42.2, Math.PI / 2, 'ew');
+    for (let zb = -2.0; zb <= 2.0; zb += 0.9) {
+      addGroundPlane(parent, 0.4, 2.2, '#f8fafc', 48.5 + zb, 0.095, -42.2);
+      addGroundPlane(parent, 2.2, 0.4, '#f8fafc', 52.4, 0.095, 28.0 + zb);
+    }
+  }
+
+  // 5. Южный бульвар (z = 55.2)
+  if (streetsLvl >= 4) {
+    addSidewalkStrip(0, 55.2, 240, 2.6);
+    for (const bx of [-68, -42, -18, 0, 18, 42, 68]) {
+      addLampPost(parent, bx, 56.0, Math.PI, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      addStreetBench(parent, bx + 2.8, 55.9, Math.PI, theme.benchHex);
+    }
+    addTrafficLightPole(parent, -44.4, 55.2, Math.PI, 'ns');
+    addTrafficLightPole(parent, 44.4, 55.2, Math.PI, 'ns');
+  }
+
+  // 6. Плотная придорожная застройка с тротуарами, лавочками и парковками вдоль дорог
+  const alignedBuildings = getRoadAlignedBuildingSpecs(cityCfg);
+  for (const bSpec of alignedBuildings) {
+    buildRoadAlignedBuilding3D(parent, bSpec, theme, seasonIndex);
+  }
+}
+
+function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
+  const biome = cityCfg.biome || 'highway_rural';
+
+  // Придорожные магазины вдоль трассы + уличная инфраструктура и застройка вдоль проспектов
   for (const shopSpec of getAmbientRoadsideShopsForCity(cityCfg)) {
     buildAmbientRoadsideShop3D(parent, shopSpec);
   }
+  buildStreetInfrastructure(parent, cityCfg, seasonIndex);
 
-  if (biome === 'rural') {
+  if (biome === 'highway_rural') {
     const fieldHex = seasonIndex === 3 ? '#cbd5e1' : seasonIndex === 2 ? '#8f7543' : '#9a8c45';
-    addGroundPlane(parent, 52, 34, fieldHex, -74, 0.02, -52);
-    addGroundPlane(parent, 52, 34, '#6b8042', 74, 0.02, -52);
-    addBox(parent, 9.5, 4.6, 7.2, '#7f2d22', -64, 0.05, -46, { castShadow: false });
-    addBox(parent, 10.2, 0.8, 7.8, '#4a3728', -64, 4.65, -46, { castShadow: false });
+    addGroundPlane(parent, 58, 36, fieldHex, -78, 0.02, -60);
+    addGroundPlane(parent, 58, 36, '#6b8042', 78, 0.02, -60);
+    // Красный амбар + силосная башня + водонапорка (вне слотов)
+    addBox(parent, 9.5, 4.6, 7.2, '#7f2d22', -68, 0.05, -62, { castShadow: false });
+    addBox(parent, 10.2, 0.8, 7.8, '#4a3728', -68, 4.65, -62, { castShadow: false });
     const silo = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#94a3b8'));
     silo.scale.set(1.9, 8.2, 1.9);
-    silo.position.set(-56, 4.1, -47);
+    silo.position.set(-59, 4.1, -63);
     silo.castShadow = false;
     parent.add(silo);
-    // Уникальная сельская водонапорная башня и ветряк
-    addBox(parent, 1.4, 7.0, 1.4, '#57534e', 62, 0.05, -46, { castShadow: false });
+    addBox(parent, 1.4, 7.0, 1.4, '#57534e', 68, 0.05, -62, { castShadow: false });
     const waterTank = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#7c4a2d'));
     waterTank.scale.set(2.2, 2.6, 2.2);
-    waterTank.position.set(62, 8.3, -46);
+    waterTank.position.set(68, 8.3, -62);
     waterTank.castShadow = false;
     parent.add(waterTank);
-    for (const [hx, hz] of [[-60, -8], [-57, -12], [60, -12], [64, 5]]) {
+    for (const [hx, hz] of [[-62, -12], [-58, -16], [62, -14], [65, 5]]) {
       const hay = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#ca8a04'));
       hay.scale.set(0.95, 1.6, 0.95);
       hay.rotation.z = Math.PI / 2;
@@ -555,81 +2176,168 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
       hay.castShadow = false;
       parent.add(hay);
     }
-    for (const [tx, tz, sc] of [[-56, -26, 1.2], [-36, -42, 1.15], [-10, -44, 1.2], [14, -44, 1.1], [46, -40, 1.2], [58, -24, 1.1], [-58, 8, 1.1], [58, 10, 1.1]]) {
+    for (const [tx, tz, sc] of [[-64, -36, 1.2], [-34, -56, 1.15], [34, -56, 1.15], [64, -36, 1.2], [-66, 6, 1.1], [66, 8, 1.1]]) {
       addUrbanTree(parent, tx, tz, sc, seasonIndex);
+    }
+  } else if (biome === 'forest') {
+    // Густой хвойный бор, лесная речка с мостиком, лесопилка и палаточный привал
+    addGroundPlane(parent, 180, 10, seasonIndex === 3 ? '#bfdbfe' : '#38bdf8', 0, 0.03, -62);
+    addBox(parent, 7.5, 0.35, 12.5, '#78350f', 0, 0.15, -62, { castShadow: false }); // Деревянный мост
+    addBox(parent, 8.5, 3.8, 6.4, '#7c2d12', -76, 0.05, -60, { castShadow: false }); // Лесопилка
+    for (let l = 0; l < 4; l += 1) {
+      const log = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#854d0e'));
+      log.scale.set(0.65, 5.2, 0.65);
+      log.rotation.z = Math.PI / 2;
+      log.position.set(-76, 0.65 + (l % 2) * 1.0, -50 + l * 1.4);
+      parent.add(log);
+    }
+    addBox(parent, 2.4, 9.5, 2.4, '#78350f', 76, 0.05, -58, { castShadow: false });
+    addBox(parent, 3.6, 2.2, 3.6, '#15803d', 76, 9.5, -58, { castShadow: false });
+    addBox(parent, 3.4, 2.1, 3.2, '#f97316', 76, 0.05, 8, { castShadow: false });
+    addBox(parent, 3.4, 2.1, 3.2, '#22c55e', -76, 0.05, 8, { castShadow: false });
+    const pineGrid = [
+      [-74, -32], [-74, -18], [-76, -4], [-74, 48], [-44, -56], [-22, -56], [20, -56], [44, -56],
+      [74, -34], [74, -18], [76, -4], [74, 48], [-54, -44], [54, -44], [-12, -55], [12, -55]
+    ];
+    for (const [tx, tz] of pineGrid) {
+      addUrbanTree(parent, tx, tz, 1.32, seasonIndex);
     }
   } else if (biome === 'village') {
     const cottages = [
-      [-62, -44, '#8b5e3c', '#7c2d12'], [-46, -48, '#d6ccb8', '#334155'], [-24, -48, '#92400e', '#1e293b'],
-      [8, -48, '#cbd5e1', '#7f1d1d'], [34, -48, '#a16207', '#1e293b'], [58, -44, '#78716c', '#14532d'],
-      [-60, -14, '#b45309', '#1e293b'], [60, -12, '#d6d3d1', '#7c2d12'],
-      [-36, 55, '#9a6b42', '#334155'], [32, 55, '#cbd5e1', '#7f1d1d']
+      [-78, -62, '#8b5e3c', '#7c2d12'], [-44, -64, '#d6ccb8', '#334155'], [42, -64, '#cbd5e1', '#7f1d1d'],
+      [78, -62, '#a16207', '#1e293b'], [-78, -12, '#b45309', '#1e293b'], [78, -12, '#d6d3d1', '#7c2d12'],
+      [-38, 58, '#9a6b42', '#334155'], [36, 58, '#cbd5e1', '#7f1d1d']
     ];
     for (const [cx, cz, wall, roof] of cottages) {
       addSurroundingBuilding(parent, 6.4, 3.2, 5.2, wall, roof, cx, cz, 1, 0xfef08a);
       addBox(parent, 0.7, 1.2, 0.7, '#475569', cx + 1.4, 3.5, cz - 1.0, { castShadow: false });
     }
-    // Деревенская часовня-башня на пригорке
-    addBox(parent, 4.2, 6.8, 4.2, '#f8fafc', 0, 0.05, -50, { castShadow: false });
-    addBox(parent, 2.2, 3.4, 2.2, '#eab308', 0, 6.85, -50, { castShadow: false });
-    for (const [tx, tz, sc] of [[-55, -30, 1.15], [-14, -43, 1.1], [22, -43, 1.15], [55, -30, 1.15], [-56, 4, 1.1], [56, 4, 1.1]]) {
+    // Пруд с пристанью и белая сельская часовня
+    addGroundPlane(parent, 22, 12, '#38bdf8', 0, 0.03, -63);
+    addBox(parent, 3.2, 0.25, 5.5, '#92400e', 0, 0.1, -57, { castShadow: false });
+    addBox(parent, 4.4, 7.2, 4.4, '#f8fafc', -26, 0.05, -64, { castShadow: false });
+    addBox(parent, 2.2, 3.4, 2.2, '#eab308', -26, 7.2, -64, { castShadow: false });
+    for (const [tx, tz, sc] of [[-58, -55, 1.15], [58, -55, 1.15], [-60, 48, 1.1], [60, 48, 1.1], [18, -64, 1.15]]) {
       addUrbanTree(parent, tx, tz, sc, seasonIndex);
+    }
+  } else if (biome === 'industrial') {
+    addSurroundingBuilding(parent, 18, 9.5, 11, '#57534e', '#1e293b', -76, -66, 3, 0xfef08a);
+    addSurroundingBuilding(parent, 22, 10.5, 11, '#64748b', '#0f172a', 2, -66, 3, 0xfde047);
+    addSurroundingBuilding(parent, 18, 9.5, 11, '#7c2d12', '#1e293b', 76, -66, 3, 0xfef08a);
+    for (const sx of [-78, -6, 10, 78]) {
+      const stack = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#94a3b8'));
+      stack.scale.set(0.85, 15.0, 0.85);
+      stack.position.set(sx, 7.5, -69);
+      parent.add(stack);
+      addBox(parent, 1.85, 1.2, 1.85, '#dc2626', sx, 13.5, -69, { castShadow: false });
+    }
+    addBox(parent, 200, 0.14, 2.8, '#292524', 0, 0.04, -58, { castShadow: false });
+    addBox(parent, 200, 0.1, 0.22, '#94a3b8', 0, 0.18, -58.7, { castShadow: false });
+    addBox(parent, 200, 0.1, 0.22, '#94a3b8', 0, 0.18, -57.3, { castShadow: false });
+    for (const [wx, col] of [[-58, '#dc2626'], [-42, '#f59e0b'], [42, '#0284c7'], [58, '#16a34a']]) {
+      addBox(parent, 11.5, 3.0, 2.5, col, wx, 0.35, -58, { castShadow: false });
+    }
+    for (const [cx, cz, col] of [[-78, -10, '#ef4444'], [-78, -4, '#3b82f6'], [78, -10, '#eab308'], [78, -4, '#10b981']]) {
+      addBox(parent, 5.2, 2.4, 2.4, col, cx, 0.06, cz, { castShadow: false });
     }
   } else if (biome === 'town') {
     const blocks = [
-      [-60, -48, 14, 10.5, 8.5, '#64748b', '#334155', 4],
-      [-28, -50, 16, 11.5, 8.5, '#7c5342', '#292524', 4],
-      [6, -50, 15, 11.0, 8.5, '#6b7280', '#1e293b', 4],
-      [42, -48, 15, 12.0, 8.5, '#57534e', '#1e293b', 4],
-      [-62, -14, 10, 9.5, 14.0, '#64748b', '#1e293b', 3],
-      [62, -14, 10, 10.0, 14.0, '#78716c', '#1e293b', 3],
-      [-36, 56, 15, 10.0, 8.0, '#64748b', '#334155', 4],
-      [32, 56, 16, 10.5, 8.0, '#7c5342', '#1e293b', 4]
+      [-78, -66, 15, 11, 10, '#64748b', '#334155', 4],
+      [-40, -68, 16, 12, 10, '#7c5342', '#292524', 4],
+      [40, -68, 16, 12, 10, '#6b7280', '#1e293b', 4],
+      [78, -66, 15, 11, 10, '#57534e', '#1e293b', 4],
+      [-78, -8, 11, 10, 14, '#64748b', '#1e293b', 3],
+      [78, -8, 11, 10, 14, '#78716c', '#1e293b', 3],
+      [-42, 60, 16, 10, 9, '#64748b', '#334155', 4],
+      [38, 60, 16, 11, 9, '#7c5342', '#1e293b', 4]
     ];
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of blocks) {
       addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0xfde68a);
     }
-    for (const [tx, tz, sc] of [[-52, 35, 1.05], [4, 36, 1.05], [54, 35, 1.05], [-10, -40, 1.0], [22, -40, 1.0]]) {
+    addGroundPlane(parent, 22, 14, '#4d7c3f', 0, 0.03, -66);
+    addBox(parent, 5.2, 0.45, 5.2, '#cbd5e1', 0, 0.05, -66, { castShadow: false });
+    addGroundPlane(parent, 4.2, 4.2, '#38bdf8', 0, 0.51, -66);
+    for (const [tx, tz, sc] of [[-54, 38, 1.05], [4, 36, 1.05], [54, 38, 1.05], [-9, -62, 1.1], [9, -62, 1.1]]) {
       addUrbanTree(parent, tx, tz, sc, seasonIndex);
     }
-  } else if (biome === 'city') {
+  } else if (biome === 'waterfront') {
+    addGroundPlane(parent, 260, 22, '#f5e6b3', 0, 0.02, 68);
+    addGroundPlane(parent, 260, 56, '#22a6d4', 0, 0.03, 104);
+    addBox(parent, 5.4, 0.45, 34, '#92400e', 0, 0.15, 78, { castShadow: false });
+    addBox(parent, 3.2, 1.1, 8.2, '#ffffff', -8, 0.12, 86, { castShadow: false });
+    addBox(parent, 0.25, 4.5, 2.8, '#e2e8f0', -8, 1.2, 86, { castShadow: false });
+    addBox(parent, 3.2, 1.1, 8.2, '#ffffff', 8, 0.12, 84, { castShadow: false });
+    addBox(parent, 0.25, 4.5, 2.8, '#38bdf8', 8, 1.2, 84, { castShadow: false });
+    const lh = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#f8fafc'));
+    lh.scale.set(1.6, 13, 1.6);
+    lh.position.set(-64, 6.5, 63);
+    parent.add(lh);
+    addBox(parent, 3.5, 2.0, 3.5, '#ef4444', -64, 7.0, 63, { castShadow: false });
+    addBox(parent, 2.8, 1.6, 2.8, '#fef08a', -64, 13.0, 63, { castShadow: false });
+    addGroundLightPool(parent, -64, 63, 7.5, 0xfef08a, 0.35, 0.14);
+    for (const px of [-48, -32, -16, 16, 32, 48, 64]) {
+      addPalmTree(parent, px, 58.5, 1.05);
+    }
+    const hotels = [
+      [-78, -66, 16, 16, 12, '#f8fafc', '#06b6d4', 6],
+      [-40, -68, 16, 18, 12, '#e2e8f0', '#0284c7', 7],
+      [40, -68, 16, 18, 12, '#f1f5f9', '#06b6d4', 7],
+      [78, -66, 16, 15, 12, '#e2e8f0', '#38bdf8', 6],
+      [-78, -8, 11, 14, 16, '#f8fafc', '#0284c7', 5],
+      [78, -8, 11, 14, 16, '#f1f5f9', '#06b6d4', 5]
+    ];
+    for (const [bx, bz, bw, bh, bd, wall, trim, fl] of hotels) {
+      addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0xfef9c3, true);
+    }
+  } else if (biome === 'metro_center') {
     const towers = [
-      [-64, -52, 14, 19, 12, '#334155', '#1e293b', 7],
-      [-36, -54, 15, 22, 12, '#273244', '#0f172a', 8],
-      [-4, -54, 16, 20, 12, '#3b4252', '#1e293b', 7],
-      [28, -54, 15, 24, 12, '#1e293b', '#0284c7', 9],
-      [62, -52, 14, 21, 12, '#334155', '#0f172a', 8],
-      [-64, -14, 11, 16, 16, '#2b3445', '#1e293b', 6],
-      [64, -14, 11, 17, 16, '#2b3445', '#1e293b', 6],
-      [-38, 58, 18, 13, 10, '#1e293b', '#ffb800', 5],
-      [34, 58, 18, 15, 10, '#273244', '#38bdf8', 5]
+      [-78, -68, 15, 28, 13, '#1e293b', '#38bdf8', 10],
+      [-42, -70, 16, 34, 14, '#0f172a', '#ffb800', 12],
+      [0, -70, 18, 38, 14, '#111827', '#22d3ee', 13],
+      [42, -70, 16, 32, 14, '#0f172a', '#38bdf8', 11],
+      [78, -68, 15, 29, 13, '#1e293b', '#10b981', 10],
+      [-80, -12, 12, 24, 16, '#151e30', '#38bdf8', 9],
+      [-80, 12, 12, 20, 14, '#1e293b', '#10b981', 7],
+      [80, -12, 12, 25, 16, '#151e30', '#ffb800', 9],
+      [80, 12, 12, 21, 14, '#1e293b', '#38bdf8', 8],
+      [-42, 76, 18, 22, 12, '#0f172a', '#38bdf8', 8],
+      [38, 76, 20, 24, 12, '#111827', '#ffb800', 9]
     ];
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of towers) {
-      addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0xbae6fd, bh >= 22);
+      addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0x67e8f9, true);
     }
-    addSignBoard(parent, L('ТРЦ «ЦЕНТР»', 'CITY MALL'), 6.2, 0.72, '#0f172a', '#38bdf8', -38, 12.2, 52.6, 0, { renderer });
+    addBox(parent, 200, 1.0, 2.2, '#1e293b', 0, 9.5, -58, { castShadow: false });
+    addBox(parent, 200, 0.25, 2.3, '#38bdf8', 0, 10.5, -58, { castShadow: false });
+    addBox(parent, 24, 1.7, 1.8, '#f8fafc', 12, 10.8, -58, { castShadow: false });
+    for (let px = -76; px <= 76; px += 25) {
+      addBox(parent, 1.2, 9.5, 1.2, '#334155', px, 0, -58, { castShadow: false });
+    }
+    addSignBoard(parent, L('ДЕЛОВОЙ СИТИ', 'DOWNTOWN CORE'), 6.4, 0.78, '#090d16', '#38bdf8', -42, 13.5, 58.5, 0, { renderer });
   } else {
+    addBox(parent, 210, 0.1, 15.0, '#1e2430', 0, 0.02, -70, { castShadow: false });
+    for (let rx = -92; rx <= 92; rx += 7.5) {
+      addGroundPlane(parent, 3.8, 0.35, '#f8fafc', rx, 0.13, -70);
+    }
+    for (const lz of [-76.8, -63.2]) {
+      addGroundPlane(parent, 205, 0.25, '#38bdf8', 0, 0.13, lz);
+    }
+    addPassengerJet3D(parent, -34, -70, 0.15, '#0284c7');
+    addPassengerJet3D(parent, 36, -70, -0.25, '#ef4444');
+    addBox(parent, 4.2, 24, 4.2, '#e2e8f0', -76, 0.06, -58, { castShadow: false });
+    addBox(parent, 7.6, 3.4, 7.6, '#0284c7', -76, 24, -58, { castShadow: false });
+    addSurroundingBuilding(parent, 22, 12, 14, '#e2e8f0', '#38bdf8', 78, -58, 4, 0xbae6fd, true);
     const sky = [
-      [-68, -56, 16, 32, 14, '#0f172a', '#38bdf8', 11],
-      [-40, -58, 16, 38, 14, '#111827', '#10b981', 13],
-      [-10, -58, 18, 42, 15, '#0b1120', '#38bdf8', 14],
-      [22, -58, 16, 36, 14, '#111827', '#fbbf24', 12],
-      [54, -56, 17, 34, 15, '#0f172a', '#38bdf8', 12],
-      [-68, -16, 12, 26, 16, '#151e30', '#38bdf8', 9],
-      [-68, 8, 12, 20, 14, '#1e293b', '#10b981', 7],
-      [68, -16, 12, 28, 16, '#151e30', '#ffb800', 10],
-      [68, 8, 12, 22, 14, '#1e293b', '#38bdf8', 8],
-      [-42, 60, 18, 24, 12, '#0f172a', '#38bdf8', 8],
-      [36, 60, 20, 26, 12, '#111827', '#ffb800', 9]
+      [-80, -12, 12, 26, 16, '#151e30', '#38bdf8', 9],
+      [-80, 12, 12, 20, 14, '#1e293b', '#10b981', 7],
+      [80, -12, 12, 28, 16, '#151e30', '#ffb800', 10],
+      [80, 12, 12, 22, 14, '#1e293b', '#38bdf8', 8],
+      [-42, 76, 20, 22, 12, '#0f172a', '#38bdf8', 8],
+      [38, 76, 20, 24, 12, '#111827', '#ffb800', 9]
     ];
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of sky) {
       addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0x67e8f9, true);
     }
-    addBox(parent, 195, 1.1, 2.2, '#1e293b', 0, 11.0, -41.5, { castShadow: false });
-    addBox(parent, 195, 0.25, 2.3, '#38bdf8', 0, 12.15, -41.5, { castShadow: false });
-    for (let px = -76; px <= 76; px += 25) {
-      addBox(parent, 1.2, 11.0, 1.2, '#334155', px, 0, -41.5, { castShadow: false });
-    }
+    addSignBoard(parent, 'SKYPORT AERO-VIP', 7.2, 0.85, '#090d16', '#38bdf8', 78, 13.5, -49.5, 0, { renderer });
   }
 }
 
@@ -640,6 +2348,8 @@ function rebuildStaticEnvironment() {
     disposeObject3D(worldStaticGroup);
   }
   lampBulbs.length = 0;
+  staticNightGlowMeshes.length = 0;
+  trafficLightSignals.length = 0;
 
   worldStaticGroup = new THREE.Group();
   const state = getState();
@@ -653,10 +2363,8 @@ function rebuildStaticEnvironment() {
   addBox(worldStaticGroup, 60.8, 0.06, 35.0, yardEdgeHex, 0, 0, -3.2, { castShadow: false });
   addBox(worldStaticGroup, 60.0, 0.07, 34.2, yardFillHex, 0, 0, -3.2, { castShadow: false });
 
-  // 2. Широкое шоссе на Z = 28.0 и въезды/выезды в комплекс
-  const leftGate = Math.min(lay.entryX, lay.exitX);
-  const rightGate = Math.max(lay.entryX, lay.exitX);
-  addBox(worldStaticGroup, 210, 0.08, 9.6, cityCfg.tier <= 1 ? '#2b2d30' : '#1b1f26', 0, 0, 28.0, { castShadow: false });
+  // 2. Широкое шоссе до самого горизонта на Z = 28.0 и въезды/выезды в комплекс
+  addBox(worldStaticGroup, 480, 0.08, 9.6, cityCfg.tier <= 1 ? '#2b2d30' : '#1b1f26', 0, 0, 28.0, { castShadow: false });
   addBox(worldStaticGroup, 5.2, 0.085, 10.4, '#1b1f26', lay.entryX, 0, 19.0, { castShadow: false });
   addBox(worldStaticGroup, 5.2, 0.085, 10.4, '#1b1f26', lay.exitX, 0, 19.0, { castShadow: false });
 
@@ -667,21 +2375,11 @@ function rebuildStaticEnvironment() {
   addRoadArrow(worldStaticGroup, afX - 5.6, 34.6, Math.PI, '#10b981');
   addRoadArrow(worldStaticGroup, afX + 5.6, 34.6, 0, '#ffb800');
 
-  // Тротуары вдоль ближней стороны трассы (Z = 22.8) с разрывами под ворота и придорожные парковки
-  const curbHex = cityCfg.tier <= 1 ? '#645d54' : cityCfg.tier >= 5 ? '#334155' : '#525b69';
-  const midStart = leftGate + 2.9;
-  const midEnd = rightGate - 2.9;
-  if (midEnd > midStart + 0.5) {
-    addBox(worldStaticGroup, midEnd - midStart, 0.18, 1.1, curbHex, (midStart + midEnd) * 0.5, 0.02, 22.7, { castShadow: false });
-  }
-  addBox(worldStaticGroup, 48, 0.18, 1.1, curbHex, -66, 0.02, 22.7, { castShadow: false });
-  addBox(worldStaticGroup, 48, 0.18, 1.1, curbHex, 66, 0.02, 22.7, { castShadow: false });
-
-  for (let rx = -92; rx <= 92; rx += 5.5) {
+  for (let rx = -210; rx <= 210; rx += 6.0) {
     addGroundPlane(worldStaticGroup, 2.8, 0.22, '#e2e8f0', rx, 0.095, 28.0);
   }
-  addGroundPlane(worldStaticGroup, 195, 0.14, cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800', 0, 0.094, 24.0);
-  addGroundPlane(worldStaticGroup, 195, 0.14, '#cbd5e1', 0, 0.094, 32.0);
+  addGroundPlane(worldStaticGroup, 460, 0.14, cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800', 0, 0.094, 24.0);
+  addGroundPlane(worldStaticGroup, 460, 0.14, '#cbd5e1', 0, 0.094, 32.0);
 
   // Дорожные стрелки на въезде и выезде комплекса
   addRoadArrow(worldStaticGroup, lay.entryX, 18.5, 0, '#ffb800');
@@ -689,60 +2387,180 @@ function rebuildStaticEnvironment() {
   addRoadArrow(worldStaticGroup, lay.exitX, lay.laneZ + 2.2, Math.PI, '#ffb800');
   addRoadArrow(worldStaticGroup, lay.exitX, 18.5, Math.PI, '#ffb800');
 
-  // 3. КПП таксопарка со шлагбаумом и вывеской парка
+  // 3. КПП таксопарка со шлагбаумом и вывеской парка + ночная подсветка КПП
   const gateX = lay.kpp.x;
   const gateZ = lay.kpp.z;
   addBox(worldStaticGroup, 3.2, 2.5, 2.3, cityCfg.tier <= 1 ? '#3b3732' : '#181b22', gateX, 0.08, gateZ);
   addBox(worldStaticGroup, 3.55, 0.34, 2.65, yardEdgeHex, gateX, 2.58, gateZ);
   addBox(worldStaticGroup, 2.1, 1.0, 0.08, '#38bdf8', gateX, 1.15, gateZ + 1.16, { castShadow: false });
   addSignBoard(worldStaticGroup, parkName, 4.2, 0.62, '#14161b', '#ffb800', gateX, 2.95, gateZ + 1.4, 0, { renderer });
+  addGroundLightPool(worldStaticGroup, gateX, gateZ + 2.4, 4.4, 0x38bdf8, 0.32, 0.114);
+  addGroundLightPool(worldStaticGroup, gateX, gateZ - 2.4, 3.8, 0xffe58f, 0.28, 0.114);
 
   const bX = lay.barrierX;
   const armSign = lay.entryX < bX ? -1 : 1;
   addBox(worldStaticGroup, 0.4, 1.2, 0.4, '#ffb800', bX, 0.08, 14.4);
   barrierArmPivot = new THREE.Group();
   barrierArmPivot.position.set(bX, 1.15, 14.4);
-  addBox(barrierArmPivot, 4.2, 0.14, 0.14, '#181b22', armSign * 2.1, -0.07, 0);
-  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', armSign * 1.0, -0.07, 0);
-  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', armSign * 3.0, -0.07, 0);
+  addBox(barrierArmPivot, 4.2, 0.14, 0.14, '#181b22', armSign * 2.1, -0.07, 0, { castShadow: false });
+  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', armSign * 1.0, -0.07, 0, { castShadow: false });
+  addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', armSign * 3.0, -0.07, 0, { castShadow: false });
   worldStaticGroup.add(barrierArmPivot);
 
-  // 4. Автобусная остановка на другой стороне дороги (рядом с переходом, в стороне от большой АЗС)
+  // 4. Автобусная остановка на другой стороне дороги
   const stopX = afX > 0 ? -3.2 : 3.2;
   addBox(worldStaticGroup, 13.5, 0.14, 5.2, cityCfg.tier <= 1 ? '#57534e' : '#475569', stopX, 0.02, 35.6, { castShadow: false });
   addBox(worldStaticGroup, 5.6, 2.4, 0.14, cityCfg.tier <= 1 ? '#7c5333' : '#38bdf8', stopX, 0.16, 35.2);
   addBox(worldStaticGroup, 6.0, 0.24, 2.1, '#181b22', stopX, 2.56, 34.4);
   addBox(worldStaticGroup, 3.8, 0.45, 0.55, '#92400e', stopX, 0.16, 34.7);
   addUrbanTree(worldStaticGroup, stopX - 5.4, 36.2, 0.95, state.gameTime.seasonIndex);
+  addGroundLightPool(worldStaticGroup, stopX, 34.4, 4.6, 0xffe58f, 0.34, 0.114);
 
-  // 5. Мачты освещения по территории комплекса и вдоль трассы
+  // 5. Мачты освещения по территории комплекса и вдоль трассы (со световыми пятнами на земле)
+  const lampHex = cityCfg.tier >= 5 ? 0xbae6fd : 0xffe58f;
+  const poleHex = cityCfg.tier <= 1 ? '#4b453f' : '#1e222b';
   const lampPositions = [
     [-26, 21.8, 0], [-13, 21.8, 0], [13, 21.8, 0], [26, 21.8, 0],
     [-28.5, -2.5, Math.PI / 2], [28.5, -2.5, -Math.PI / 2],
     [-14.2, -16.5, 0], [14.2, -16.5, 0]
   ];
-  const bulbMat = getBasicMat(cityCfg.tier >= 5 ? 0xbae6fd : 0xffe58f);
   for (const [lx, lz, lyaw] of lampPositions) {
-    const lg = new THREE.Group();
-    lg.position.set(lx, 0, lz);
-    lg.rotation.y = lyaw;
-    addBox(lg, 0.18, 4.8, 0.18, cityCfg.tier <= 1 ? '#4b453f' : '#1e222b', 0, 0, 0);
-    addBox(lg, 0.2, 0.14, 1.35, '#2d3340', 0, 4.75, 0.55);
-    const bulb = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, bulbMat);
-    bulb.scale.set(0.36, 0.1, 0.55);
-    bulb.position.set(0, 4.68, 1.0);
-    bulb.castShadow = false;
-    bulb.receiveShadow = false;
-    lg.add(bulb);
-    lampBulbs.push(bulb);
-    worldStaticGroup.add(lg);
+    addLampPost(worldStaticGroup, lx, lz, lyaw, { warmHex: lampHex, poleHex });
   }
 
-  // 6. Окружение выбранного города/местности вокруг базы
-  buildBiomeSurroundings(worldStaticGroup, cityCfg, state.gameTime.seasonIndex);
+  // 5b. Отдельная просторная Курилка (-19.2, 12.0), WC (-26.2, 12.2) и Восточная зона отдыха (+20.0, 12.0) строго внутри забора
+  const laneZ = lay.laneZ || 7.2;
+  const smX = SMOKING_AREA_CENTER.x;
+  const smZ = SMOKING_AREA_CENTER.z;
+  addGroundPlane(worldStaticGroup, 6.6, 2.8, '#334155', smX, 0.094, smZ);
+  addGroundPlane(worldStaticGroup, 1.8, Math.max(1.2, smZ - laneZ - 1.2), '#334155', smX, 0.092, (smZ + laneZ) * 0.5);
+  for (const [px, pz] of [[-3.0, -1.1], [3.0, -1.1], [-3.0, 1.1], [3.0, 1.1]]) {
+    addBox(worldStaticGroup, 0.16, 2.35, 0.16, '#475569', smX + px, 0.08, smZ + pz);
+  }
+  addBox(worldStaticGroup, 6.4, 0.16, 2.6, '#78350f', smX, 2.38, smZ);
+  addBox(worldStaticGroup, 4.4, 0.42, 0.48, '#92400e', smX, 0.12, smZ - 0.1, { castShadow: false });
+  addBox(worldStaticGroup, 0.34, 0.85, 0.34, '#1e293b', smX + 2.55, 0.12, smZ + 0.45, { castShadow: false });
+  addBox(worldStaticGroup, 0.24, 0.08, 0.24, '#f97316', smX + 2.55, 0.98, smZ + 0.45, { castShadow: false });
+  addSignBoard(worldStaticGroup, L('КУРИЛКА', 'SMOKING AREA'), 2.8, 0.44, '#0f172a', '#fbbf24', smX, 2.75, smZ + 1.25, 0, { renderer });
+  addGroundLightPool(worldStaticGroup, smX, smZ, 4.6, 0xfbbf24, 0.36, 0.114);
 
-  const staticDynSet = new Set(barrierArmPivot ? [barrierArmPivot, ...lampBulbs] : lampBulbs);
+  const wcX = WC_CABIN_CENTER.x;
+  const wcZ = WC_CABIN_CENTER.z;
+  addGroundPlane(worldStaticGroup, 3.2, 2.4, '#334155', wcX, 0.094, wcZ);
+  addGroundPlane(worldStaticGroup, 1.5, Math.max(1.2, wcZ - laneZ - 1.2), '#334155', wcX, 0.092, (wcZ + laneZ) * 0.5);
+  addBox(worldStaticGroup, 1.9, 2.25, 1.7, '#f8fafc', wcX, 0.12, wcZ);
+  addBox(worldStaticGroup, 2.04, 0.22, 1.84, '#0284c7', wcX, 2.36, wcZ);
+  addBox(worldStaticGroup, 0.85, 1.75, 0.1, '#0284c7', wcX, 0.14, wcZ - 0.85, { castShadow: false });
+  addSignBoard(worldStaticGroup, 'WC', 1.2, 0.4, '#082f49', '#38bdf8', wcX, 2.75, wcZ - 0.88, Math.PI, { renderer });
+
+  const rsX = EAST_REST_CENTER.x;
+  const rsZ = EAST_REST_CENTER.z;
+  addGroundPlane(worldStaticGroup, 6.4, 2.6, '#334155', rsX, 0.094, rsZ);
+  addGroundPlane(worldStaticGroup, 1.8, Math.max(1.2, rsZ - laneZ - 1.2), '#334155', rsX, 0.092, (rsZ + laneZ) * 0.5);
+  addStreetBench(worldStaticGroup, rsX - 1.4, rsZ + 0.45, Math.PI, '#92400e');
+  addStreetBench(worldStaticGroup, rsX + 1.4, rsZ + 0.45, Math.PI, '#92400e');
+  addGroundLightPool(worldStaticGroup, rsX, rsZ, 4.2, 0xffe58f, 0.30, 0.114);
+
+  // 5c. Отдельная стоянка для сломанных машин (очередь на СТО без коллизий в других авто)
+  const bLot = getBrokenCarLotLayout(cityCfg);
+  if (bLot) {
+    const aisleX = bLot.x < 0 ? -14.0 : 14.0;
+    const connLen = Math.max(0.8, Math.abs(bLot.x - aisleX) - bLot.w * 0.5 + 1.4);
+    const connMidX = bLot.x < 0 ? (aisleX - connLen * 0.5) : (aisleX + connLen * 0.5);
+    addGroundPlane(worldStaticGroup, connLen, 3.2, '#1f242c', connMidX, 0.089, bLot.z);
+    addBox(worldStaticGroup, bLot.w, 0.08, bLot.d, '#1a1e24', bLot.x, 0.06, bLot.z, { castShadow: false });
+    addGroundPlane(worldStaticGroup, bLot.w - 0.15, 0.14, '#f59e0b', bLot.x, 0.095, bLot.z - bLot.d * 0.5 + 0.12);
+    addGroundPlane(worldStaticGroup, bLot.w - 0.15, 0.14, '#f59e0b', bLot.x, 0.095, bLot.z + bLot.d * 0.5 - 0.12);
+    for (let s = 0; s < bLot.spots.length; s += 1) {
+      const sp = bLot.spots[s];
+      addGroundPlane(worldStaticGroup, 0.08, bLot.d - 0.7, '#94a3b8', sp.x - 1.15, 0.096, sp.z);
+      addGroundPlane(worldStaticGroup, 0.08, bLot.d - 0.7, '#94a3b8', sp.x + 1.15, 0.096, sp.z);
+      addBox(worldStaticGroup, 0.24, 0.38, 0.24, '#f97316', sp.x - 1.05, 0.1, bLot.z + (bLot.yaw === 0 ? -bLot.d * 0.42 : bLot.d * 0.42), { castShadow: false });
+    }
+    const signZ = bLot.z + (bLot.yaw === 0 ? -bLot.d * 0.5 - 0.35 : bLot.d * 0.5 + 0.35);
+    addBox(worldStaticGroup, 0.16, 2.5, 0.16, '#475569', bLot.x, 0.08, signZ);
+    addSignBoard(worldStaticGroup, L('ОТСТОЙНИК СТО', 'REPAIR QUEUE'), 4.6, 0.54, '#14161b', '#ef4444', bLot.x, 2.7, signZ, 0, { renderer });
+    addGroundLightPool(worldStaticGroup, bLot.x, bLot.z, 5.2, 0xf87171, 0.24, 0.114);
+  }
+
+  // Пешеходный тротуар вдоль южной границы основного двора (соединяет Курилку, WC, КПП и Зону отдыха)
+  const yardSidewalkZ = Math.min(10.55, laneZ + 2.35);
+  addGroundPlane(worldStaticGroup, 54.4, 1.5, '#334155', 0, 0.091, yardSidewalkZ);
+
+  // Подсветка базовых сервисных зон
+  for (const [cid, cHex] of [['fuel_station', 0x34d399], ['car_wash', 0x38bdf8], ['workshop', 0xfbbf24]]) {
+    const cp = lay.core?.[cid];
+    if (cp) addGroundLightPool(worldStaticGroup, cp.x, cp.z, 6.2, cHex, 0.28, 0.114);
+  }
+
+  courtyardBreakSpots.smoke = { x: smX, z: smZ };
+  courtyardBreakSpots.restroom = { x: wcX, z: 10.9 };
+  courtyardBreakSpots.lunchFallback = { x: rsX, z: 11.45 };
+
+  // 6. Окружение выбранного города/местности и сетка городских улиц мини-города
+  const streetsLvl = lay.streetsLevel || 1;
+  const stRoadHex = cityCfg.tier >= 5 ? '#151a24' : '#1b1f26';
+  const stDashHex = cityCfg.tier >= 5 ? '#38bdf8' : '#e2e8f0';
+  if (streetsLvl >= 2) {
+    // Северная улица (z = -38.5) до горизонта
+    addBox(worldStaticGroup, 480, 0.075, 5.8, stRoadHex, 0, 0, -38.5, { castShadow: false });
+    for (let rx = -210; rx <= 210; rx += 6.5) {
+      addGroundPlane(worldStaticGroup, 2.6, 0.18, stDashHex, rx, 0.088, -38.5);
+    }
+    // Западный проспект (x = -48.5) до горизонта
+    const westStartZ = -180;
+    const westEndZ = streetsLvl >= 4 ? 180 : 32;
+    const westLen = westEndZ - westStartZ;
+    addBox(worldStaticGroup, 5.8, 0.078, westLen, stRoadHex, -48.5, 0, (westStartZ + westEndZ) * 0.5, { castShadow: false });
+    for (let rz = westStartZ + 10; rz <= westEndZ - 4; rz += 6.5) {
+      addGroundPlane(worldStaticGroup, 0.18, 2.4, stDashHex, -48.5, 0.088, rz);
+    }
+  }
+  if (streetsLvl >= 3) {
+    // Восточный проспект (x = 48.5) до горизонта + зебры
+    const eastStartZ = -180;
+    const eastEndZ = streetsLvl >= 4 ? 180 : 32;
+    const eastLen = eastEndZ - eastStartZ;
+    addBox(worldStaticGroup, 5.8, 0.078, eastLen, stRoadHex, 48.5, 0, (eastStartZ + eastEndZ) * 0.5, { castShadow: false });
+    for (let rz = eastStartZ + 10; rz <= eastEndZ - 4; rz += 6.5) {
+      addGroundPlane(worldStaticGroup, 0.18, 2.4, stDashHex, 48.5, 0.088, rz);
+    }
+    for (const cx of [-48.5, 48.5]) {
+      for (let zb = -2.0; zb <= 2.0; zb += 0.9) {
+        addGroundPlane(worldStaticGroup, 0.4, 2.2, '#f8fafc', cx + zb, 0.095, 22.8);
+      }
+    }
+  }
+  if (streetsLvl >= 4) {
+    // Южный проспект/бульвар (z = 51.5) до горизонта
+    addBox(worldStaticGroup, 480, 0.075, 5.8, stRoadHex, 0, 0, 51.5, { castShadow: false });
+    for (let rx = -210; rx <= 210; rx += 6.5) {
+      addGroundPlane(worldStaticGroup, 2.6, 0.18, stDashHex, rx, 0.088, 51.5);
+    }
+  }
+
+  buildBiomeSurroundings(worldStaticGroup, cityCfg, state.gameTime.seasonIndex);
+  rebuildCityLifeActors(cityCfg, Boolean(state.settings?.lowGraphics));
+
+  // Позиционируем 3 лёгких динамических источника света под ночной режим
+  if (yardHubLight) yardHubLight.position.set(gateX, 4.5, gateZ - 2.5);
+  if (serviceBayLight) {
+    const fc = lay.core?.fuel_station || { x: -19, z: -6 };
+    serviceBayLight.position.set(fc.x, 4.8, fc.z + 2);
+  }
+  if (smokingZoneLight) smokingZoneLight.position.set(smX, 3.8, smZ);
+
+  const staticDynSet = new Set([
+    ...(barrierArmPivot ? [barrierArmPivot] : []),
+    ...lampBulbs,
+    ...staticNightGlowMeshes,
+    ...trafficLightSignals.flatMap((s) => [s.red, s.amber, s.green])
+  ]);
   optimizeStaticGroup(worldStaticGroup, staticDynSet);
+
+  const isNightInit = getSkyLightingState(state.gameTime.minuteOfDay, state.gameTime.seasonIndex).streetLights;
+  for (const bulb of lampBulbs) bulb.visible = isNightInit;
+  for (const glow of staticNightGlowMeshes) glow.visible = isNightInit;
 
   scene.add(worldStaticGroup);
   shadowNeedsUpdate = true;
@@ -812,31 +2630,52 @@ function buildCompoundRoadNetwork(parent, state, cityCfg) {
     addGroundPlane(parent, 0.32, 1.7, '#e2e8f0', lay.kpp.x + zx, 0.092, laneZ + 2.8);
   }
 
-  // Дороги к выкупленным секторам расширения (чтобы все постройки были связаны дорогами)
-  if (state.landSectors?.north_courtyard) {
+  // Дороги к открытым/купленным участкам (точечно для каждой площадки)
+  const ownedLots = new Set(getCityLotIds(cityCfg).filter((sid) => isSlotOwned(sid) || state.buildSlots?.[sid]?.buildingId));
+  const hasNorthAny = ['slot_nc_1', 'slot_nc_2', 'slot_nc_3'].some((sid) => ownedLots.has(sid));
+  if (hasNorthAny) {
     addInternalRoadStrip(parent, -14.0, -22.0, -14.0, -17.6, 3.6, roadHex, curbHex, false);
     addInternalRoadStrip(parent, 14.0, -22.0, 14.0, -17.6, 3.6, roadHex, curbHex, false);
     addInternalRoadStrip(parent, -16.5, -22.0, 16.5, -22.0, 3.6, roadHex, curbHex, true);
     for (const sid of ['slot_nc_1', 'slot_nc_2', 'slot_nc_3']) {
+      if (!ownedLots.has(sid)) continue;
       const sc = getSlotConfig(sid, cityCfg);
       if (sc) addInternalRoadStrip(parent, sc.x, -25.4, sc.x, -22.0, 3.0, roadHex, curbHex, false);
     }
   }
-  if (state.landSectors?.west_industrial) {
+  const hasWestAny = ['slot_wi_1', 'slot_wi_2', 'slot_wi_3'].some((sid) => ownedLots.has(sid));
+  if (hasWestAny) {
     addInternalRoadStrip(parent, -32.6, laneZ, -27.2, laneZ, 3.6, roadHex, curbHex, false);
     addInternalRoadStrip(parent, -32.6, -18.0, -32.6, 8.0, 3.6, roadHex, curbHex, true);
     for (const sid of ['slot_wi_1', 'slot_wi_2', 'slot_wi_3']) {
+      if (!ownedLots.has(sid)) continue;
       const sc = getSlotConfig(sid, cityCfg);
       if (sc) addInternalRoadStrip(parent, -36.0, sc.z, -32.6, sc.z, 3.0, roadHex, curbHex, false);
     }
   }
-  if (state.landSectors?.east_industrial) {
+  const hasEastAny = ['slot_ei_1', 'slot_ei_2'].some((sid) => ownedLots.has(sid));
+  if (hasEastAny) {
     addInternalRoadStrip(parent, 27.2, laneZ, 32.6, laneZ, 3.6, roadHex, curbHex, false);
     addInternalRoadStrip(parent, 32.6, -16.0, 32.6, 7.5, 3.6, roadHex, curbHex, true);
     for (const sid of ['slot_ei_1', 'slot_ei_2']) {
+      if (!ownedLots.has(sid)) continue;
       const sc = getSlotConfig(sid, cityCfg);
       if (sc) addInternalRoadStrip(parent, 32.6, sc.z, 36.0, sc.z, 3.0, roadHex, curbHex, false);
     }
+  }
+  // Подъезды и асфальтовые заезды с трассы ко всем купленным/застроенным придорожным участкам
+  for (const sid of ['slot_rw_1', 'slot_rw_2', 'slot_re_1', 'slot_re_2']) {
+    if (!ownedLots.has(sid)) continue;
+    const sc = getSlotConfig(sid, cityCfg);
+    if (sc) addInternalRoadStrip(parent, sc.x, sc.z + 2.6, sc.x, 24.4, 5.8, roadHex, curbHex, false);
+  }
+  // Подъезды к уличным городским участкам (привязаны к проспектам мини-города)
+  for (const sid of getCityLotIds(cityCfg)) {
+    const sc = getSlotConfig(sid, cityCfg);
+    if (!sc || sc.slotType !== 'street') continue;
+    if (sc.x < -50) addInternalRoadStrip(parent, -56.0, sc.z, -48.5, sc.z, 5.4, roadHex, curbHex, false);
+    else if (sc.x > 50) addInternalRoadStrip(parent, 48.5, sc.z, 56.0, sc.z, 5.4, roadHex, curbHex, false);
+    else if (sc.z < -40) addInternalRoadStrip(parent, sc.x, -44.6, sc.x, -38.5, 5.4, roadHex, curbHex, false);
   }
 }
 
@@ -895,9 +2734,11 @@ function addFenceSpan(parent, x1, z1, x2, z2, fenceLvl) {
 function buildProgressivePerimeterFence(parent, state, cityCfg) {
   const fenceLvl = getParkFenceLevel(state);
   const lay = cityCfg.layout;
-  const hasNorth = Boolean(state.landSectors?.north_courtyard);
-  const hasWest = Boolean(state.landSectors?.west_industrial);
-  const hasEast = Boolean(state.landSectors?.east_industrial);
+  const lotIds = getCityLotIds(cityCfg);
+  const ownedFn = (sid) => isSlotOwned(sid) || Boolean(state.buildSlots?.[sid]?.buildingId);
+  const hasNorth = ['slot_nc_1', 'slot_nc_2', 'slot_nc_3'].some((sid) => lotIds.includes(sid) && ownedFn(sid));
+  const hasWest = ['slot_wi_1', 'slot_wi_2', 'slot_wi_3'].some((sid) => lotIds.includes(sid) && ownedFn(sid));
+  const hasEast = ['slot_ei_1', 'slot_ei_2'].some((sid) => lotIds.includes(sid) && ownedFn(sid));
 
   const baseW = -30.2;
   const baseE = 30.2;
@@ -971,6 +2812,7 @@ function rebuildDynamicZones() {
   constructionAnimators.length = 0;
   radarDishes.length = 0;
   inflatableAnimators.length = 0;
+  zoneNightGlowMeshes.length = 0;
   for (const k of Object.keys(staffFigures)) delete staffFigures[k];
 
   dynamicZonesGroup = new THREE.Group();
@@ -1007,27 +2849,29 @@ function rebuildDynamicZones() {
     ctx
   );
 
-  // 4. 5 земельных секторов и их 12 слотов (пустых или застроенных)
-  for (const sectorCfg of Object.values(CONFIG.LAND_SECTORS)) {
-    const owned = Boolean(state.landSectors?.[sectorCfg.id]);
-    buildLandSectorVisual(dynamicZonesGroup, sectorCfg, owned, clickablePickTargets, ctx);
-    if (!owned) continue;
+  // 4. Точечные участки текущей локации (от 4 на окраине до 16 по улицам мегаполиса)
+  for (const slotId of getCityLotIds(cityCfg)) {
+    const slotCfg = getSlotConfig(slotId, cityCfg);
+    const slotState = state.buildSlots?.[slotId];
+    if (!slotCfg || !slotState) continue;
 
-    for (const slotId of sectorCfg.slotIds) {
-      const slotCfg = getSlotConfig(slotId, cityCfg);
-      const slotState = state.buildSlots?.[slotId];
-      if (!slotCfg || !slotState) continue;
-
-      if (!slotState.buildingId) {
-        buildEmptySlotPad(dynamicZonesGroup, slotCfg, clickablePickTargets, ctx);
+    const owned = isSlotOwned(slotId);
+    const lotCost = getBuildSlotPurchaseCost(slotId);
+    if (!slotState.buildingId) {
+      buildEmptySlotPad(dynamicZonesGroup, slotCfg, clickablePickTargets, ctx, { owned, lotCost });
+    } else {
+      const zId = slotState.buildingId;
+      const zObj = state.zones[zId];
+      if (zObj && zObj.level >= 1) {
+        const zCfg = CONFIG.ZONES[zId];
+        const isWorkerAvail = zCfg?.staffRole ? getActiveShiftStatus(zCfg.staffRole).isAvailable : true;
+        buildOptionalBuilding3D(dynamicZonesGroup, zId, zObj.level, slotCfg, isWorkerAvail, clickablePickTargets, ctx);
+        const fx = Math.sin(slotCfg.yaw || 0);
+        const fz = Math.cos(slotCfg.yaw || 0);
+        const zGlowHex = zId === 'heli_vip_pad' ? 0x22d3ee : zId === 'ev_supercharger' ? 0x34d399 : 0xfde68a;
+        addGroundLightPool(dynamicZonesGroup, slotCfg.x + fx * 2.2, slotCfg.z + fz * 2.2, 4.0, zGlowHex, 0.28, 0.116, zoneNightGlowMeshes);
       } else {
-        const zId = slotState.buildingId;
-        const zObj = state.zones[zId];
-        if (zObj && zObj.level >= 1) {
-          const zCfg = CONFIG.ZONES[zId];
-          const isWorkerAvail = zCfg?.staffRole ? getActiveShiftStatus(zCfg.staffRole).isAvailable : true;
-          buildOptionalBuilding3D(dynamicZonesGroup, zId, zObj.level, slotCfg, isWorkerAvail, clickablePickTargets, ctx);
-        }
+        addBox(dynamicZonesGroup, 6.4, 0.1, 5.4, '#262b33', slotCfg.x, 0, slotCfg.z, { castShadow: false });
       }
     }
   }
@@ -1039,6 +2883,7 @@ function rebuildDynamicZones() {
     const rfObj = state.zones.roadside_fuel;
     if (acrossSlotSt.buildingId === 'roadside_fuel' && rfObj && rfObj.level >= 1) {
       buildOptionalBuilding3D(dynamicZonesGroup, 'roadside_fuel', rfObj.level, acrossSlotCfg, true, clickablePickTargets, ctx);
+      addGroundLightPool(dynamicZonesGroup, acrossSlotCfg.x, acrossSlotCfg.z - 2.0, 7.2, 0xfef08a, 0.34, 0.116, zoneNightGlowMeshes);
     } else if (!rfObj?.isConstructing) {
       buildEmptySlotPad(dynamicZonesGroup, acrossSlotCfg, clickablePickTargets, ctx);
     } else {
@@ -1080,9 +2925,13 @@ function rebuildDynamicZones() {
     ...constructionAnimators.map((ca) => ca.root),
     ...inflatableAnimators.map((ia) => ia.root),
     ...Object.values(staffFigures),
-    ...clickablePickMeshes
+    ...clickablePickMeshes,
+    ...zoneNightGlowMeshes
   ]);
   optimizeStaticGroup(dynamicZonesGroup, dynSet);
+
+  const isZoneNightInit = getSkyLightingState(state.gameTime.minuteOfDay, state.gameTime.seasonIndex).streetLights;
+  for (const glow of zoneNightGlowMeshes) glow.visible = isZoneNightInit;
 
   scene.add(dynamicZonesGroup);
   zonesDirty = false;
@@ -1091,22 +2940,69 @@ function rebuildDynamicZones() {
   markersForceUpdate = true;
 }
 
+function setVehicleLightsVisible(actor, frontOn, rearOn = false, lowGfx = false) {
+  if (!actor) return;
+  if (actor.headlights) {
+    for (let i = 0; i < actor.headlights.length; i += 1) {
+      actor.headlights[i].visible = frontOn;
+    }
+  }
+  if (actor.headlightBeams) {
+    const showBeam = frontOn && !lowGfx;
+    for (let i = 0; i < actor.headlightBeams.length; i += 1) {
+      actor.headlightBeams[i].visible = showBeam;
+    }
+  }
+  if (actor.taillightGlows) {
+    const showTail = rearOn && !lowGfx;
+    for (let i = 0; i < actor.taillightGlows.length; i += 1) {
+      actor.taillightGlows[i].visible = showTail;
+    }
+  }
+}
+
 function createSupplyTruckGroup(isTanker = true) {
   const g = new THREE.Group();
-  const cab = addBox(g, 1.85, 1.65, 1.65, '#181b22', 0, 0.28, -2.0);
+  const cab = addBox(g, 1.85, 1.65, 1.65, '#181b22', 0, 0.28, -2.0, { castShadow: false });
   addBox(g, 1.88, 0.26, 1.68, '#ffb800', 0, 0.65, -2.0, { castShadow: false });
   addBox(g, 1.65, 0.65, 0.1, '#38bdf8', 0, 1.15, -2.84, { castShadow: false });
+
+  const shadowMesh = new THREE.Mesh(LIGHT_POOL_GEO, getVehicleShadowMat());
+  shadowMesh.scale.set(2.55, 1, 7.6);
+  shadowMesh.position.set(0, 0.054, -0.1);
+  shadowMesh.renderOrder = 1;
+  g.add(shadowMesh);
+
+  const hMat = getBasicMat(0xffe58f);
+  const h1 = addBox(g, 0.3, 0.16, 0.08, 0xffe58f, -0.62, 0.45, -2.84, { castShadow: false });
+  h1.material = hMat;
+  const h2 = addBox(g, 0.3, 0.16, 0.08, 0xffe58f, 0.62, 0.45, -2.84, { castShadow: false });
+  h2.material = hMat;
+  const beam = new THREE.Mesh(LIGHT_POOL_GEO, getAdditiveGlowMat(0xffe58f, 0.44, 'beam'));
+  beam.scale.set(2.8, 1, 6.2);
+  beam.position.set(0, 0.062, -5.9);
+  beam.renderOrder = 2;
+  beam.visible = false;
+  g.add(beam);
+
+  const tailGlow = new THREE.Mesh(LIGHT_POOL_GEO, getAdditiveGlowMat(0xef4444, 0.28, 'radial'));
+  tailGlow.scale.set(2.2, 1, 1.8);
+  tailGlow.position.set(0, 0.062, 3.35);
+  tailGlow.renderOrder = 2;
+  tailGlow.visible = false;
+  g.add(tailGlow);
 
   if (isTanker) {
     const tank = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#e2e8f0'));
     tank.scale.set(0.92, 4.1, 0.92);
     tank.rotation.x = Math.PI / 2;
     tank.position.set(0, 1.28, 0.95);
-    tank.castShadow = true;
+    tank.castShadow = false;
+    tank.receiveShadow = true;
     g.add(tank);
     addBox(g, 1.9, 0.22, 4.0, '#ffb800', 0, 1.22, 0.95, { castShadow: false });
   } else {
-    addBox(g, 1.95, 2.05, 4.1, '#262b36', 0, 0.35, 0.95);
+    addBox(g, 1.95, 2.05, 4.1, '#262b36', 0, 0.35, 0.95, { castShadow: false });
     addBox(g, 1.98, 0.3, 4.12, '#10b981', 0, 1.4, 0.95, { castShadow: false });
   }
 
@@ -1120,14 +3016,32 @@ function createSupplyTruckGroup(isTanker = true) {
       wheels.push(wMesh);
     }
   }
-  return { group: g, cab, wheels };
+  return { group: g, cab, shadowMesh, wheels, headlights: [h1, h2], headlightBeams: [beam], taillightGlows: [tailGlow] };
 }
 
 function getPaintHexForCar(car) {
+  if (isHelicopter(car)) return '#06b6d4';
   if (isElectricCar(car)) return '#10b981';
   if (car.class === 'business') return '#181b22';
   if (car.class === 'comfort') return '#f4f5f7';
   return '#ffb800';
+}
+
+function getHelipadParkingPose(state, heliIndex = 0) {
+  const cityCfg = getCurrentCityConfig();
+  const hz = state.zones?.heli_vip_pad;
+  const lvl = Math.max(1, hz?.level || 1);
+  const slotCfg = hz?.slotId ? getSlotConfig(hz.slotId, cityCfg) : null;
+  const deckFloors = lvl >= 2 ? 2 : 1;
+  const padY = 0.2 + deckFloors * 2.4 + 0.38;
+  const offsets = [0, -2.1, 2.1];
+  const offX = offsets[heliIndex % offsets.length] || 0;
+  return {
+    x: (slotCfg?.x || 0) + offX,
+    y: padY,
+    z: (slotCfg?.z || -16) - 0.3,
+    yaw: slotCfg?.yaw || 0
+  };
 }
 
 function angleDiff(a, b) {
@@ -1218,7 +3132,7 @@ function rebuildFrameVehicles(state) {
   }
   for (const [id, a] of taxiActors.entries()) {
     const car = carById.get(id);
-    if (a.tripPhase === 'city_wait' || (car?.status === 'idle' && car?.inCity)) continue;
+    if (isHelicopter(car) || a.isHeli || a.tripPhase === 'city_wait' || (car?.status === 'idle' && car?.inCity)) continue;
     const fx = -Math.sin(a.yaw);
     const fz = -Math.cos(a.yaw);
     const isParked = Boolean((!a.waypoints || a.waypoints.length === 0) && a.speed < 0.08);
@@ -1250,6 +3164,19 @@ function rebuildFrameVehicles(state) {
       speed: tv.curSpeed ?? tv.speed,
       isParked: false,
       radius: 1.6
+    });
+  }
+  for (let i = 0; i < cityStreetTraffic.length; i += 1) {
+    const ct = cityStreetTraffic[i];
+    frameVehicles.push({
+      id: `citycar:${i}`,
+      x: ct.x,
+      z: ct.z,
+      fx: ct.fx,
+      fz: ct.fz,
+      speed: ct.curSpeed ?? ct.speed,
+      isParked: false,
+      radius: 1.5
     });
   }
 }
@@ -1415,9 +3342,10 @@ function stepVehicleKinematics(actor, totalDtSec, vehicleId = null) {
   return movedAny;
 }
 
-function updateFleetActors(state, simDtSec, streetLightsOn) {
-  const lay = getCurrentCityConfig().layout;
-  const cityBays = getParkingBaysForCity();
+function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
+  const cityCfg = getCurrentCityConfig();
+  const lay = cityCfg.layout;
+  const cityBays = getParkingBaysForCity(cityCfg);
   activeCarIdsSet.clear();
   for (let i = 0; i < state.cars.length; i += 1) activeCarIdsSet.add(state.cars[i].id);
   for (const [id, actor] of taxiActors.entries()) {
@@ -1429,44 +3357,217 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
     }
   }
 
+  const brokenQueueMap = getBrokenQueueSpotMap(state, cityCfg);
+  let heliSlotCursor = 0;
   for (let i = 0; i < state.cars.length; i += 1) {
     const car = state.cars[i];
+    const heli = isHelicopter(car);
+    const heliIdx = heli ? heliSlotCursor++ : 0;
     const paint = getPaintHexForCar(car);
-    const vKey = getCarVisualKey(car, paint, true);
+    const vKey = heli ? `heli|${car.modelKey || 'heli'}|${paint}|${car.isBroken ? 1 : 0}` : getCarVisualKey(car, paint, true);
     const homeBay = cityBays[i % cityBays.length];
     let actor = taxiActors.get(car.id);
 
     if (!actor || actor.visualKey !== vKey) {
-      const baySpawn =
-        !actor &&
-        (car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') &&
-        car.serviceTask?.arrivedAtBay;
-      const spots = baySpawn ? getServiceBaySpots(car.serviceTask.zoneId) : null;
-      const baySpot = spots ? spots[(car.serviceTask.baySlotIndex || 0) % spots.length] : null;
-      const gateSpawn = !actor && !baySpot && car.parkedAtHomeBay === false && !car.inCity && car.status === 'idle';
-      const prevX = actor ? actor.x : (baySpot ? baySpot.x : gateSpawn ? lay.entryX : homeBay.x);
-      const prevZ = actor ? actor.z : (baySpot ? baySpot.z : gateSpawn ? lay.laneZ : homeBay.z);
-      const prevYaw = actor ? actor.yaw : (baySpot ? baySpot.yaw : gateSpawn ? Math.PI : homeBay.yaw);
-      if (actor) {
-        scene.remove(actor.group);
-        disposeObject3D(actor.group);
+      if (heli) {
+        const pad = getHelipadParkingPose(state, heliIdx);
+        if (actor) {
+          scene.remove(actor.group);
+          disposeObject3D(actor.group);
+        }
+        const built = createDetailedHelicopterMesh(car, paint);
+        built.bodyMesh.userData.carId = car.id;
+        scene.add(built.group);
+        sceneDirty = true;
+        actor = {
+          ...built,
+          x: actor ? actor.x : pad.x,
+          y: actor ? (actor.y ?? pad.y) : pad.y,
+          z: actor ? actor.z : pad.z,
+          yaw: actor ? actor.yaw : pad.yaw,
+          pitch: actor ? (actor.pitch || 0) : 0,
+          rotorSpeed: actor ? (actor.rotorSpeed || 0.8) : 0.8,
+          speed: 0,
+          goalKey: actor ? actor.goalKey : `heli_pad:${heliIdx}`,
+          tripPhase: actor ? actor.tripPhase : 'none',
+          waypoints: [],
+          lastPaint: paint
+        };
+        taxiActors.set(car.id, actor);
+      } else {
+        const baySpawn =
+          !actor &&
+          (car.status === 'awaiting_manual' || car.status === 'in_service' || car.status === 'in_repair') &&
+          car.serviceTask?.arrivedAtBay;
+        const spots = baySpawn ? getServiceBaySpots(car.serviceTask.zoneId) : null;
+        const baySpot = spots ? spots[(car.serviceTask.baySlotIndex || 0) % spots.length] : null;
+        const brokenEntry = !baySpot ? brokenQueueMap.get(car.id) : null;
+        const brokenSpot = brokenEntry ? brokenEntry.spot : null;
+        const gateSpawn = !actor && !baySpot && !brokenSpot && car.parkedAtHomeBay === false && !car.inCity && car.status === 'idle';
+        const prevX = actor ? actor.x : (baySpot ? baySpot.x : brokenSpot ? brokenSpot.x : gateSpawn ? lay.entryX : homeBay.x);
+        const prevZ = actor ? actor.z : (baySpot ? baySpot.z : brokenSpot ? brokenSpot.z : gateSpawn ? lay.laneZ : homeBay.z);
+        const prevYaw = actor ? actor.yaw : (baySpot ? baySpot.yaw : brokenSpot ? brokenSpot.yaw : gateSpawn ? Math.PI : homeBay.yaw);
+        if (actor) {
+          scene.remove(actor.group);
+          disposeObject3D(actor.group);
+        }
+        const built = createDetailedCarMesh(car, paint, true);
+        built.bodyMesh.userData.carId = car.id;
+        scene.add(built.group);
+        sceneDirty = true;
+        actor = {
+          ...built,
+          x: prevX,
+          y: 0.08,
+          z: prevZ,
+          yaw: prevYaw,
+          speed: 0,
+          goalKey: baySpot ? `bay:${car.serviceTask.zoneId}:${(car.serviceTask.baySlotIndex || 0) % spots.length}` : brokenEntry ? `broken_lot:${brokenEntry.idx}` : '',
+          tripPhase: 'none',
+          waypoints: [],
+          lastPaint: paint
+        };
+        taxiActors.set(car.id, actor);
       }
-      const built = createDetailedCarMesh(car, paint, true);
-      built.bodyMesh.userData.carId = car.id;
-      scene.add(built.group);
-      sceneDirty = true;
-      actor = {
-        ...built,
-        x: prevX,
-        z: prevZ,
-        yaw: prevYaw,
-        speed: 0,
-        goalKey: baySpot ? `bay:${car.serviceTask.zoneId}:${(car.serviceTask.baySlotIndex || 0) % spots.length}` : '',
-        tripPhase: 'none',
-        waypoints: [],
-        lastPaint: paint
-      };
-      taxiActors.set(car.id, actor);
+    }
+
+    if (heli) {
+      const pad = getHelipadParkingPose(state, heliIdx);
+      let targetRotor = car.status === 'idle' && !car.isBroken ? 1.2 : 0;
+      let targetPitch = 0;
+
+      if (car.status === 'on_trip') {
+        car.parkedAtHomeBay = false;
+        const trip = state.activeTrips.find((t) => t.carId === car.id);
+        const remSec = trip ? Math.max(0, trip.durationSec - trip.elapsedSec) : 0;
+        targetRotor = 22.0;
+
+        if (actor.goalKey !== 'on_trip') {
+          actor.goalKey = 'on_trip';
+          actor.tripPhase = 'heli_takeoff';
+          actor.group.visible = true;
+        }
+
+        if (actor.tripPhase === 'heli_takeoff') {
+          actor.y += Math.min(16.5 - actor.y, 6.2 * simDtSec);
+          if (actor.y >= 15.9) {
+            actor.y = 16.5;
+            actor.tripPhase = 'heli_outbound';
+          }
+        } else if (actor.tripPhase === 'heli_outbound') {
+          targetPitch = 0.22;
+          const outX = HORIZON_X + 12;
+          const outZ = -18;
+          const dx = outX - actor.x;
+          const dz = outZ - actor.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          const step = Math.min(dist, 28.0 * simDtSec);
+          actor.x += (dx / dist) * step;
+          actor.z += (dz / dist) * step;
+          actor.y += (17.5 - actor.y) * (1 - Math.exp(-3 * Math.max(0.016, simDtSec)));
+          actor.yaw = lerpAngle(actor.yaw, Math.atan2(-dx, -dz), 1 - Math.exp(-5 * simDtSec));
+
+          if (trip && !trip.departedView && actor.x >= 52) {
+            markTripDepartedView(trip.id);
+          }
+          if (actor.x >= HORIZON_X) {
+            actor.tripPhase = 'city_wait';
+            actor.group.visible = false;
+            if (trip && !trip.departedView) markTripDepartedView(trip.id);
+          }
+        } else if (actor.tripPhase === 'city_wait') {
+          actor.group.visible = false;
+          if (remSec <= 6.2) {
+            actor.tripPhase = 'heli_inbound';
+            actor.x = -HORIZON_X;
+            actor.y = 17.5;
+            actor.z = -14;
+            actor.yaw = Math.atan2(-(pad.x - actor.x), -(pad.z - actor.z));
+            actor.group.visible = true;
+          }
+        } else if (actor.tripPhase === 'heli_inbound') {
+          targetPitch = 0.20;
+          const dx = pad.x - actor.x;
+          const dz = pad.z - actor.z;
+          const dist = Math.hypot(dx, dz);
+          const step = Math.min(dist, 28.0 * simDtSec);
+          if (dist > 0.4) {
+            actor.x += (dx / dist) * step;
+            actor.z += (dz / dist) * step;
+            actor.yaw = lerpAngle(actor.yaw, Math.atan2(-dx, -dz), 1 - Math.exp(-6 * simDtSec));
+          } else {
+            actor.x = pad.x;
+            actor.z = pad.z;
+            actor.tripPhase = 'heli_landing';
+          }
+        } else if (actor.tripPhase === 'heli_landing') {
+          targetPitch = 0;
+          actor.yaw = lerpAngle(actor.yaw, pad.yaw, 1 - Math.exp(-6 * simDtSec));
+          actor.y -= Math.min(actor.y - pad.y, 5.2 * simDtSec);
+        }
+      } else {
+        if (actor.tripPhase === 'city_wait' || actor.tripPhase === 'heli_outbound') {
+          actor.tripPhase = 'heli_inbound';
+          actor.x = -HORIZON_X;
+          actor.y = 17.5;
+          actor.z = -14;
+          actor.group.visible = true;
+        }
+        actor.goalKey = `heli_pad:${heliIdx}`;
+
+        const dx = pad.x - actor.x;
+        const dz = pad.z - actor.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.35) {
+          targetRotor = 20.0;
+          targetPitch = 0.18;
+          const step = Math.min(dist, 26.0 * simDtSec);
+          actor.x += (dx / dist) * step;
+          actor.z += (dz / dist) * step;
+          actor.yaw = lerpAngle(actor.yaw, Math.atan2(-dx, -dz), 1 - Math.exp(-6 * simDtSec));
+        } else {
+          actor.x = pad.x;
+          actor.z = pad.z;
+          actor.yaw = lerpAngle(actor.yaw, pad.yaw, 1 - Math.exp(-8 * simDtSec));
+          if (actor.y > pad.y + 0.05) {
+            targetRotor = 18.0;
+            actor.y -= Math.min(actor.y - pad.y, 5.2 * simDtSec);
+          } else {
+            actor.y = pad.y;
+            actor.tripPhase = 'none';
+          }
+        }
+      }
+
+      actor.rotorSpeed = (actor.rotorSpeed || 0) + (targetRotor - (actor.rotorSpeed || 0)) * (1 - Math.exp(-3.5 * Math.max(0.016, simDtSec)));
+      actor.pitch = (actor.pitch || 0) + (targetPitch - (actor.pitch || 0)) * (1 - Math.exp(-5.0 * Math.max(0.016, simDtSec)));
+      if (simDtSec > 0) {
+        if (actor.mainRotor) actor.mainRotor.rotation.y += simDtSec * actor.rotorSpeed;
+        if (actor.tailRotor) actor.tailRotor.rotation.x += simDtSec * actor.rotorSpeed * 1.6;
+      }
+
+      car.parkedAtHomeBay = Boolean(car.status === 'idle' && !car.inCity && !car.serviceTask && Math.abs(actor.y - pad.y) <= 0.25);
+      actor.group.position.set(actor.x, actor.y, actor.z);
+      actor.group.rotation.set(actor.pitch || 0, actor.yaw, 0, 'YXZ');
+      if (actor.shadowMesh) {
+        const nearPad = Math.hypot(actor.x - pad.x, actor.z - pad.z) < 4.5;
+        const groundY = nearPad ? pad.y : 0.08;
+        const alt = Math.max(0, actor.y - groundY);
+        actor.shadowMesh.position.y = Math.max(groundY - actor.y + 0.054, -18);
+        actor.shadowMesh.rotation.x = -(actor.pitch || 0);
+        const sc = Math.max(0.42, 1 - alt * 0.032);
+        actor.shadowMesh.scale.set(3.0 * sc, 1, 4.2 * sc);
+      }
+      setVehicleLightsVisible(actor, streetLightsOn || car.status === 'on_trip', streetLightsOn || car.status === 'on_trip', lowGfx);
+      if (car.isBroken) {
+        actor.smoke.visible = true;
+        const puff = (animClock * 1.6) % 1;
+        actor.smoke.position.y = 1.2 + puff * 1.1;
+        actor.smoke.scale.setScalar(0.7 + puff * 0.8);
+      } else {
+        actor.smoke.visible = false;
+      }
+      continue;
     }
 
     let bayTarget = null;
@@ -1478,24 +3579,38 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
 
       if (actor.goalKey !== 'on_trip') {
         actor.goalKey = 'on_trip';
-        if (car.inCity && actor.x >= 72) {
+        if (car.inCity && actor.x >= HORIZON_X - 6) {
           actor.tripPhase = 'city_wait';
           actor.waypoints = [];
+          actor.group.visible = false;
         } else {
           actor.tripPhase = 'outbound';
+          actor.group.visible = true;
           const wps = actor.z < 26.5 ? buildYardWaypoints(actor.x, actor.z, lay.exitX, lay.laneZ, null) : [];
-          if (actor.z < 26.5) wps.push({ x: lay.exitX, z: 30.0 });
-          wps.push({ x: 76, z: 30.0, stopAtEnd: false });
+          const stLvl = lay.streetsLevel || 1;
+          if (stLvl >= 3 && Math.random() < 0.42) {
+            // Выезд через городскую сеть улиц (Восточный/Западный проспект -> Северный бульвар)
+            if (actor.z < 26.5) wps.push({ x: lay.exitX, z: 30.0 });
+            const aveX = Math.random() < 0.5 ? 49.9 : -47.1;
+            wps.push({ x: aveX, z: 30.0 });
+            wps.push({ x: aveX, z: -37.2 });
+            wps.push({ x: HORIZON_X, z: -37.2, stopAtEnd: false });
+          } else {
+            if (actor.z < 26.5) wps.push({ x: lay.exitX, z: 30.0 });
+            wps.push({ x: HORIZON_X, z: 30.0, stopAtEnd: false });
+          }
           actor.waypoints = wps;
         }
       }
 
-      if (actor.tripPhase === 'outbound' && actor.x >= 72) {
-        actor.x = 76;
+      if (actor.tripPhase === 'outbound' && actor.x >= HORIZON_X - 4) {
+        actor.x = HORIZON_X;
         actor.z = 26.0;
         actor.yaw = Math.PI / 2;
+        actor.speed = 0;
         actor.waypoints = [];
         actor.tripPhase = 'city_wait';
+        actor.group.visible = false;
       }
 
       if (trip && !trip.departedView) {
@@ -1515,8 +3630,13 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
         !state.upkeepHalted &&
         !state.director?.aggregatorFrozen &&
         !doesCarNeedBaseService(car);
-      if (actor.tripPhase === 'city_wait' && !willChainInCity && remSec <= 4.0) {
+      if (actor.tripPhase === 'city_wait' && !willChainInCity && remSec <= 8.5) {
         actor.tripPhase = 'inbound';
+        actor.x = HORIZON_X;
+        actor.z = 26.0;
+        actor.yaw = Math.PI / 2;
+        actor.speed = 16.5;
+        actor.group.visible = true;
         actor.waypoints = [
           { x: lay.entryX, z: 26.0 },
           { x: lay.entryX, z: lay.laneZ, finalYaw: Math.PI }
@@ -1526,10 +3646,12 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
       car.parkedAtHomeBay = false;
       actor.goalKey = 'city_standby';
       actor.tripPhase = 'city_wait';
-      actor.x = 76;
+      actor.x = HORIZON_X;
       actor.z = 26.0;
       actor.yaw = Math.PI / 2;
+      actor.speed = 0;
       actor.waypoints = [];
+      actor.group.visible = false;
     } else {
       let destX = homeBay.x;
       let destZ = homeBay.z;
@@ -1547,17 +3669,27 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
         destYaw = spots[idx].yaw;
         nextKey = `bay:${car.serviceTask.zoneId}:${idx}`;
         bayTarget = { nextKey, destX, destZ, destYaw };
+      } else if (car.isBroken && car.status === 'idle') {
+        const qEntry = brokenQueueMap.get(car.id);
+        if (qEntry) {
+          destX = qEntry.spot.x;
+          destZ = qEntry.spot.z;
+          destYaw = qEntry.spot.yaw;
+          nextKey = `broken_lot:${qEntry.idx}`;
+        }
       }
 
       if (actor.goalKey !== nextKey) {
-        if (actor.goalKey === 'on_trip' && actor.z > 26.5 && actor.x < 72) {
-          // Доезжаем до X >= 72 без рывка
+        if (actor.goalKey === 'on_trip' && actor.z > 26.5 && actor.x < HORIZON_X - 6) {
+          // Доезжаем до горизонта без рывка
         } else {
-          if (actor.goalKey === 'on_trip' && (actor.x >= 72 || actor.tripPhase === 'city_wait')) {
-            actor.x = 76;
+          if (actor.tripPhase === 'city_wait' || (actor.goalKey === 'on_trip' && actor.x >= HORIZON_X - 6)) {
+            actor.x = HORIZON_X;
             actor.z = 26.0;
             actor.yaw = Math.PI / 2;
+            actor.speed = 16.5;
           }
+          actor.group.visible = true;
           actor.goalKey = nextKey;
           actor.tripPhase = 'none';
           actor.waypoints = buildYardWaypoints(actor.x, actor.z, destX, destZ, destYaw);
@@ -1593,7 +3725,8 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
     actor.group.position.set(actor.x, 0.08, actor.z);
     actor.group.rotation.y = actor.yaw;
 
-    for (const hl of actor.headlights) hl.visible = streetLightsOn || isMoving;
+    const lightsActive = (streetLightsOn && !car.parkedAtHomeBay) || isMoving;
+    setVehicleLightsVisible(actor, lightsActive, lightsActive, lowGfx);
 
     if (car.isBroken) {
       actor.smoke.visible = true;
@@ -1606,7 +3739,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
   }
 }
 
-function updateSupplyDeliveries(state, simDtSec) {
+function updateSupplyDeliveries(state, simDtSec, streetLightsOn = false, lowGfx = false) {
   const lay = getCurrentCityConfig().layout;
   const fuelCenter = lay.core.fuel_station;
   const dockX = fuelCenter.x > 0 ? fuelCenter.x - 6.3 : fuelCenter.x + 6.3;
@@ -1630,10 +3763,13 @@ function updateSupplyDeliveries(state, simDtSec) {
         group: built.group,
         cab: built.cab,
         wheels: built.wheels,
-        x: 84,
+        headlights: built.headlights,
+        headlightBeams: built.headlightBeams,
+        taillightGlows: built.taillightGlows,
+        x: HORIZON_X,
         z: 26.0,
         yaw: Math.PI / 2,
-        speed: 10.5,
+        speed: 11.5,
         dispatchedIn: false,
         departing: false,
         waypoints: []
@@ -1641,7 +3777,7 @@ function updateSupplyDeliveries(state, simDtSec) {
       deliveryActors.set(d.id, actor);
     }
 
-    if (!actor.dispatchedIn && (d.status === 'awaiting_receive' || d.remainingSec <= Math.min(12.0, d.totalSec * 0.7))) {
+    if (!actor.dispatchedIn && (d.status === 'awaiting_receive' || d.remainingSec <= Math.min(14.0, d.totalSec * 0.75))) {
       actor.dispatchedIn = true;
       actor.group.visible = true;
       sceneDirty = true;
@@ -1660,24 +3796,25 @@ function updateSupplyDeliveries(state, simDtSec) {
       actor.group.visible = true;
       sceneDirty = true;
       if (actor.z > 21.0 && actor.x > 12) {
-        actor.waypoints = [{ x: lay.entryX, z: 26.0 }, { x: lay.exitX, z: 30.0 }, { x: 84, z: 30.0, stopAtEnd: false }];
+        actor.waypoints = [{ x: lay.entryX, z: 26.0 }, { x: lay.exitX, z: 30.0 }, { x: HORIZON_X, z: 30.0, stopAtEnd: false }];
       } else {
         actor.waypoints = [
           { x: dockX, z: lay.laneZ },
           { x: lay.exitX, z: lay.laneZ },
           { x: lay.exitX, z: 30.0 },
-          { x: 84, z: 30.0, stopAtEnd: false }
+          { x: HORIZON_X, z: 30.0, stopAtEnd: false }
         ];
       }
     }
 
     if (actor.group.visible) {
-      stepVehicleKinematics(actor, simDtSec, `deliv:${id}`);
+      const truckMoving = stepVehicleKinematics(actor, simDtSec, `deliv:${id}`);
       actor.group.position.set(actor.x, 0.08, actor.z);
       actor.group.rotation.y = actor.yaw;
+      setVehicleLightsVisible(actor, streetLightsOn || truckMoving, streetLightsOn || truckMoving, lowGfx);
     }
 
-    if (actor.departing && (actor.x >= 80 || actor.waypoints.length === 0)) {
+    if (actor.departing && (actor.x >= HORIZON_X - 4 || actor.waypoints.length === 0)) {
       scene.remove(actor.group);
       disposeObject3D(actor.group);
       deliveryActors.delete(id);
@@ -1778,15 +3915,15 @@ function collectCommercialDestinations(state) {
     }
   }
 
-  // 3. Построенные игроком придорожные магазины со своими парковками
-  for (const zId of ['roadside_market', 'farmers_bazaar', 'car_showroom', 'station_kiosk']) {
-    const z = state.zones[zId];
+  // 3. Все построенные игроком придорожные здания с парковками (кроме надувных фигур и стел)
+  for (const z of Object.values(state.zones)) {
     if (!z || z.level < 1 || !z.slotId) continue;
+    if (z.id.startsWith('inflatable_') || z.id === 'promo_plaza' || z.id === 'city_billboard_hub') continue;
     const sCfg = getSlotConfig(z.slotId, cityCfg);
     if (!sCfg || sCfg.slotType !== 'roadside') continue;
     for (const [bIdx, offX] of [[0, -1.45], [1, 1.45]]) {
       list.push({
-        key: `${zId}_bay_${bIdx}`,
+        key: `${z.id}_bay_${bIdx}`,
         kind: 'shop',
         weight: 2.6,
         side: 'near',
@@ -1823,7 +3960,7 @@ const VISITOR_CAR_SPECS = [
   { color: '#1e293b', modelKey: 'biz_camry', carClass: 'business', shirt: '#e2e8f0', bag: '#10b981' }
 ];
 
-function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
+function tickCommercialVisitors(state, simDtSec, streetLightsOn, lowGfx = false) {
   if (!scene || simDtSec <= 0) return;
 
   const infl = getInflatableBonuses();
@@ -1858,7 +3995,7 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
       scene.add(ped.group);
 
       const fromLeft = chosen.side === 'across';
-      const spawnX = fromLeft ? -84 : 84;
+      const spawnX = fromLeft ? -HORIZON_X : HORIZON_X;
       const laneZ = fromLeft ? 30.0 : 26.0;
       const startYaw = fromLeft ? -Math.PI / 2 : Math.PI / 2;
 
@@ -1881,6 +4018,8 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
         group: built.group,
         wheels: built.wheels,
         headlights: built.headlights,
+        headlightBeams: built.headlightBeams,
+        taillightGlows: built.taillightGlows,
         ped,
         x: spawnX,
         z: laneZ,
@@ -1904,7 +4043,7 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
       const moving = stepVehicleKinematics(v, simDtSec, v._vid);
       v.group.position.set(v.x, 0.08, v.z);
       v.group.rotation.y = v.yaw;
-      for (const hl of v.headlights) hl.visible = streetLightsOn || moving;
+      setVehicleLightsVisible(v, streetLightsOn || moving, streetLightsOn || moving, lowGfx);
 
       if (v.phase === 'arriving' && v.waypoints.length === 0) {
         if (v.willWalkShop) {
@@ -1919,7 +4058,7 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
           v.timer = 3.8 + Math.random() * 2.0;
         }
         sceneDirty = true;
-      } else if (v.phase === 'departing' && (Math.abs(v.x) >= 82 || v.waypoints.length === 0)) {
+      } else if (v.phase === 'departing' && (Math.abs(v.x) >= HORIZON_X - 4 || v.waypoints.length === 0)) {
         scene.remove(v.group);
         disposeObject3D(v.group);
         scene.remove(v.ped.group);
@@ -1928,7 +4067,7 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
         sceneDirty = true;
       }
     } else if (v.phase === 'refueling') {
-      for (const hl of v.headlights) hl.visible = false;
+      setVehicleLightsVisible(v, false, false, lowGfx);
       v.timer -= simDtSec;
       if (v.timer <= 0) {
         v.phase = 'departing';
@@ -1937,16 +4076,16 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
             ? [
                 { x: v.dest.exitX, z: 34.8 },
                 { x: v.dest.exitX + 2.5, z: 30.0 },
-                { x: 86, z: 30.0, stopAtEnd: false }
+                { x: HORIZON_X, z: 30.0, stopAtEnd: false }
               ]
             : [
                 { x: v.dest.exitX, z: 22.8 },
                 { x: v.dest.exitX - 2.5, z: 26.0 },
-                { x: -86, z: 26.0, stopAtEnd: false }
+                { x: -HORIZON_X, z: 26.0, stopAtEnd: false }
               ];
       }
     } else if (v.phase === 'walk_in' || v.phase === 'walk_out') {
-      for (const hl of v.headlights) hl.visible = false;
+      setVehicleLightsVisible(v, false, false, lowGfx);
       const tx = v.phase === 'walk_in' ? v.dest.doorX : v.dest.bayX + (v.dest.side === 'across' ? -0.75 : 0.75);
       const tz = v.phase === 'walk_in' ? v.dest.doorZ : v.dest.bayZ;
       const dx = tx - v.pedX;
@@ -1973,12 +4112,12 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
             ? [
                 { x: v.dest.exitX, z: 34.8 },
                 { x: v.dest.exitX + 2.5, z: 30.0 },
-                { x: 86, z: 30.0, stopAtEnd: false }
+                { x: HORIZON_X, z: 30.0, stopAtEnd: false }
               ]
             : [
                 { x: v.dest.exitX, z: 22.8 },
                 { x: v.dest.exitX - 2.5, z: 26.0 },
-                { x: -86, z: 26.0, stopAtEnd: false }
+                { x: -HORIZON_X, z: 26.0, stopAtEnd: false }
               ];
         sceneDirty = true;
       }
@@ -1994,6 +4133,140 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
   }
 }
 
+export function getPedestrianWalkRoutes(streetsLvl = 1) {
+  // Пешеходы ходят строго по внешним тротуарам вне периметра забора (|x| > 46, z < -35 или z > 32.5)
+  const list = [{ x1: -42, z1: 33.4, x2: 42, z2: 33.4, minStreets: 1 }];
+  if (streetsLvl >= 2) {
+    list.push({ x1: -52.4, z1: -34, x2: -52.4, z2: 22, minStreets: 2 });
+    list.push({ x1: -42, z1: -42.2, x2: 42, z2: -42.2, minStreets: 2 });
+  }
+  if (streetsLvl >= 3) {
+    list.push({ x1: 52.4, z1: -34, x2: 52.4, z2: 22, minStreets: 3 });
+  }
+  if (streetsLvl >= 4) {
+    list.push({ x1: -42, z1: 55.2, x2: 42, z2: 55.2, minStreets: 4 });
+  }
+  return list;
+}
+
+function rebuildCityLifeActors(cityCfg, lowGfx = false) {
+  if (!scene) return;
+  if (cityLifeGroup) {
+    scene.remove(cityLifeGroup);
+    disposeObject3D(cityLifeGroup);
+  }
+  cityLifeGroup = new THREE.Group();
+  cityStreetTraffic.length = 0;
+  cityPedestrians.length = 0;
+
+  const streetsLvl = cityCfg?.layout?.streetsLevel || 1;
+  const tier = cityCfg?.tier || 1;
+
+  // 1. Пешеходы строго вдоль благоустроенных городских тротуаров с лавочками и бордюрами
+  const pedTotal = lowGfx ? Math.min(4, tier + 1) : Math.min(12, tier + 3);
+  const pedWalks = getPedestrianWalkRoutes(streetsLvl);
+  const shirts = ['#38bdf8', '#fb7185', '#facc15', '#34d399', '#a78bfa', '#f97316'];
+  for (let i = 0; i < pedTotal; i += 1) {
+    const path = pedWalks[i % pedWalks.length];
+    const g = new THREE.Group();
+    const shHex = shirts[i % shirts.length];
+    addBox(g, 0.24, 0.42, 0.20, '#1e293b', 0, 0.0, 0, { castShadow: false });
+    addBox(g, 0.34, 0.48, 0.22, shHex, 0, 0.42, 0, { castShadow: false });
+    addBox(g, 0.24, 0.24, 0.24, '#f1c27d', 0, 0.92, 0, { castShadow: false });
+    const t = Math.random();
+    const px = path.x1 + (path.x2 - path.x1) * t;
+    const pz = path.z1 + (path.z2 - path.z1) * t;
+    g.position.set(px, 0.06, pz);
+    cityLifeGroup.add(g);
+    cityPedestrians.push({
+      group: g,
+      ...path,
+      t,
+      dir: Math.random() < 0.5 ? 1 : -1,
+      speed: 1.5 + Math.random() * 0.8,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  // 2. Городской трафик на проспектах мини-города (Северная, Западная, Восточная улицы до горизонта)
+  const carCount = streetsLvl < 2 ? 0 : lowGfx ? 2 : streetsLvl === 2 ? 3 : streetsLvl === 3 ? 5 : 6;
+  const routes = [
+    { axis: 'x', z: -37.1, fx: 1, fz: 0, yaw: -Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#38bdf8', modelKey: 'comf_octavia', carClass: 'comfort' },
+    { axis: 'x', z: -39.9, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#f8fafc', modelKey: 'econ_rio', carClass: 'economy' },
+    { axis: 'z', x: -49.9, fx: 0, fz: 1, yaw: Math.PI, min: -160, max: streetsLvl >= 4 ? 160 : 28, color: '#a855f7', modelKey: 'ev_zeekr', carClass: 'electro' },
+    { axis: 'z', x: 49.9, fx: 0, fz: -1, yaw: 0, min: -160, max: streetsLvl >= 4 ? 160 : 28, color: '#ef4444', modelKey: 'comf_jolion', carClass: 'comfort' },
+    { axis: 'z', x: 47.1, fx: 0, fz: 1, yaw: Math.PI, min: -160, max: streetsLvl >= 4 ? 160 : 28, color: '#94a3b8', modelKey: 'econ_polo', carClass: 'economy' },
+    { axis: 'x', z: 50.1, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#1e293b', modelKey: 'biz_camry', carClass: 'business' }
+  ];
+  for (let i = 0; i < carCount; i += 1) {
+    const rt = routes[i % routes.length];
+    if (rt.x > 40 && streetsLvl < 3) continue;
+    if (rt.z > 45 && streetsLvl < 4) continue;
+    const built = createDetailedCarMesh({ modelKey: rt.modelKey, class: rt.carClass, isUsed: false, condition: 95, cleanliness: 95 }, rt.color, false);
+    const pos = rt.min + Math.random() * (rt.max - rt.min);
+    const x = rt.axis === 'x' ? pos : rt.x;
+    const z = rt.axis === 'z' ? pos : rt.z;
+    built.group.position.set(x, 0.08, z);
+    built.group.rotation.y = rt.yaw;
+    cityLifeGroup.add(built.group);
+    cityStreetTraffic.push({
+      ...rt,
+      x,
+      z,
+      speed: 9.5 + (i % 3) * 1.4,
+      curSpeed: 9.5,
+      group: built.group,
+      wheels: built.wheels,
+      headlights: built.headlights,
+      headlightBeams: built.headlightBeams,
+      taillightGlows: built.taillightGlows
+    });
+  }
+
+  scene.add(cityLifeGroup);
+  sceneDirty = true;
+}
+
+function tickCityLifeActors(simDtSec, streetLightsOn, lowGfx = false) {
+  if (simDtSec <= 0) return;
+  for (let i = 0; i < cityPedestrians.length; i += 1) {
+    const p = cityPedestrians[i];
+    const len = Math.max(1, Math.hypot(p.x2 - p.x1, p.z2 - p.z1));
+    p.t += p.dir * (p.speed / len) * simDtSec;
+    if (p.t >= 1) {
+      p.t = 1;
+      p.dir = -1;
+    } else if (p.t <= 0) {
+      p.t = 0;
+      p.dir = 1;
+    }
+    const x = p.x1 + (p.x2 - p.x1) * p.t;
+    const z = p.z1 + (p.z2 - p.z1) * p.t;
+    const bob = Math.abs(Math.sin(animClock * 8.5 + p.phase)) * 0.06;
+    p.group.position.set(x, 0.06 + bob, z);
+    p.group.rotation.y = Math.atan2((p.x2 - p.x1) * p.dir, (p.z2 - p.z1) * p.dir);
+  }
+  for (let i = 0; i < cityStreetTraffic.length; i += 1) {
+    const ct = cityStreetTraffic[i];
+    const av = computeTrafficAvoidance(ct.x, ct.z, ct.fx, ct.fz, `citycar:${i}`, false, true);
+    const targetSpd = ct.speed * av.speedScale;
+    ct.curSpeed = (ct.curSpeed ?? ct.speed) + (targetSpd - (ct.curSpeed ?? ct.speed)) * (1 - Math.exp(-7 * simDtSec));
+    const step = ct.curSpeed * simDtSec;
+    ct.x += ct.fx * step;
+    ct.z += ct.fz * step;
+    if (ct.axis === 'x') {
+      if (ct.fx > 0 && ct.x > ct.max) ct.x = ct.min;
+      if (ct.fx < 0 && ct.x < ct.min) ct.x = ct.max;
+    } else {
+      if (ct.fz > 0 && ct.z > ct.max) ct.z = ct.min;
+      if (ct.fz < 0 && ct.z < ct.min) ct.z = ct.max;
+    }
+    ct.group.position.set(ct.x, 0.08, ct.z);
+    for (const w of ct.wheels) w.rotation.x -= step / 0.23;
+    setVehicleLightsVisible(ct, streetLightsOn, streetLightsOn, lowGfx);
+  }
+}
+
 function initAmbientHighwayTraffic() {
   ambientTraffic.length = 0;
   const specs = [
@@ -2005,7 +4278,14 @@ function initAmbientHighwayTraffic() {
   for (const sp of specs) {
     const built = createDetailedCarMesh({ modelKey: sp.modelKey, class: sp.carClass, isUsed: false, condition: 95, cleanliness: 95 }, sp.color, false);
     scene.add(built.group);
-    ambientTraffic.push({ ...sp, group: built.group, wheels: built.wheels, headlights: built.headlights });
+    ambientTraffic.push({
+      ...sp,
+      group: built.group,
+      wheels: built.wheels,
+      headlights: built.headlights,
+      headlightBeams: built.headlightBeams,
+      taillightGlows: built.taillightGlows
+    });
   }
 }
 
@@ -2042,16 +4322,386 @@ function syncCameraTransform() {
 }
 
 export function adjustCameraZoom(delta) {
-  camCtrl.distance = clamp(camCtrl.distance - delta * 20, 22, 98);
-  syncCameraTransform();
+  camCtrl.goalDistance = clamp(camCtrl.goalDistance - delta * 22, 20, 112);
+  sceneDirty = true;
 }
 
-export function resetCameraView() {
-  camCtrl.targetX = 0;
-  camCtrl.targetZ = 1.0;
-  camCtrl.distance = 56;
-  camCtrl.yaw = 0.35;
-  syncCameraTransform();
+export function panCameraBy(screenDx, screenDy) {
+  const stepScale = camCtrl.distance * 0.04;
+  const cosY = Math.cos(camCtrl.yaw);
+  const sinY = Math.sin(camCtrl.yaw);
+  camCtrl.goalTargetX = clamp(camCtrl.goalTargetX + (screenDx * cosY + screenDy * sinY) * stepScale, -76, 76);
+  camCtrl.goalTargetZ = clamp(camCtrl.goalTargetZ + (-screenDx * sinY + screenDy * cosY) * stepScale, -62, 60);
+  sceneDirty = true;
+}
+
+export function rotateCameraBy(deltaYaw) {
+  camCtrl.goalYaw += deltaYaw;
+  sceneDirty = true;
+}
+
+export function setCameraKeyState(code, isDown) {
+  if (!code) return;
+  if (isDown) heldCameraKeys.add(code);
+  else heldCameraKeys.delete(code);
+  sceneDirty = true;
+}
+
+export function clearCameraKeys() {
+  heldCameraKeys.clear();
+}
+
+export function getCameraDebugState() {
+  return {
+    yaw: camCtrl.yaw,
+    goalYaw: camCtrl.goalYaw,
+    distance: camCtrl.distance,
+    goalDistance: camCtrl.goalDistance,
+    targetX: camCtrl.targetX,
+    targetZ: camCtrl.targetZ
+  };
+}
+
+function stepCameraSmoothing(dtSec) {
+  if (dtSec <= 0) return;
+
+  if (heldCameraKeys.size > 0) {
+    let yawVel = 0;
+    if (heldCameraKeys.has('KeyQ')) yawVel -= 1.25;
+    if (heldCameraKeys.has('KeyE')) yawVel += 1.25;
+    if (yawVel !== 0) {
+      camCtrl.goalYaw += yawVel * dtSec;
+    }
+
+    let zoomVel = 0;
+    if (heldCameraKeys.has('Equal') || heldCameraKeys.has('NumpadAdd') || heldCameraKeys.has('ChannelUp')) zoomVel -= 38;
+    if (heldCameraKeys.has('Minus') || heldCameraKeys.has('NumpadSubtract') || heldCameraKeys.has('ChannelDown')) zoomVel += 38;
+    if (zoomVel !== 0) {
+      camCtrl.goalDistance = clamp(camCtrl.goalDistance + zoomVel * dtSec, 20, 112);
+    }
+
+    let px = 0;
+    let py = 0;
+    if (heldCameraKeys.has('ArrowLeft') || heldCameraKeys.has('KeyA')) px -= 1;
+    if (heldCameraKeys.has('ArrowRight') || heldCameraKeys.has('KeyD')) px += 1;
+    if (heldCameraKeys.has('ArrowUp') || heldCameraKeys.has('KeyW')) py -= 1;
+    if (heldCameraKeys.has('ArrowDown') || heldCameraKeys.has('KeyS')) py += 1;
+    if (px !== 0 || py !== 0) {
+      const len = Math.hypot(px, py) || 1;
+      const spd = camCtrl.distance * 0.85 * dtSec;
+      const sx = (px / len) * spd;
+      const sy = (py / len) * spd;
+      const cosY = Math.cos(camCtrl.yaw);
+      const sinY = Math.sin(camCtrl.yaw);
+      camCtrl.goalTargetX = clamp(camCtrl.goalTargetX + (sx * cosY + sy * sinY), -76, 76);
+      camCtrl.goalTargetZ = clamp(camCtrl.goalTargetZ + (-sx * sinY + sy * cosY), -62, 60);
+    }
+  }
+
+  const alpha = 1 - Math.exp(-10.5 * dtSec);
+  const dyaw = camCtrl.goalYaw - camCtrl.yaw;
+  const ddist = camCtrl.goalDistance - camCtrl.distance;
+  const dx = camCtrl.goalTargetX - camCtrl.targetX;
+  const dz = camCtrl.goalTargetZ - camCtrl.targetZ;
+
+  let changed = false;
+  if (Math.abs(dyaw) > 0.0004 || Math.abs(ddist) > 0.01 || Math.abs(dx) > 0.005 || Math.abs(dz) > 0.005) {
+    camCtrl.yaw = Math.abs(dyaw) < 0.0004 ? camCtrl.goalYaw : camCtrl.yaw + dyaw * alpha;
+    camCtrl.distance = Math.abs(ddist) < 0.01 ? camCtrl.goalDistance : camCtrl.distance + ddist * alpha;
+    camCtrl.targetX = Math.abs(dx) < 0.005 ? camCtrl.goalTargetX : camCtrl.targetX + dx * alpha;
+    camCtrl.targetZ = Math.abs(dz) < 0.005 ? camCtrl.goalTargetZ : camCtrl.targetZ + dz * alpha;
+    changed = true;
+  }
+  if (changed) {
+    syncCameraTransform();
+  }
+}
+
+export function resetCameraView(instant = false) {
+  const streetsLvl = getCurrentCityConfig()?.layout?.streetsLevel || 1;
+  camCtrl.goalTargetX = 0;
+  camCtrl.goalTargetZ = streetsLvl >= 3 ? -3.0 : 1.0;
+  camCtrl.goalDistance = streetsLvl >= 3 ? 66 : 56;
+  if (instant) {
+    camCtrl.targetX = camCtrl.goalTargetX;
+    camCtrl.targetZ = camCtrl.goalTargetZ;
+    camCtrl.distance = camCtrl.goalDistance;
+    camCtrl.yaw = 0.35;
+    camCtrl.goalYaw = 0.35;
+    syncCameraTransform();
+  } else {
+    camCtrl.goalYaw = camCtrl.yaw + angleDiff(camCtrl.yaw, 0.35);
+    sceneDirty = true;
+  }
+}
+
+function createCarHighlightRig({ colorHex, wireHex, borderThickness = 0.15, glowOpacity = 0.44, showBeacon = false }) {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const frameGroup = new THREE.Group();
+  group.add(frameGroup);
+
+  const borderMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false
+  });
+  const mkBar = () => {
+    const m = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, borderMat);
+    m.renderOrder = 4;
+    frameGroup.add(m);
+    return m;
+  };
+  const barL = mkBar();
+  const barR = mkBar();
+  const barF = mkBar();
+  const barB = mkBar();
+
+  const wireUnitGeo = new THREE.BoxGeometry(1, 1, 1);
+  const wireEdges = new THREE.EdgesGeometry(wireUnitGeo);
+  wireUnitGeo.dispose();
+  const wireMat = new THREE.LineBasicMaterial({
+    color: wireHex,
+    transparent: true,
+    opacity: 0.8
+  });
+  const wireMesh = new THREE.LineSegments(wireEdges, wireMat);
+  wireMesh.renderOrder = 4;
+  frameGroup.add(wireMesh);
+
+  const glowTex = getRadialGlowTexture();
+  const baseGlowOpacity = glowTex ? glowOpacity : glowOpacity * 0.45;
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    map: glowTex || null,
+    transparent: true,
+    opacity: baseGlowOpacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const glowMesh = new THREE.Mesh(LIGHT_POOL_GEO, glowMat);
+  glowMesh.position.y = 0.06;
+  glowMesh.renderOrder = 3;
+  frameGroup.add(glowMesh);
+
+  let beaconGroup = null;
+  if (showBeacon) {
+    beaconGroup = new THREE.Group();
+    const arrowGeo = new THREE.ConeGeometry(0.32, 0.56, 4);
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.95
+    });
+    const arrowMesh = new THREE.Mesh(arrowGeo, arrowMat);
+    arrowMesh.rotation.x = Math.PI;
+    arrowMesh.renderOrder = 5;
+    beaconGroup.add(arrowMesh);
+
+    const ringGeo = new THREE.RingGeometry(0.34, 0.48, 20);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: wireHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.position.y = 0.34;
+    ringMesh.renderOrder = 5;
+    beaconGroup.add(ringMesh);
+    frameGroup.add(beaconGroup);
+  }
+
+  return {
+    group,
+    frameGroup,
+    barL,
+    barR,
+    barF,
+    barB,
+    borderMat,
+    borderThickness,
+    wireMesh,
+    wireMat,
+    glowMesh,
+    glowMat,
+    baseGlowOpacity,
+    beaconGroup
+  };
+}
+
+function positionCarHighlightRig(rig, actor, pulsePhase = null) {
+  if (!rig || !actor) return;
+  const isHeli = Boolean(actor.isHeli);
+  const w = isHeli ? 2.65 : (actor.bodyMesh?.scale.x || 1.54) + 0.54;
+  const d = isHeli ? 4.65 : (actor.bodyMesh?.scale.z || 3.24) + 0.66;
+  const h = isHeli ? 1.75 : 1.38;
+  const zOff = isHeli ? 0.55 : 0;
+  const beaconY = isHeli ? 2.65 : 2.15;
+
+  rig.group.position.set(actor.x, actor.y ?? 0.08, actor.z);
+  rig.group.rotation.set(0, actor.yaw || 0, 0);
+  rig.frameGroup.position.set(0, 0, zOff);
+
+  const t = rig.borderThickness;
+  const barH = 0.055;
+  const barY = 0.09;
+  rig.barL.scale.set(t, barH, d + t);
+  rig.barL.position.set(-w * 0.5, barY, 0);
+  rig.barR.scale.set(t, barH, d + t);
+  rig.barR.position.set(w * 0.5, barY, 0);
+  rig.barF.scale.set(w + t, barH, t);
+  rig.barF.position.set(0, barY, -d * 0.5);
+  rig.barB.scale.set(w + t, barH, t);
+  rig.barB.position.set(0, barY, d * 0.5);
+
+  rig.wireMesh.scale.set(w, h, d);
+  rig.wireMesh.position.set(0, h * 0.5 + 0.06, 0);
+  rig.glowMesh.scale.set(w * 1.9, 1, d * 1.55);
+
+  if (pulsePhase !== null) {
+    const pulse = 0.5 + 0.5 * Math.sin(pulsePhase);
+    rig.borderMat.opacity = 0.72 + pulse * 0.28;
+    rig.wireMat.opacity = 0.52 + pulse * 0.34;
+    rig.glowMat.opacity = rig.baseGlowOpacity * (0.78 + pulse * 0.42);
+    if (rig.beaconGroup) {
+      rig.beaconGroup.position.set(0, beaconY + Math.sin(pulsePhase * 1.15) * 0.14, 0);
+      rig.beaconGroup.rotation.y = pulsePhase * 0.6;
+    }
+  }
+}
+
+export const CAR_CLASS_HOVER_PALETTE = Object.freeze({
+  economy: Object.freeze({ colorHex: 0xffb800, wireHex: 0xfde68a, cssHex: '#ffb800' }),
+  comfort: Object.freeze({ colorHex: 0x3b82f6, wireHex: 0x93c5fd, cssHex: '#3b82f6' }),
+  comfort_plus: Object.freeze({ colorHex: 0x3b82f6, wireHex: 0x93c5fd, cssHex: '#3b82f6' }),
+  electro: Object.freeze({ colorHex: 0x10b981, wireHex: 0x6ee7b7, cssHex: '#10b981' }),
+  business: Object.freeze({ colorHex: 0xa855f7, wireHex: 0xd8b4fe, cssHex: '#a855f7' }),
+  heli: Object.freeze({ colorHex: 0x06b6d4, wireHex: 0x67e8f9, cssHex: '#06b6d4' })
+});
+
+export function getCarHoverPalette(car) {
+  if (!car) return CAR_CLASS_HOVER_PALETTE.economy;
+  if (isHelicopter(car) || car.class === 'heli') return CAR_CLASS_HOVER_PALETTE.heli;
+  if (isElectricCar(car) || car.class === 'electro') return CAR_CLASS_HOVER_PALETTE.electro;
+  return CAR_CLASS_HOVER_PALETTE[car.class] || CAR_CLASS_HOVER_PALETTE.economy;
+}
+
+function applyCarHighlightRigPalette(rig, palette) {
+  if (!rig || !palette || rig.currentColorHex === palette.colorHex) return;
+  rig.currentColorHex = palette.colorHex;
+  rig.currentCssHex = palette.cssHex;
+  rig.borderMat.color.setHex(palette.colorHex);
+  rig.wireMat.color.setHex(palette.wireHex);
+  rig.glowMat.color.setHex(palette.colorHex);
+}
+
+function getCarPickChildren(actor) {
+  if (!actor || !actor.group) return [];
+  if (!actor.pickChildren) {
+    const beams = actor.headlightBeams || [];
+    const tails = actor.taillightGlows || [];
+    actor.pickChildren = actor.group.children.filter(
+      (c) => c !== actor.smoke && c !== actor.shadowMesh && !beams.includes(c) && !tails.includes(c)
+    );
+  }
+  return actor.pickChildren;
+}
+
+function pickVisibleCarByRay(state) {
+  let bestHit = null;
+  let bestDist = Infinity;
+  for (const car of state.cars) {
+    const actor = taxiActors.get(car.id);
+    if (!actor || !actor.group?.visible) continue;
+    const targets = getCarPickChildren(actor);
+    if (targets.length === 0) continue;
+    const hits = raycaster.intersectObjects(targets, true);
+    if (hits.length > 0 && hits[0].distance < bestDist) {
+      bestDist = hits[0].distance;
+      bestHit = { car, actor, distance: bestDist };
+    }
+  }
+  return bestHit;
+}
+
+function getCarHoverSubtitle(state, car) {
+  const isManualReady =
+    (car.status === 'awaiting_manual' ||
+      ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask?.pausedWorkerAway)) &&
+    car.serviceTask?.arrivedAtBay &&
+    !car.tirePenaltyBreakdown &&
+    !car.accidentBreakdown;
+  if (isManualReady) {
+    return getManualBayActionLabel(car.serviceTask?.kind) || L('Ручное обслуживание', 'Manual service');
+  }
+  const drv = getDriverAssignedToCar(car.id, state);
+  const driverPart = drv ? drv.name : L('Без водителя', 'No driver');
+  return car.plate ? `${driverPart} · ${car.plate}` : driverPart;
+}
+
+function syncCarHighlights(state, nowMs) {
+  const selectedId = state.runtime.activeModal === 'car' ? state.runtime.selectedCarId : null;
+  const lowGfx = Boolean(state.settings?.lowGraphics);
+
+  if (carSelectedHighlightRig) {
+    const selActor = selectedId ? taxiActors.get(selectedId) : null;
+    if (selActor && selActor.group?.visible) {
+      positionCarHighlightRig(carSelectedHighlightRig, selActor, lowGfx ? 1.0 : nowMs * 0.0042);
+      if (!carSelectedHighlightRig.group.visible) {
+        carSelectedHighlightRig.group.visible = true;
+        sceneDirty = true;
+      }
+    } else if (carSelectedHighlightRig.group.visible) {
+      carSelectedHighlightRig.group.visible = false;
+      sceneDirty = true;
+    }
+  }
+
+  if (carHoverHighlightRig) {
+    const hovActor = hoveredCarId ? taxiActors.get(hoveredCarId) : null;
+    const hovCar = hoveredCarId ? state.cars.find((c) => c.id === hoveredCarId) : null;
+    if (hoveredCarId && (!hovActor || !hovActor.group?.visible || !hovCar)) {
+      hoveredCarId = null;
+      if (state.runtime.hoveredPick?.kind === 'car') {
+        lastHoveredPickKey = '';
+        setHoveredPick(null);
+        markersForceUpdate = true;
+      }
+    }
+
+    if (hovActor && hovCar && hovActor.group?.visible && hoveredCarId !== selectedId) {
+      applyCarHighlightRigPalette(carHoverHighlightRig, getCarHoverPalette(hovCar));
+      positionCarHighlightRig(carHoverHighlightRig, hovActor, lowGfx ? 1.0 : nowMs * 0.0055);
+      if (!carHoverHighlightRig.group.visible) {
+        carHoverHighlightRig.group.visible = true;
+        sceneDirty = true;
+      }
+      if (state.runtime.hoveredPick?.kind === 'car' && state.runtime.hoveredPick.carId === hoveredCarId) {
+        state.runtime.hoveredPick.worldX = hovActor.x;
+        state.runtime.hoveredPick.worldY = (hovActor.y ?? 0.08) + (hovActor.isHeli ? 2.55 : 2.1);
+        state.runtime.hoveredPick.worldZ = hovActor.z;
+      }
+    } else if (carHoverHighlightRig.group.visible) {
+      carHoverHighlightRig.group.visible = false;
+      sceneDirty = true;
+    }
+  }
+}
+
+export function getCarHighlightState() {
+  const state = getState();
+  return {
+    hoveredCarId,
+    hoverVisible: Boolean(carHoverHighlightRig?.group.visible),
+    hoverColorHex: carHoverHighlightRig?.group.visible ? (carHoverHighlightRig.currentCssHex || '#ffd54f') : null,
+    selectedCarId: state.runtime.activeModal === 'car' ? state.runtime.selectedCarId : null,
+    selectedVisible: Boolean(carSelectedHighlightRig?.group.visible)
+  };
 }
 
 function updateHoverHighlight(clientX, clientY) {
@@ -2065,6 +4715,48 @@ function updateHoverHighlight(clientX, clientY) {
   pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointerNdc, camera);
+
+  // Лёгкая проверка наведения на авто/вертолёт в мире (приоритетнее подсветки здания под ним)
+  const state = getState();
+  const carHit = pickVisibleCarByRay(state);
+  if (carHit) {
+    if (hoverHighlightMesh.visible) {
+      hoverHighlightMesh.visible = false;
+      sceneDirty = true;
+    }
+    if (hoveredCarId !== carHit.car.id) {
+      hoveredCarId = carHit.car.id;
+      sceneDirty = true;
+    }
+    const carClass = isHelicopter(carHit.car) ? 'heli' : (isElectricCar(carHit.car) ? 'electro' : (carHit.car.class || 'economy'));
+    const sub = getCarHoverSubtitle(state, carHit.car);
+    const nextKey = `car:${carHit.car.id}:${carClass}:${sub}`;
+    if (nextKey !== lastHoveredPickKey) {
+      lastHoveredPickKey = nextKey;
+      setHoveredPick({
+        kind: 'car',
+        carId: carHit.car.id,
+        carClass,
+        title: getCarDisplayName(carHit.car),
+        sub,
+        worldX: carHit.actor.x,
+        worldY: (carHit.actor.y ?? 0.08) + (carHit.actor.isHeli ? 2.55 : 2.1),
+        worldZ: carHit.actor.z
+      });
+      sceneDirty = true;
+      markersForceUpdate = true;
+    }
+    if (hoverCursor !== 'pointer') {
+      hoverCursor = 'pointer';
+      canvas.style.cursor = 'pointer';
+    }
+    return;
+  }
+
+  if (hoveredCarId !== null) {
+    hoveredCarId = null;
+    sceneDirty = true;
+  }
 
   const hits = raycaster.intersectObjects(clickablePickMeshes, false);
   if (hits.length > 0) {
@@ -2136,12 +4828,19 @@ function handleSceneClick(clientX, clientY) {
     const canManual =
       car.status === 'awaiting_manual' ||
       ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask?.pausedWorkerAway);
-    if (!canManual || !car.serviceTask?.arrivedAtBay || car.tirePenaltyBreakdown) continue;
+    if (!canManual || !car.serviceTask?.arrivedAtBay || car.tirePenaltyBreakdown || car.accidentBreakdown) continue;
     const actor = taxiActors.get(car.id);
-    if (actor && raycaster.intersectObjects(actor.group.children, true).length > 0) {
+    if (actor && actor.group?.visible && raycaster.intersectObjects(getCarPickChildren(actor), true).length > 0) {
       openMiniGameForWaitingCar(car.id);
       return;
     }
+  }
+
+  // 2b. Клик по любой видимой машине/вертолёту в мире -> открыть карточку авто и водителя
+  const pickedCar = pickVisibleCarByRay(state);
+  if (pickedCar) {
+    setSelectedCar(pickedCar.car.id);
+    return;
   }
 
   // 3. Клик по зданиям, свободным слотам или некупленной земле
@@ -2153,6 +4852,10 @@ function handleSceneClick(clientX, clientY) {
     if (found.kind === 'building' && found.zoneId) {
       if (isStationBroken(found.zoneId)) {
         openStationRepairMiniGame(found.zoneId);
+        return;
+      }
+      if (getActiveBuildingEvent(found.zoneId)) {
+        openBuildingInteraction(found.zoneId);
         return;
       }
       setSelectedBuilding(found.zoneId);
@@ -2171,7 +4874,34 @@ function handleSceneClick(clientX, clientY) {
 function bindCanvasControls() {
   if (!canvas) return;
 
+  const activePointers = new Map();
+  let pinchStartAngle = 0;
+  let wasMultiTouch = false;
+
+  const getPinchMetrics = () => {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return null;
+    const dx = pts[0].x - pts[1].x;
+    const dy = pts[0].y - pts[1].y;
+    return { dist: Math.hypot(dx, dy), angle: Math.atan2(dy, dx) };
+  };
+
   canvas.addEventListener('pointerdown', (e) => {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    canvas.setPointerCapture?.(e.pointerId);
+
+    if (activePointers.size >= 2) {
+      wasMultiTouch = true;
+      camCtrl.isDragging = false;
+      const m = getPinchMetrics();
+      if (m) {
+        camCtrl.pinchDist = m.dist;
+        pinchStartAngle = m.angle;
+      }
+      return;
+    }
+
+    wasMultiTouch = false;
     camCtrl.isDragging = true;
     camCtrl.dragMoved = false;
     camCtrl.button = e.button;
@@ -2180,39 +4910,88 @@ function bindCanvasControls() {
     camCtrl.startTargetX = camCtrl.targetX;
     camCtrl.startTargetZ = camCtrl.targetZ;
     camCtrl.startYaw = camCtrl.yaw;
-    canvas.setPointerCapture?.(e.pointerId);
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activePointers.size >= 2) {
+      const m = getPinchMetrics();
+      if (m && camCtrl.pinchDist > 0) {
+        adjustCameraZoom((m.dist - camCtrl.pinchDist) * 0.005);
+        const da = angleDiff(pinchStartAngle, m.angle);
+        if (Math.abs(da) > 0.004 && Math.abs(da) < 0.6) {
+          camCtrl.goalYaw -= da * 0.9;
+          sceneDirty = true;
+        }
+        camCtrl.pinchDist = m.dist;
+        pinchStartAngle = m.angle;
+      }
+      return;
+    }
+
     if (!camCtrl.isDragging) {
       updateHoverHighlight(e.clientX, e.clientY);
       return;
     }
     const dx = e.clientX - camCtrl.startX;
     const dy = e.clientY - camCtrl.startY;
-    if (Math.hypot(dx, dy) > 5) camCtrl.dragMoved = true;
+    if (Math.hypot(dx, dy) > 6) camCtrl.dragMoved = true;
 
     if (camCtrl.button === 2) {
-      camCtrl.yaw = clamp(camCtrl.startYaw - dx * 0.006, -0.55, 1.25);
+      camCtrl.yaw = camCtrl.startYaw - dx * 0.006;
+      camCtrl.goalYaw = camCtrl.yaw;
     } else {
       const panScale = camCtrl.distance * 0.0016;
       const cosY = Math.cos(camCtrl.yaw);
       const sinY = Math.sin(camCtrl.yaw);
-      camCtrl.targetX = clamp(camCtrl.startTargetX - (dx * cosY + dy * sinY) * panScale, -52, 52);
-      camCtrl.targetZ = clamp(camCtrl.startTargetZ - (-dx * sinY + dy * cosY) * panScale, -38, 45);
+      camCtrl.targetX = clamp(camCtrl.startTargetX - (dx * cosY + dy * sinY) * panScale, -76, 76);
+      camCtrl.targetZ = clamp(camCtrl.startTargetZ - (-dx * sinY + dy * cosY) * panScale, -62, 60);
+      camCtrl.goalTargetX = camCtrl.targetX;
+      camCtrl.goalTargetZ = camCtrl.targetZ;
     }
     syncCameraTransform();
   });
 
-  canvas.addEventListener('pointerup', (e) => {
-    if (!camCtrl.isDragging) return;
-    camCtrl.isDragging = false;
-    if (!camCtrl.dragMoved && e.button === 0) handleSceneClick(e.clientX, e.clientY);
-  });
-  canvas.addEventListener('pointercancel', () => { camCtrl.isDragging = false; });
+  const endPointer = (e, allowClick) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 1) {
+      const rem = Array.from(activePointers.values())[0];
+      camCtrl.pinchDist = 0;
+      camCtrl.isDragging = true;
+      camCtrl.dragMoved = true;
+      camCtrl.startX = rem.x;
+      camCtrl.startY = rem.y;
+      camCtrl.startTargetX = camCtrl.targetX;
+      camCtrl.startTargetZ = camCtrl.targetZ;
+      return;
+    }
+    if (activePointers.size === 0) {
+      camCtrl.pinchDist = 0;
+      const wasDragging = camCtrl.isDragging;
+      const moved = camCtrl.dragMoved || wasMultiTouch;
+      camCtrl.isDragging = false;
+      wasMultiTouch = false;
+      if (allowClick && wasDragging && !moved && (e.button === 0 || e.pointerType !== 'mouse')) {
+        handleSceneClick(e.clientX, e.clientY);
+      }
+    }
+  };
+
+  canvas.addEventListener('pointerup', (e) => endPointer(e, true));
+  canvas.addEventListener('pointercancel', (e) => endPointer(e, false));
   canvas.addEventListener('pointerleave', () => {
     if (hoverHighlightMesh && hoverHighlightMesh.visible) {
       hoverHighlightMesh.visible = false;
+      sceneDirty = true;
+    }
+    if (hoveredCarId !== null) {
+      hoveredCarId = null;
+      sceneDirty = true;
+    }
+    if (carHoverHighlightRig && carHoverHighlightRig.group.visible) {
+      carHoverHighlightRig.group.visible = false;
       sceneDirty = true;
     }
     if (lastHoveredPickKey !== '') {
@@ -2230,26 +5009,6 @@ function bindCanvasControls() {
     },
     { passive: false }
   );
-
-  canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) {
-      camCtrl.pinchDist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-    }
-  }, { passive: true });
-
-  canvas.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2 && camCtrl.pinchDist > 0) {
-      const nextDist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      adjustCameraZoom((nextDist - camCtrl.pinchDist) * 0.005);
-      camCtrl.pinchDist = nextDist;
-    }
-  }, { passive: true });
 }
 
 const projVec = new THREE.Vector3();
@@ -2353,15 +5112,18 @@ function renderSceneDomMarkers(state = getState()) {
 
   // 1. Всплывающая подсказка наведённого объекта
   const hov = state.runtime.hoveredPick;
-  if (hov && !state.runtime.activeMiniGame && !state.runtime.daySummaryReport) {
-    const pt = projectWorldToScreen(hov.worldX, 3.6, hov.worldZ, width, height);
+  const isAlreadySelectedCar =
+    hov?.kind === 'car' && state.runtime.activeModal === 'car' && state.runtime.selectedCarId === hov.carId;
+  if (hov && !isAlreadySelectedCar && !state.runtime.activeMiniGame && !state.runtime.daySummaryReport) {
+    const pt = projectWorldToScreen(hov.worldX, hov.worldY ?? 3.6, hov.worldZ, width, height);
     if (pt) {
       const clickHint = L('Клик — открыть', 'Click to open');
+      const tipClass = hov.kind === 'car' && hov.carClass ? `building-hover-tooltip car-cls-${hov.carClass}` : 'building-hover-tooltip';
       const contentKey = `${hov.title}|${hov.sub}|${clickHint}`;
       upsertMarker(
         'hover',
         'div',
-        'building-hover-tooltip',
+        tipClass,
         null,
         Math.round(pt.x),
         Math.round(pt.y),
@@ -2394,30 +5156,54 @@ function renderSceneDomMarkers(state = getState()) {
   // 3. Маркеры машин: перерыв, ручная подмена, 5-мин штраф СТО, нехватка расходников
   for (const car of state.cars) {
     const actor = taxiActors.get(car.id);
-    if (!actor) continue;
+    if (!actor || !actor.group?.visible) continue;
+    const pinY = (actor.y || 0.08) + (isHelicopter(car) ? 2.15 : 2.35);
 
-    if (car.tirePenaltyBreakdown && car.serviceTask) {
-      const pt = projectWorldToScreen(actor.x, 2.55, actor.z, width, height);
+    if ((car.tirePenaltyBreakdown || car.accidentBreakdown) && car.serviceTask) {
+      const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
-      const rem = Math.max(0, Math.ceil(car.hardLockRealSec || car.serviceTask.remainingSec || 0));
+      const rem = Math.max(0, Math.ceil(
+        car.tirePenaltyBreakdown
+          ? (car.hardLockRealSec || car.serviceTask.remainingSec || 0)
+          : (car.serviceTask.remainingSec || car.accidentRepairSec || 0)
+      ));
       const mm = Math.floor(rem / 60);
       const ss = String(rem % 60).padStart(2, '0');
-      const lbl = `${L('СТО ШТРАФ', 'TIRE LOCK')} ${mm}:${ss}`;
+      const lbl = car.tirePenaltyBreakdown
+        ? `${L('СТО ШТРАФ', 'TIRE LOCK')} ${mm}:${ss}`
+        : `${L('ДТП · СТО', 'CRASH REPAIR')} ${mm}:${ss}`;
       upsertMarker(
         `car:${car.id}`,
-        'div',
+        'button',
         'taxi-beacon-pin broken-station',
-        null,
+        { 'data-action': 'inspect-car', 'data-car-id': car.id },
         Math.round(pt.x),
         Math.round(pt.y),
         `lock:${lbl}`,
-        () => `${svgIcon('tire', 14)}<span>${lbl}</span>`
+        () => `${svgIcon(car.tirePenaltyBreakdown ? 'tire' : 'wrench', 14)}<span>${lbl}</span>`
+      );
+      continue;
+    }
+
+    if (car.isBroken && car.status === 'idle') {
+      const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
+      if (!pt) continue;
+      const lbl = L('ОЧЕРЕДЬ СТО', 'REPAIR QUEUE');
+      upsertMarker(
+        `car:${car.id}`,
+        'button',
+        'taxi-beacon-pin broken-station',
+        { 'data-action': 'inspect-car', 'data-car-id': car.id },
+        Math.round(pt.x),
+        Math.round(pt.y),
+        `bqueue:${lbl}`,
+        () => `${svgIcon('wrench', 13)}<span>${lbl}</span>`
       );
       continue;
     }
 
     if (car.status === 'awaiting_manual' && car.serviceTask) {
-      const pt = projectWorldToScreen(actor.x, 2.55, actor.z, width, height);
+      const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
@@ -2435,7 +5221,9 @@ function renderSceneDomMarkers(state = getState()) {
       } else {
         const sh = getActiveShiftStatus(car.serviceTask.roleId);
         const reason = sh.isOnBreak
-          ? `${getBreakReasonLabel(sh.breakKind).toUpperCase()} (${Math.ceil(sh.breakRemainingSec)}с)`
+          ? (sh.breakArrived === false
+            ? `${L('ИДЁТ:', 'WALKING:')} ${getBreakReasonLabel(sh.breakKind).toUpperCase()}`
+            : `${getBreakReasonLabel(sh.breakKind).toUpperCase()} (${Math.ceil(sh.breakRemainingSec)}с)`)
           : getManualBayActionLabel(car, { uppercase: true });
         upsertMarker(
           `car:${car.id}`,
@@ -2449,7 +5237,7 @@ function renderSceneDomMarkers(state = getState()) {
         );
       }
     } else if ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask) {
-      const pt = projectWorldToScreen(actor.x, 2.45, actor.z, width, height);
+      const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
@@ -2505,8 +5293,8 @@ function renderSceneDomMarkers(state = getState()) {
           () => `${svgIcon(iconName, 13)}<span>${pct}% (${rem}с)</span>`
         );
       }
-    } else if (car.status === 'idle' && !car.isBroken && actor.z <= 21.5 && checkCarReadyForTrip(car).ready) {
-      const pt = projectWorldToScreen(actor.x, 2.35, actor.z, width, height);
+    } else if (car.status === 'idle' && !car.isBroken && (isHelicopter(car) || actor.z <= 21.5) && checkCarReadyForTrip(car).ready) {
+      const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
       const driver = getDriverAssignedToCar(car.id, true);
       if (!driver) {
@@ -2523,7 +5311,9 @@ function renderSceneDomMarkers(state = getState()) {
         );
       } else if (!driver.isPlayer && (isDriverOnActiveBreak(driver) || driver.pendingBreakKind)) {
         const brkLabel = getDriverBreakLabel(driver) || L('ОТДЫХ', 'RESTING');
-        const rem = driver.breakKind && !/\d+с\)/.test(brkLabel) ? ` (${Math.ceil(driver.breakRemainingSec || 0)}с)` : '';
+        const rem = driver.breakKind && driver.breakArrived !== false && !/\d+с\)/.test(brkLabel)
+          ? ` (${Math.ceil(driver.breakRemainingSec || 0)}с)`
+          : '';
         const fullLbl = `${brkLabel.toUpperCase()}${rem}`;
         upsertMarker(
           `car:${car.id}`,
@@ -2564,7 +5354,9 @@ function renderSceneDomMarkers(state = getState()) {
     const pt = projectWorldToScreen(b.cx, b.h + 0.6, b.cz, width, height);
     if (!pt) continue;
     const pct = Math.round(clamp(1 - z.buildRemainingSec / Math.max(1, z.buildTotalSec), 0, 1) * 100);
-    const lbl = `${L('СТРОЙКА', 'BUILD')} ${pct}%`;
+    const rem = Math.max(0, Math.ceil(z.buildRemainingSec));
+    const timeStr = `${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}`;
+    const lbl = `${L('СТРОЙКА', 'BUILD')} ${pct}% · ${timeStr}`;
     upsertMarker(
       `bld:${z.id}`,
       'button',
@@ -2585,7 +5377,9 @@ function renderSceneDomMarkers(state = getState()) {
     const b = getZoneScaffoldBounds(roleCfg.zoneId, state);
     const pt = projectWorldToScreen(b.cx, 4.4, b.cz, width, height);
     if (!pt) continue;
-    const lbl = `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}с)`;
+    const lbl = sh.breakArrived === false
+      ? `${L('Идёт:', 'Walking:')} ${getBreakReasonLabel(sh.breakKind)}`
+      : `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}с)`;
     upsertMarker(
       `staffbrk:${roleCfg.id}`,
       'button',
@@ -2595,6 +5389,28 @@ function renderSceneDomMarkers(state = getState()) {
       Math.round(pt.y),
       `sbrk:${lbl}`,
       () => `${svgIcon('coffee', 13)}<span>${escapeMarkerHtml(lbl)}</span>`
+    );
+  }
+
+  // 5b. Интерактивные события зданий (активные поручения с наградой)
+  for (const [evZoneId, evObj] of Object.entries(state.buildingEvents || {})) {
+    const z = state.zones?.[evZoneId];
+    if (!z || z.level < 1 || z.isConstructing || z.isBroken) continue;
+    const spec = getBuildingInteractionSpec(evZoneId);
+    if (!spec) continue;
+    const b = getZoneScaffoldBounds(evZoneId, state);
+    const pt = projectWorldToScreen(b.cx, b.h + 1.0, b.cz, width, height);
+    if (!pt) continue;
+    const lbl = L(spec.eventTitleRu, spec.eventTitleEn);
+    upsertMarker(
+      `bldev:${evZoneId}`,
+      'button',
+      'taxi-beacon-pin manual',
+      { 'data-action': 'building-interact', 'data-zone': evZoneId },
+      Math.round(pt.x),
+      Math.round(pt.y),
+      `bev:${evObj.mode}:${lbl}`,
+      () => `${svgIcon('bolt', 14)}<span>${escapeMarkerHtml(lbl)}</span>`
     );
   }
 
@@ -2646,7 +5462,18 @@ export function applyGraphicsSettings() {
   document.body?.classList.toggle('low-gfx', low);
   renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = !low;
-  if (sunLight) sunLight.castShadow = !low;
+  renderer.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  if (sunLight) {
+    sunLight.castShadow = !low;
+    const isMobile = getDeviceProfile().isMobile;
+    const mapSize = low || isMobile ? 1024 : 2048;
+    if (sunLight.shadow.mapSize.x !== mapSize) {
+      sunLight.shadow.mapSize.set(mapSize, mapSize);
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+    }
+  }
+  lastLightingKey = '';
   shadowNeedsUpdate = true;
   sceneDirty = true;
   resizeTerritoryCanvas();
@@ -2671,10 +5498,10 @@ function computeZonesSignature(state) {
   const zPart = Object.values(state.zones)
     .map((z) => `${z.id}:${z.level}:${z.slotId || ''}:${z.isConstructing ? 1 : 0}:${z.isBroken ? 1 : 0}`)
     .join('|');
-  const lPart = Object.entries(state.landSectors || {})
-    .map(([k, v]) => `${k}:${v ? 1 : 0}`)
+  const sPart = Object.values(state.buildSlots || {})
+    .map((s) => `${s.id}:${s.owned ? 1 : 0}:${s.buildingId || ''}`)
     .join('|');
-  return `${state.activeCityId || 'rural_plain'}__${getCurrentPark()?.name || ''}__f${getParkFenceLevel(state)}__${zPart}__${lPart}__${state.settings.lang}`;
+  return `${state.activeCityId || 'rural_plain'}__${getCurrentPark()?.name || ''}__f${getParkFenceLevel(state)}__${zPart}__${sPart}__${state.settings.lang}`;
 }
 
 function clearSceneActorsAndMarkers() {
@@ -2688,6 +5515,17 @@ function clearSceneActorsAndMarkers() {
     disposeObject3D(actor.group);
   }
   deliveryActors.clear();
+  for (const actor of staffActors.values()) {
+    scene?.remove(actor.group);
+    disposeObject3D(actor.group);
+  }
+  staffActors.clear();
+  for (const actor of driverBreakActors.values()) {
+    scene?.remove(actor.group);
+    disposeObject3D(actor.group);
+  }
+  driverBreakActors.clear();
+  breakSlotAssignments.clear();
   for (const v of commercialVisitors) {
     scene?.remove(v.group);
     disposeObject3D(v.group);
@@ -2698,6 +5536,11 @@ function clearSceneActorsAndMarkers() {
   visitorSpawnAcc = 1.0;
   for (const entry of markerNodes.values()) entry.el.remove();
   markerNodes.clear();
+  hoveredCarId = null;
+  lastHoveredPickKey = '';
+  if (hoverHighlightMesh) hoverHighlightMesh.visible = false;
+  if (carHoverHighlightRig) carHoverHighlightRig.group.visible = false;
+  if (carSelectedHighlightRig) carSelectedHighlightRig.group.visible = false;
 }
 
 export function initRenderer(canvasElement) {
@@ -2715,15 +5558,15 @@ export function initRenderer(canvasElement) {
     powerPreference: 'high-performance'
   });
   renderer.shadowMap.enabled = !settings.lowGraphics;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = settings.lowGraphics ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color('#b8c8be');
-  scene.fog = new THREE.Fog('#b8c8be', 70, 180);
+  scene.fog = new THREE.Fog('#b8c8be', 78, 178);
 
-  camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, 280);
+  camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, 360);
   syncCameraTransform();
 
   hemiLight = new THREE.HemisphereLight(0xe2f1ff, 0x262b36, 0.78);
@@ -2732,19 +5575,27 @@ export function initRenderer(canvasElement) {
   sunLight = new THREE.DirectionalLight(0xfffbeb, 1.08);
   sunLight.position.set(36, 48, 28);
   sunLight.castShadow = !settings.lowGraphics;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  const initMapSize = !settings.lowGraphics && !getDeviceProfile().isMobile ? 2048 : 1024;
+  sunLight.shadow.mapSize.set(initMapSize, initMapSize);
   sunLight.shadow.camera.near = 5;
-  sunLight.shadow.camera.far = 150;
-  const d = 56;
+  sunLight.shadow.camera.far = 165;
+  const d = 60;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0006;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.04;
   scene.add(sunLight);
 
+  // 3 лёгких динамических точечных светильника для ночного освещения двора
+  yardHubLight = new THREE.PointLight(0x7dd3fc, 0, 26, 1.6);
+  serviceBayLight = new THREE.PointLight(0xffe58f, 0, 28, 1.6);
+  smokingZoneLight = new THREE.PointLight(0xfbbf24, 0, 18, 1.7);
+  scene.add(yardHubLight, serviceBayLight, smokingZoneLight);
+
   groundMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(360, 360),
+    new THREE.PlaneGeometry(640, 640),
     new THREE.MeshLambertMaterial({ color: '#586e54' })
   );
   groundMesh.rotation.x = -Math.PI / 2;
@@ -2761,6 +5612,24 @@ export function initRenderer(canvasElement) {
   );
   hoverHighlightMesh.visible = false;
   scene.add(hoverHighlightMesh);
+
+  carHoverHighlightRig = createCarHighlightRig({
+    colorHex: 0xffd54f,
+    wireHex: 0xffe082,
+    borderThickness: 0.14,
+    glowOpacity: 0.42,
+    showBeacon: false
+  });
+  scene.add(carHoverHighlightRig.group);
+
+  carSelectedHighlightRig = createCarHighlightRig({
+    colorHex: 0x38bdf8,
+    wireHex: 0x7dd3fc,
+    borderThickness: 0.19,
+    glowOpacity: 0.58,
+    showBeacon: true
+  });
+  scene.add(carSelectedHighlightRig.group);
 
   rebuildStaticEnvironment();
   rebuildDynamicZones();
@@ -2825,6 +5694,10 @@ export function initRenderer(canvasElement) {
   });
   subscribe('day_summary_changed', () => { markersForceUpdate = true; });
   subscribe('minigame_changed', () => { markersForceUpdate = true; });
+  subscribe('modal_changed', () => {
+    sceneDirty = true;
+    markersForceUpdate = true;
+  });
   subscribe('waybill_changed', () => { markersForceUpdate = true; });
   subscribe('floating_feedback', () => {
     if (!isBackgroundSim()) markersForceUpdate = true;
@@ -2852,7 +5725,7 @@ export function initRenderer(canvasElement) {
     rebuildStaticEnvironment();
     rebuildDynamicZones();
     zonesSignature = computeZonesSignature(getState());
-    resetCameraView();
+    resetCameraView(true);
   };
   subscribe('active_city_changed', rebuildWholeSceneForState);
   subscribe('state_hydrated', rebuildWholeSceneForState);
@@ -2878,6 +5751,7 @@ export function renderTerritoryFrame(realDtSec) {
   if (!renderer || !scene || !camera) return;
   const state = getState();
   const clampedRealDt = Math.min(0.08, Math.max(0, realDtSec));
+  stepCameraSmoothing(clampedRealDt);
   const simSpeed = state.runtime.isPaused ? 0 : (state.runtime.simSpeed || 1);
   const simDt = Math.min(0.36, clampedRealDt * simSpeed);
 
@@ -2892,8 +5766,9 @@ export function renderTerritoryFrame(realDtSec) {
     }
   }
 
+  const lowGfx = Boolean(state.settings?.lowGraphics);
   const light = getSkyLightingState(state.gameTime.minuteOfDay, state.gameTime.seasonIndex);
-  const lightingKey = `${state.gameTime.seasonIndex}|${Math.round(state.gameTime.minuteOfDay * 2)}`;
+  const lightingKey = `${state.gameTime.seasonIndex}|${Math.round(state.gameTime.minuteOfDay * 2)}|${lowGfx ? 1 : 0}`;
   if (lightingKey !== lastLightingKey) {
     lastLightingKey = lightingKey;
     scene.background.set(light.fogColor);
@@ -2902,18 +5777,56 @@ export function renderTerritoryFrame(realDtSec) {
     sunLight.intensity = light.sunIntensity;
     hemiLight.intensity = light.ambientIntensity;
 
+    // Плавная дуга солнца / луны и оттенок света по времени суток
+    const min = state.gameTime.minuteOfDay || 0;
+    const isNight = min < 330 || min > 1230;
+    const isGolden = (min >= 330 && min <= 495) || (min >= 1080 && min <= 1230);
+    sunLight.color.setHex(isNight ? 0x8ab4f8 : isGolden ? 0xffcb8c : 0xfffbeb);
+    const sunArc = ((clamp(min, 330, 1230) - 330) / 900) * Math.PI - Math.PI * 0.5;
+    sunLight.position.set(isNight ? -26 : Math.sin(sunArc) * 44, isNight ? 44 : 36 + Math.cos(sunArc) * 18, 28);
+
+    const nightLightsActive = light.streetLights && !lowGfx;
+    if (yardHubLight) yardHubLight.intensity = nightLightsActive ? 1.45 : 0;
+    if (serviceBayLight) serviceBayLight.intensity = nightLightsActive ? 1.35 : 0;
+    if (smokingZoneLight) smokingZoneLight.intensity = nightLightsActive ? 1.1 : 0;
+
     for (const bulb of lampBulbs) bulb.visible = light.streetLights;
+    for (const glow of staticNightGlowMeshes) glow.visible = light.streetLights;
+    for (const glow of zoneNightGlowMeshes) glow.visible = light.streetLights;
     for (const wMat of nightWindowMatCache.values()) {
       wMat.color.setHex(light.streetLights ? (wMat.userData?.litHex || 0xfef08a) : (wMat.userData?.dayHex || 0x334155));
     }
+    setVehicleShadowOpacity(light.streetLights ? 0.34 : 0.50);
+    shadowNeedsUpdate = true;
     sceneDirty = true;
+  }
+
+  if (trafficLightSignals.length > 0) {
+    const cycleSec = animClock % 14.0;
+    const nsGreen = cycleSec < 5.6;
+    const nsAmber = cycleSec >= 5.6 && cycleSec < 7.0;
+    const ewGreen = cycleSec >= 7.0 && cycleSec < 12.6;
+    const ewAmber = cycleSec >= 12.6;
+    for (let i = 0; i < trafficLightSignals.length; i += 1) {
+      const sig = trafficLightSignals[i];
+      if (sig.axisGroup === 'ns') {
+        sig.green.visible = nsGreen;
+        sig.amber.visible = nsAmber;
+        sig.red.visible = !nsGreen && !nsAmber;
+      } else {
+        sig.green.visible = ewGreen;
+        sig.amber.visible = ewAmber;
+        sig.red.visible = !ewGreen && !ewAmber;
+      }
+    }
   }
 
   if (simDt > 0 || sceneDirty) {
     if (simDt > 0) rebuildFrameVehicles(state);
-    updateFleetActors(state, simDt, light.streetLights);
-    updateSupplyDeliveries(state, simDt);
-    tickCommercialVisitors(state, simDt, light.streetLights);
+    updateFleetActors(state, simDt, light.streetLights, lowGfx);
+    updateSupplyDeliveries(state, simDt, light.streetLights, lowGfx);
+    tickCommercialVisitors(state, simDt, light.streetLights, lowGfx);
+    updateLivingPeopleActors(state, simDt);
   }
 
   if (barrierArmPivot) {
@@ -2998,19 +5911,20 @@ export function renderTerritoryFrame(realDtSec) {
       tv.latOffset = (tv.latOffset || 0) + (targetLat - (tv.latOffset || 0)) * (1 - Math.exp(-6 * simDt));
       const dist = tv.curSpeed * simDt;
       tv.x += tv.dir * dist;
-      if (tv.dir > 0 && tv.x > 88) {
-        tv.x = -88;
+      if (tv.dir > 0 && tv.x > HORIZON_X) {
+        tv.x = -HORIZON_X;
         tv.latOffset = 0;
       }
-      if (tv.dir < 0 && tv.x < -88) {
-        tv.x = 88;
+      if (tv.dir < 0 && tv.x < -HORIZON_X) {
+        tv.x = HORIZON_X;
         tv.latOffset = 0;
       }
       tv.group.position.set(tv.x, 0.08, tv.z + tv.latOffset);
       tv.group.rotation.y = tv.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
       for (const w of tv.wheels) w.rotation.x -= dist / 0.23;
-      for (const hl of tv.headlights) hl.visible = light.streetLights;
+      setVehicleLightsVisible(tv, light.streetLights, light.streetLights, lowGfx);
     }
+    tickCityLifeActors(simDt, light.streetLights, lowGfx);
   }
 
   if (weatherPoints) {
@@ -3036,13 +5950,20 @@ export function renderTerritoryFrame(realDtSec) {
   }
 
   const nowMs = performance.now();
+  syncCarHighlights(state, nowMs);
+
+  const highlightPulseActive =
+    !state.settings.lowGraphics &&
+    (carSelectedHighlightRig?.group.visible || carHoverHighlightRig?.group.visible);
   const minRenderIntervalMs = state.settings.lowGraphics ? 32 : 15.5;
-  const needsRender = sceneDirty || (simDt > 0 && nowMs - lastRenderMs >= minRenderIntervalMs);
+  const needsRender =
+    sceneDirty ||
+    (simDt > 0 && nowMs - lastRenderMs >= minRenderIntervalMs) ||
+    (highlightPulseActive && nowMs - lastRenderMs >= 33);
   if (needsRender) {
-    if (renderer.shadowMap.enabled && (shadowNeedsUpdate || (simDt > 0 && nowMs - lastShadowMs >= 66))) {
+    if (renderer.shadowMap.enabled && shadowNeedsUpdate) {
       renderer.shadowMap.needsUpdate = true;
       shadowNeedsUpdate = false;
-      lastShadowMs = nowMs;
     }
     renderer.render(scene, camera);
     lastRenderMs = nowMs;

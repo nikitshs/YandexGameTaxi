@@ -18,6 +18,138 @@ TIRE_GEO_SUV.rotateZ(Math.PI / 2);
 const RIM_GEO = markSharedGeo(new THREE.CylinderGeometry(0.145, 0.145, 0.205, 8));
 RIM_GEO.rotateZ(Math.PI / 2);
 const SMOKE_GEO = markSharedGeo(new THREE.DodecahedronGeometry(0.38, 0));
+const BEAM_PLANE_GEO = markSharedGeo(new THREE.PlaneGeometry(2.6, 5.8));
+BEAM_PLANE_GEO.rotateX(-Math.PI / 2);
+const GLOW_PLANE_GEO = markSharedGeo(new THREE.PlaneGeometry(1, 1));
+GLOW_PLANE_GEO.rotateX(-Math.PI / 2);
+
+let radialGlowTex = null;
+let headlightBeamTex = null;
+let vehicleShadowTex = null;
+let vehicleShadowMat = null;
+const glowMatCache = new Map();
+
+export function getVehicleShadowTexture() {
+  if (vehicleShadowTex) return vehicleShadowTex;
+  if (typeof document === 'undefined') return null;
+  const cvs = document.createElement('canvas');
+  cvs.width = 64;
+  cvs.height = 64;
+  const ctx = cvs.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 64, 64);
+  const drawRounded = (pad, r, alpha) => {
+    const x = pad;
+    const y = pad;
+    const w = 64 - pad * 2;
+    const h = 64 - pad * 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(0,0,0,${alpha})`;
+    ctx.fill();
+  };
+  drawRounded(6, 13, 0.22);
+  drawRounded(10, 10, 0.34);
+  drawRounded(14, 7, 0.44);
+  vehicleShadowTex = new THREE.CanvasTexture(cvs);
+  vehicleShadowTex.userData = { shared: true };
+  return vehicleShadowTex;
+}
+
+export function getVehicleShadowMat() {
+  if (!vehicleShadowMat) {
+    const tex = getVehicleShadowTexture();
+    vehicleShadowMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      map: tex || null,
+      transparent: true,
+      opacity: tex ? 0.50 : 0.25,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+    vehicleShadowMat.userData = { shared: true, hasTex: Boolean(tex) };
+  }
+  return vehicleShadowMat;
+}
+
+export function setVehicleShadowOpacity(dayOpacity = 0.50) {
+  if (!vehicleShadowMat) return;
+  vehicleShadowMat.opacity = vehicleShadowMat.userData?.hasTex ? dayOpacity : dayOpacity * 0.5;
+}
+
+export function getRadialGlowTexture() {
+  if (radialGlowTex) return radialGlowTex;
+  if (typeof document === 'undefined') return null;
+  const cvs = document.createElement('canvas');
+  cvs.width = 64;
+  cvs.height = 64;
+  const ctx = cvs.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.52)');
+  g.addColorStop(0.75, 'rgba(255,255,255,0.14)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  radialGlowTex = new THREE.CanvasTexture(cvs);
+  radialGlowTex.userData = { shared: true };
+  return radialGlowTex;
+}
+
+export function getHeadlightBeamTexture() {
+  if (headlightBeamTex) return headlightBeamTex;
+  if (typeof document === 'undefined') return null;
+  const cvs = document.createElement('canvas');
+  cvs.width = 64;
+  cvs.height = 96;
+  const ctx = cvs.getContext('2d');
+  if (!ctx) return null;
+  const grad = ctx.createLinearGradient(0, 96, 0, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0.92)');
+  grad.addColorStop(0.42, 'rgba(255,255,255,0.42)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(22, 96);
+  ctx.lineTo(42, 96);
+  ctx.lineTo(64, 0);
+  ctx.lineTo(0, 0);
+  ctx.closePath();
+  ctx.fill();
+  headlightBeamTex = new THREE.CanvasTexture(cvs);
+  headlightBeamTex.userData = { shared: true };
+  return headlightBeamTex;
+}
+
+export function getAdditiveGlowMat(hex, opacity = 0.36, kind = 'radial') {
+  const key = `${kind}_${hex}_${opacity.toFixed(2)}`;
+  if (!glowMatCache.has(key)) {
+    const tex = kind === 'beam' ? getHeadlightBeamTexture() : getRadialGlowTexture();
+    const mat = new THREE.MeshBasicMaterial({
+      color: hex,
+      map: tex || null,
+      transparent: true,
+      opacity: tex ? opacity : opacity * 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    mat.userData = { shared: true, baseOpacity: tex ? opacity : opacity * 0.45 };
+    glowMatCache.set(key, mat);
+  }
+  return glowMatCache.get(key);
+}
 
 const phongMatCache = new Map();
 
@@ -36,7 +168,7 @@ function getCarMat(hex, glossy = false) {
   return phongMatCache.get(key);
 }
 
-function addPart(parent, w, h, d, mat, x, y, z, { castShadow = true, rx = 0 } = {}) {
+function addPart(parent, w, h, d, mat, x, y, z, { castShadow = false, rx = 0 } = {}) {
   const m = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, mat);
   m.scale.set(w, h, d);
   m.position.set(x, y + h * 0.5, z);
@@ -388,7 +520,7 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     }
   }
 
-  // 5. Фары и задние фонари
+  // 5. Фары, световые пучки на асфальт и задние габариты
   const headHex = spec.bodyStyle === 'fastback' ? 0xf59e0b : spec.isEv ? 0x6ee7b7 : isPremium ? 0xf0f9ff : 0xffe58f;
   const headMat = getBasicMat(headHex);
   const hw = isPremium ? 0.34 : 0.25;
@@ -399,6 +531,27 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   const h2 = addPart(g, hw, hh, 0.06, headMat, spec.width * 0.34, spec.sillY + 0.22, -spec.length * 0.5 - 0.02, {
     castShadow: false
   });
+
+  const shadowMesh = new THREE.Mesh(GLOW_PLANE_GEO, getVehicleShadowMat());
+  shadowMesh.scale.set(spec.width * 1.48, 1, spec.length * 1.32);
+  shadowMesh.position.set(0, 0.054, 0);
+  shadowMesh.renderOrder = 1;
+  g.add(shadowMesh);
+
+  const beamMat = getAdditiveGlowMat(headHex, 0.44, 'beam');
+  const beam = new THREE.Mesh(BEAM_PLANE_GEO, beamMat);
+  beam.position.set(0, 0.062, -spec.length * 0.5 - 2.85);
+  beam.renderOrder = 2;
+  beam.visible = false;
+  g.add(beam);
+
+  const tailGlowMat = getAdditiveGlowMat(0xef4444, 0.30, 'radial');
+  const tailGlow = new THREE.Mesh(GLOW_PLANE_GEO, tailGlowMat);
+  tailGlow.scale.set(spec.width * 1.45, 1, 1.45);
+  tailGlow.position.set(0, 0.062, spec.length * 0.5 + 0.45);
+  tailGlow.renderOrder = 2;
+  tailGlow.visible = false;
+  g.add(tailGlow);
 
   const tailMat = getBasicMat(0xef4444);
   if (spec.isEv || spec.bodyStyle === 'fastback' || spec.bodyStyle === 'shooting_brake') {
@@ -426,9 +579,91 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   return {
     group: g,
     bodyMesh,
+    shadowMesh,
     wheels,
     headlights: [h1, h2],
+    headlightBeams: [beam],
+    taillightGlows: [tailGlow],
     smoke,
     visualKey: getCarVisualKey(car, paintHex, isTaxi)
+  };
+}
+
+export function createDetailedHelicopterMesh(car, paintHex = '#06b6d4') {
+  const g = new THREE.Group();
+  const isVip = car?.modelKey === 'heli_airbus_h130';
+  const mainMat = getCarMat(isVip ? '#0f172a' : paintHex, true);
+  const trimMat = getLambertMat(isVip ? '#eab308' : '#38bdf8');
+  const glassMat = getLambertMat('#22d3ee');
+  const skidMat = getLambertMat('#94a3b8');
+
+  // Фюзеляж и обтекаемая кабина (−Z = нос вперёд по направлению движения)
+  const bodyMesh = addPart(g, 1.15, 0.95, 2.2, mainMat, 0, 0.32, 0);
+  addPart(g, 1.02, 0.62, 0.85, glassMat, 0, 0.56, -1.05, { castShadow: false });
+  addPart(g, 1.20, 0.14, 2.25, trimMat, 0, 0.72, 0, { castShadow: false });
+
+  // Хвостовая балка и киль
+  addPart(g, 0.30, 0.32, 2.15, mainMat, 0, 0.68, 1.85);
+  addPart(g, 0.14, 0.78, 0.52, trimMat, 0, 0.82, 2.75, { castShadow: false });
+
+  // Полозья шасси
+  addPart(g, 0.10, 0.09, 2.35, skidMat, -0.52, 0.0, -0.05, { castShadow: false });
+  addPart(g, 0.10, 0.09, 2.35, skidMat, 0.52, 0.0, -0.05, { castShadow: false });
+  for (const sz of [-0.65, 0.65]) {
+    addPart(g, 0.08, 0.32, 0.08, skidMat, -0.50, 0.06, sz, { castShadow: false });
+    addPart(g, 0.08, 0.32, 0.08, skidMat, 0.50, 0.06, sz, { castShadow: false });
+  }
+
+  const shadowMesh = new THREE.Mesh(GLOW_PLANE_GEO, getVehicleShadowMat());
+  shadowMesh.scale.set(3.0, 1, 4.2);
+  shadowMesh.position.set(0, 0.054, 0.45);
+  shadowMesh.renderOrder = 1;
+  g.add(shadowMesh);
+
+  // Навигационный фонарь, фара-прожектор и световой луч
+  const head = addPart(g, 0.24, 0.14, 0.12, getBasicMat(0xfef08a), 0, 0.38, -1.42, { castShadow: false });
+  addPart(g, 0.14, 0.12, 0.14, getBasicMat(0xef4444), 0, 1.12, 2.8, { castShadow: false });
+  const heliBeam = new THREE.Mesh(BEAM_PLANE_GEO, getAdditiveGlowMat(0xfef08a, 0.34, 'beam'));
+  heliBeam.position.set(0, 0.062, -3.9);
+  heliBeam.renderOrder = 2;
+  heliBeam.visible = false;
+  g.add(heliBeam);
+
+  // Несущий 4-лопастной винт
+  const mainRotor = new THREE.Group();
+  mainRotor.position.set(0, 1.46, 0);
+  addPart(mainRotor, 0.22, 0.20, 0.22, getLambertMat('#334155'), 0, -0.18, 0, { castShadow: false });
+  addPart(mainRotor, 4.35, 0.05, 0.18, getLambertMat('#e2e8f0'), 0, 0, 0, { castShadow: false });
+  addPart(mainRotor, 0.18, 0.05, 4.35, getLambertMat('#e2e8f0'), 0, 0, 0, { castShadow: false });
+  g.add(mainRotor);
+
+  // Хвостовой рулевой винт
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(0.16, 1.22, 2.75);
+  addPart(tailRotor, 0.05, 0.92, 0.12, getLambertMat('#cbd5e1'), 0, -0.46, 0, { castShadow: false });
+  addPart(tailRotor, 0.05, 0.12, 0.92, getLambertMat('#cbd5e1'), 0, -0.06, 0, { castShadow: false });
+  g.add(tailRotor);
+
+  const smoke = new THREE.Mesh(
+    SMOKE_GEO,
+    getLambertMat('#94a3b8', { transparent: true, opacity: 0.75 })
+  );
+  smoke.position.set(0, 1.4, 0.4);
+  smoke.visible = false;
+  g.add(smoke);
+
+  return {
+    group: g,
+    bodyMesh,
+    shadowMesh,
+    wheels: [],
+    headlights: [head],
+    headlightBeams: [heliBeam],
+    taillightGlows: [],
+    smoke,
+    mainRotor,
+    tailRotor,
+    isHeli: true,
+    visualKey: `heli|${car?.modelKey || 'heli'}|${paintHex}|${car?.isBroken ? 1 : 0}`
   };
 }

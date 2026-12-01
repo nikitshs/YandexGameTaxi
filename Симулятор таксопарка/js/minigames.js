@@ -13,7 +13,7 @@ import {
 import { L } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { completeCarBayService } from './cars.js';
-import { completeStationRepair } from './buildings.js';
+import { completeStationRepair, completeBuildingInteraction } from './buildings.js';
 import { hasResearch } from './tycoon.js';
 import { completeManualRide, cancelManualRide } from './orders.js';
 import { playSfx } from './audio.js';
@@ -46,6 +46,11 @@ function startSessionFromState(mg) {
 
   if (mg.kind === 'station_repair') {
     startStationRepairMiniGame(mg);
+    return;
+  }
+
+  if (mg.kind === 'building_event') {
+    startBuildingEventMiniGame(mg);
     return;
   }
 
@@ -491,6 +496,11 @@ export function initMiniGames() {
     const stEl = e.target.closest('[data-st-act]');
     if (stEl && session?.kind === 'station_repair' && !session.finished) {
       handleStationRepairClick(stEl.getAttribute('data-st-act'), stEl.getAttribute('data-val'));
+      return;
+    }
+    const evEl = e.target.closest('[data-ev-act]');
+    if (evEl && session?.kind === 'building_event' && !session.finished) {
+      handleBuildingEventClick(evEl.getAttribute('data-ev-act'), evEl.getAttribute('data-val'));
     }
   });
 
@@ -569,18 +579,25 @@ export function initMiniGames() {
 function finishStationRepairSession() {
   if (!session || session.kind !== 'station_repair' || session.finished) return;
   session.finished = true;
-  completeStationRepair(session.zoneId);
+  if (session.isBuildingEvent) {
+    completeBuildingInteraction(session.zoneId, { wasEvent: Boolean(session.wasEvent) });
+  } else {
+    completeStationRepair(session.zoneId);
+  }
 }
 
 function renderStationRepairShell(subtitle, innerHtml) {
   if (!rootEl || !session) return;
   rootEl.style.display = 'flex';
+  const kicker = session.isBuildingEvent
+    ? L('ОБСЛУЖИВАНИЕ ОБЪЕКТА', 'FACILITY OPERATION')
+    : L('АВАРИЙНЫЙ РЕМОНТ СТАНЦИИ', 'STATION EMERGENCY REPAIR');
   rootEl.innerHTML = `
     <div class="mg-card">
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('АВАРИЙНЫЙ РЕМОНТ СТАНЦИИ', 'STATION EMERGENCY REPAIR')}</div>
+          <div class="mg-kicker">${kicker}</div>
           <h3>${svgIcon('wrench', 18)} <span>${session.zoneTitle} — ${subtitle}</span></h3>
         </div>
         <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
@@ -593,8 +610,9 @@ function renderStationRepairShell(subtitle, innerHtml) {
 function startStationRepairMiniGame(mg) {
   const zoneId = mg.zoneId || 'fuel_station';
   const zoneTitle = mg.zoneTitle || zoneId;
+  const mode = mg.mode || (zoneId === 'fuel_station' ? 'wires' : zoneId === 'car_wash' ? 'pipes' : 'hydraulics');
 
-  if (zoneId === 'fuel_station') {
+  if (mode === 'wires') {
     const colors = [
       { id: 'amber', hex: '#ffb800', ru: 'Питание +24В', en: 'Power +24V' },
       { id: 'sky', hex: '#38bdf8', ru: 'Датчик давления', en: 'Pressure Sensor' },
@@ -613,6 +631,8 @@ function startStationRepairMiniGame(mg) {
       stationMode: 'wires',
       zoneId,
       zoneTitle,
+      isBuildingEvent: Boolean(mg.isBuildingEvent),
+      wasEvent: Boolean(mg.wasEvent),
       colors,
       rightOrder,
       selectedLeft: null,
@@ -620,12 +640,14 @@ function startStationRepairMiniGame(mg) {
       finished: false
     };
     renderWiresBoard();
-  } else if (zoneId === 'car_wash') {
+  } else if (mode === 'pipes') {
     session = {
       kind: 'station_repair',
       stationMode: 'pipes',
       zoneId,
       zoneTitle,
+      isBuildingEvent: Boolean(mg.isBuildingEvent),
+      wasEvent: Boolean(mg.wasEvent),
       leaksSealed: [false, false, false, false],
       finished: false
     };
@@ -640,6 +662,8 @@ function startStationRepairMiniGame(mg) {
       stationMode: 'hydraulics',
       zoneId,
       zoneTitle,
+      isBuildingEvent: Boolean(mg.isBuildingEvent),
+      wasEvent: Boolean(mg.wasEvent),
       bands,
       finished: false
     };
@@ -1336,5 +1360,280 @@ export function tickMiniGames(realDtSec) {
     }
     const needleEl = rootEl?.querySelector('#mg-torque-needle');
     if (needleEl) needleEl.style.left = `${session.needlePos * 100}%`;
+  } else if (session.kind === 'building_event' && session.evMode === 'blower_pump') {
+    session.needle += session.needleDir * 1.15 * realDtSec;
+    if (session.needle >= 0.96) {
+      session.needle = 0.96;
+      session.needleDir = -1;
+    } else if (session.needle <= 0.04) {
+      session.needle = 0.04;
+      session.needleDir = 1;
+    }
+    const el = rootEl?.querySelector('#bldg-pump-needle');
+    if (el) el.style.left = `${session.needle * 100}%`;
+  }
+}
+
+// --- 5 ТЕМАТИЧЕСКИХ МИНИ-ИГР ОБСЛУЖИВАНИЯ ЗДАНИЙ ---
+
+function finishBuildingEventSession() {
+  if (!session || session.kind !== 'building_event' || session.finished) return;
+  session.finished = true;
+  completeBuildingInteraction(session.zoneId, { wasEvent: Boolean(session.wasEvent) });
+}
+
+function renderBuildingEventShell(subtitle, innerHtml) {
+  if (!rootEl || !session) return;
+  rootEl.style.display = 'flex';
+  rootEl.innerHTML = `
+    <div class="mg-card">
+      <div class="checker-strip"></div>
+      <div class="mg-header">
+        <div>
+          <div class="mg-kicker">${L('ИНТЕРАКТИВ ЗДАНИЯ • НАГРАДА +₽', 'BUILDING OPERATION • BONUS +₽')}</div>
+          <h3>${svgIcon('bolt', 18)} <span>${session.zoneTitle} — ${subtitle}</span></h3>
+        </div>
+        <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
+      </div>
+      ${innerHtml}
+    </div>
+  `;
+}
+
+function startBuildingEventMiniGame(mg) {
+  const zoneId = mg.zoneId || 'driver_cafe';
+  const zoneTitle = mg.zoneTitle || zoneId;
+  const evMode = mg.mode || 'doc_stamp';
+  const base = {
+    kind: 'building_event',
+    evMode,
+    zoneId,
+    zoneTitle,
+    eventTitle: L(mg.titleRu || 'Обслуживание', mg.titleEn || 'Operation'),
+    wasEvent: Boolean(mg.wasEvent),
+    finished: false
+  };
+
+  if (evMode === 'blower_pump') {
+    session = { ...base, hits: 0, total: 4, needle: 0.15, needleDir: 1, flash: '' };
+    renderBlowerPumpBoard();
+  } else if (evMode === 'voltage_grid') {
+    const weights = [15, 25, 30, 40];
+    const combos = [[0, 2], [1, 2], [1, 3], [0, 1, 2], [2, 3]];
+    const pick = combos[Math.floor(Math.random() * combos.length)];
+    const targetKw = pick.reduce((s, idx) => s + weights[idx], 0);
+    session = { ...base, weights, states: [false, false, false, false], targetKw };
+    renderVoltageGridBoard();
+  } else if (evMode === 'barista_order') {
+    const items = [
+      { id: 0, emoji: '☕', ru: 'Кофе', en: 'Coffee' },
+      { id: 1, emoji: '🥐', ru: 'Круассан', en: 'Pastry' },
+      { id: 2, emoji: '🧃', ru: 'Фреш', en: 'Juice' },
+      { id: 3, emoji: '🥪', ru: 'Сэндвич', en: 'Sandwich' },
+      { id: 4, emoji: '🍰', ru: 'Десерт', en: 'Cake' },
+      { id: 5, emoji: '🧊', ru: 'Айс-чай', en: 'Iced Tea' }
+    ];
+    const orderIdx = [];
+    for (let i = 0; i < 3; i += 1) orderIdx.push(Math.floor(Math.random() * items.length));
+    session = { ...base, items, orderIdx, step: 0 };
+    renderBaristaOrderBoard();
+  } else if (evMode === 'cargo_sort') {
+    const indices = [0, 1, 2, 3, 4, 5];
+    for (let i = indices.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    const urgentSet = new Set(indices.slice(0, 4));
+    session = {
+      ...base,
+      tiles: [0, 1, 2, 3, 4, 5].map((id) => ({ id, urgent: urgentSet.has(id), cleared: false }))
+    };
+    renderCargoSortBoard();
+  } else {
+    session = { ...base, checks: [false, false], stamped: false };
+    renderDocStampBoard();
+  }
+}
+
+function renderBlowerPumpBoard() {
+  if (!session || session.evMode !== 'blower_pump') return;
+  renderBuildingEventShell(session.eventTitle, `
+    <div class="bldg-mg-wrap">
+      <div class="mg-ride-stats">
+        <span>${L('Успешные качки:', 'Pressure boosts:')} <b>${session.hits}/${session.total}</b></span>
+        <span class="pill ${session.flash === 'bad' ? 'bad' : 'good'}">${L('Зелёная зона 38%–72%', 'Green Zone 38%–72%')}</span>
+      </div>
+      <div class="bldg-mg-track">
+        <div class="bldg-mg-green" style="left:38%;width:34%;"></div>
+        <div class="bldg-mg-needle" id="bldg-pump-needle" style="left:${session.needle * 100}%"></div>
+      </div>
+      <button class="btn amber full" data-ev-act="pump">🎈 ${L('ПОДКАЧАТЬ ДАВЛЕНИЕ', 'PUMP AIR')}</button>
+    </div>
+  `);
+}
+
+function renderVoltageGridBoard() {
+  if (!session || session.evMode !== 'voltage_grid') return;
+  const curKw = session.weights.reduce((sum, w, idx) => sum + (session.states[idx] ? w : 0), 0);
+  const btns = session.weights.map((w, idx) => `
+    <button class="bldg-mg-tile ${session.states[idx] ? 'active' : ''}" data-ev-act="toggle-brk" data-val="${idx}">
+      <span>⚡ ${L('Рубильник', 'Breaker')} #${idx + 1}</span>
+      <b>+${w} кВт · ${session.states[idx] ? L('ВКЛ', 'ON') : L('ВЫКЛ', 'OFF')}</b>
+    </button>
+  `).join('');
+  renderBuildingEventShell(session.eventTitle, `
+    <div class="bldg-mg-wrap">
+      <div class="mg-ride-stats">
+        <span>${L('Текущая нагрузка:', 'Current load:')} <b>${curKw} кВт</b></span>
+        <span class="pill ${curKw === session.targetKw ? 'good' : 'warn'}">${L('Цель:', 'Target:')} ${session.targetKw} кВт</span>
+      </div>
+      <div class="bldg-mg-grid-2">${btns}</div>
+      <div class="mg-hint">${L('Включите нужную комбинацию рубильников, чтобы набрать ровно целевую мощность.', 'Toggle breakers so total load matches target kW.')}</div>
+    </div>
+  `);
+}
+
+function renderBaristaOrderBoard() {
+  if (!session || session.evMode !== 'barista_order') return;
+  const seqHtml = session.orderIdx.map((itemIdx, pos) => {
+    const it = session.items[itemIdx];
+    const done = pos < session.step;
+    const cur = pos === session.step;
+    return `<span class="pill ${done ? 'good' : cur ? 'amber' : ''}">${it.emoji} ${L(it.ru, it.en)}${done ? ' ✓' : ''}</span>`;
+  }).join(' → ');
+  const btns = session.items.map((it) => `
+    <button class="bldg-mg-tile" data-ev-act="pick-item" data-val="${it.id}">
+      <span style="font-size:20px;">${it.emoji}</span>
+      <b>${L(it.ru, it.en)}</b>
+    </button>
+  `).join('');
+  renderBuildingEventShell(session.eventTitle, `
+    <div class="bldg-mg-wrap">
+      <div class="bldg-mg-order-strip">${seqHtml}</div>
+      <div class="bldg-mg-grid-3">${btns}</div>
+      <div class="mg-hint">${L('Нажмите позиции заказа строго по порядку слева направо.', 'Tap the requested order items in exact sequence.')}</div>
+    </div>
+  `);
+}
+
+function renderCargoSortBoard() {
+  if (!session || session.evMode !== 'cargo_sort') return;
+  const clearedCount = session.tiles.filter((t) => t.urgent && t.cleared).length;
+  const tilesHtml = session.tiles.map((t) => {
+    const cls = t.cleared ? 'done' : t.urgent ? 'urgent' : '';
+    const icon = t.cleared ? '✅' : t.urgent ? '⚠️' : '📦';
+    const label = t.cleared ? L('Отобрано', 'Sorted') : t.urgent ? L('СРОЧНО', 'PRIORITY') : L('Обычный', 'Standard');
+    return `
+      <button class="bldg-mg-tile ${cls}" data-ev-act="pick-cargo" data-val="${t.id}" ${t.cleared ? 'disabled' : ''}>
+        <span style="font-size:20px;">${icon}</span>
+        <b>${label} #${t.id + 1}</b>
+      </button>
+    `;
+  }).join('');
+  renderBuildingEventShell(session.eventTitle, `
+    <div class="bldg-mg-wrap">
+      <div class="mg-ride-stats">
+        <span>${L('Отмечено позиций:', 'Priority cleared:')} <b>${clearedCount}/4</b></span>
+        <span class="pill ${clearedCount === 4 ? 'good' : 'warn'}">${L('Выберите все ⚠️', 'Tap all ⚠️ tiles')}</span>
+      </div>
+      <div class="bldg-mg-grid-3">${tilesHtml}</div>
+    </div>
+  `);
+}
+
+function renderDocStampBoard() {
+  if (!session || session.evMode !== 'doc_stamp') return;
+  const ready = session.checks[0] && session.checks[1];
+  renderBuildingEventShell(session.eventTitle, `
+    <div class="bldg-mg-wrap">
+      <div class="bldg-mg-doc">
+        <div class="bldg-mg-doc-title">📄 ${L('ОФИЦИАЛЬНЫЙ ПРОТОКОЛ / ДОПУСК', 'OFFICIAL PERMIT & SIGN-OFF')}</div>
+        <div class="card-sub">${escapeHtmlSimple(session.eventTitle)} · ${escapeHtmlSimple(session.zoneTitle)}</div>
+        <label class="bldg-mg-check">
+          <input type="checkbox" ${session.checks[0] ? 'checked' : ''} data-ev-act="toggle-doc" data-val="0">
+          <span>${L('Проверено соответствие регламенту и техсостоянию', 'Verified compliance & safety standards')}</span>
+        </label>
+        <label class="bldg-mg-check">
+          <input type="checkbox" ${session.checks[1] ? 'checked' : ''} data-ev-act="toggle-doc" data-val="1">
+          <span>${L('Подтверждаю смену и выпуск в работу под личную подпись', 'Confirm dispatch clearance under director seal')}</span>
+        </label>
+        ${session.stamped ? `<div class="bldg-mg-stamp-seal">${L('УТВЕРЖДЕНО ✓', 'APPROVED ✓')}</div>` : ''}
+      </div>
+      <button class="btn ${ready ? 'emerald' : 'ghost'} full" ${ready && !session.stamped ? '' : 'disabled'} data-ev-act="stamp-doc">
+        ✒️ ${L('ПОСТАВИТЬ ПЕЧАТЬ И ПОДПИСАТЬ', 'STAMP & APPROVE')}
+      </button>
+    </div>
+  `);
+}
+
+function escapeHtmlSimple(str) {
+  return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function handleBuildingEventClick(act, val) {
+  if (!session || session.kind !== 'building_event' || session.finished) return;
+  if (act === 'pump' && session.evMode === 'blower_pump') {
+    if (session.needle >= 0.38 && session.needle <= 0.72) {
+      session.hits += 1;
+      session.flash = 'ok';
+      playSfx('wrench');
+      if (session.hits >= session.total) {
+        finishBuildingEventSession();
+      } else {
+        renderBlowerPumpBoard();
+      }
+    } else {
+      session.flash = 'bad';
+      playSfx('warning');
+      renderBlowerPumpBoard();
+    }
+  } else if (act === 'toggle-brk' && session.evMode === 'voltage_grid') {
+    const idx = Number(val);
+    session.states[idx] = !session.states[idx];
+    playSfx('click');
+    const curKw = session.weights.reduce((sum, w, i) => sum + (session.states[i] ? w : 0), 0);
+    renderVoltageGridBoard();
+    if (curKw === session.targetKw) {
+      finishBuildingEventSession();
+    }
+  } else if (act === 'pick-item' && session.evMode === 'barista_order') {
+    const picked = Number(val);
+    if (picked === session.orderIdx[session.step]) {
+      session.step += 1;
+      playSfx('click');
+      renderBaristaOrderBoard();
+      if (session.step >= session.orderIdx.length) {
+        finishBuildingEventSession();
+      }
+    } else {
+      playSfx('warning');
+    }
+  } else if (act === 'pick-cargo' && session.evMode === 'cargo_sort') {
+    const id = Number(val);
+    const tile = session.tiles[id];
+    if (tile && tile.urgent && !tile.cleared) {
+      tile.cleared = true;
+      playSfx('wrench');
+      renderCargoSortBoard();
+      if (session.tiles.every((t) => !t.urgent || t.cleared)) {
+        finishBuildingEventSession();
+      }
+    } else {
+      playSfx('warning');
+    }
+  } else if (act === 'toggle-doc' && session.evMode === 'doc_stamp') {
+    const idx = Number(val);
+    session.checks[idx] = !session.checks[idx];
+    playSfx('click');
+    renderDocStampBoard();
+  } else if (act === 'stamp-doc' && session.evMode === 'doc_stamp') {
+    if (session.checks[0] && session.checks[1] && !session.stamped) {
+      session.stamped = true;
+      playSfx('service_done');
+      renderDocStampBoard();
+      setTimeout(() => {
+        finishBuildingEventSession();
+      }, 220);
+    }
   }
 }

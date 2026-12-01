@@ -28,6 +28,7 @@ import { L, formatNumber } from './i18n.js';
 import { getTotalGameHoursElapsed, getCurrentSeasonConfig } from './time.js';
 import {
   getParkingCapacity,
+  getHelipadCapacity,
   getServiceBayCapacity,
   getZoneLevel,
   getZoneState,
@@ -59,6 +60,18 @@ export function getCarClassConfig(carClass) {
 
 export function isElectricCar(car) {
   return Boolean(car && getCarClassConfig(car.class).isEv);
+}
+
+export function isHelicopter(carOrModel) {
+  return Boolean(carOrModel && (carOrModel.class === 'heli' || carOrModel.carClass === 'heli'));
+}
+
+export function getGroundCarsCount(s = getState()) {
+  return (s.cars || []).filter((c) => !isHelicopter(c)).length;
+}
+
+export function getHeliCarsCount(s = getState()) {
+  return (s.cars || []).filter((c) => isHelicopter(c)).length;
 }
 
 export function getTireName(tireType) {
@@ -102,7 +115,7 @@ export function evaluateTireSeasonFit(tireType, seasonIndex = getState().gameTim
 export function countCarsWithWrongSeasonTires() {
   const state = getState();
   const req = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
-  return state.cars.filter((c) => c.tires?.type !== req).length;
+  return state.cars.filter((c) => !isHelicopter(c) && c.tires?.type !== req).length;
 }
 
 export function checkCarReadyForTrip(car) {
@@ -111,12 +124,14 @@ export function checkCarReadyForTrip(car) {
   if (state.upkeepHalted) {
     return { ready: false, reason: L('Парк остановлен из-за долга', 'Fleet halted due to unpaid upkeep') };
   }
-  if (car.isBroken || car.tirePenaltyBreakdown) {
+  if (car.isBroken || car.tirePenaltyBreakdown || car.accidentBreakdown) {
     return {
       ready: false,
       reason: car.tirePenaltyBreakdown
         ? L(`Штрафной ремонт СТО (${Math.ceil(car.hardLockRealSec || 0)}с)`, `Tire breakdown lock (${Math.ceil(car.hardLockRealSec || 0)}s)`)
-        : L('Сломана — нужен пост СТО', 'Broken — needs Workshop')
+        : car.accidentBreakdown
+          ? L(`Ремонт после ДТП (${Math.ceil(car.accidentRepairSec || 0)}с)`, `Crash repair (${Math.ceil(car.accidentRepairSec || 0)}s)`)
+          : L('Сломана — нужен пост СТО', 'Broken — needs Workshop')
     };
   }
   if (car.status === 'on_trip') return { ready: false, reason: L('Уже в рейсе', 'Already on a trip') };
@@ -125,7 +140,7 @@ export function checkCarReadyForTrip(car) {
   if (car.fuel <= 5) {
     return { ready: false, reason: isElectricCar(car) ? L('Разряжена батарея', 'Battery empty') : L('Пустой бак', 'Empty fuel tank') };
   }
-  if (car.tires.condition <= 4) return { ready: false, reason: L('Шины изношены', 'Tires worn out') };
+  if (!isHelicopter(car) && car.tires.condition <= 4) return { ready: false, reason: L('Шины изношены', 'Tires worn out') };
   return { ready: true, reason: '' };
 }
 
@@ -200,12 +215,31 @@ export function canBuyNewCar(catalogKey) {
   const state = getState();
   const item = CONFIG.CARS.CATALOG.find((c) => c.key === catalogKey);
   if (!item) return { ok: false, reason: L('Модель не найдена', 'Model not found') };
-  const cap = getParkingCapacity();
-  if (state.cars.length >= cap) {
-    return {
-      ok: false,
-      reason: L(`Нет мест в терминале (${state.cars.length}/${cap}) — расширьте парковку`, `Parking full (${state.cars.length}/${cap}) — expand Terminal`)
-    };
+  if (isHelicopter(item)) {
+    const heliLvl = getZoneLevel('heli_vip_pad');
+    if (heliLvl < 1) {
+      return {
+        ok: false,
+        reason: L('Сначала постройте Вертолётную VIP-площадку (локация 7+)', 'Build VIP Helipad first (Tier 7+)')
+      };
+    }
+    const hCap = getHelipadCapacity();
+    const hCount = getHeliCarsCount();
+    if (hCount >= hCap) {
+      return {
+        ok: false,
+        reason: L(`Вертолётная площадка заполнена (${hCount}/${hCap}) — улучшите её`, `Helipad full (${hCount}/${hCap}) — upgrade pad`)
+      };
+    }
+  } else {
+    const cap = getParkingCapacity();
+    const gCount = getGroundCarsCount();
+    if (gCount >= cap) {
+      return {
+        ok: false,
+        reason: L(`Нет мест в терминале (${gCount}/${cap}) — расширьте парковку`, `Parking full (${gCount}/${cap}) — expand Terminal`)
+      };
+    }
   }
   const finalPrice = getEffectiveNewCarPrice(item.price);
   if (state.money < finalPrice) {
@@ -243,6 +277,9 @@ export function buyNewCar(catalogKey) {
     isBroken: false,
     tirePenaltyBreakdown: false,
     hardLockRealSec: 0,
+    accidentBreakdown: false,
+    accidentRepairSec: 0,
+    brokenSinceMs: 0,
     status: 'idle',
     inCity: false,
     parkedAtHomeBay: true,
@@ -266,8 +303,9 @@ export function canBuyUsedCar(offerId) {
   const offer = state.usedCarMarket.offers.find((o) => o.id === offerId);
   if (!offer) return { ok: false, reason: L('Уже продано', 'Offer expired') };
   const cap = getParkingCapacity();
-  if (state.cars.length >= cap) {
-    return { ok: false, reason: L(`Нет мест в терминале (${state.cars.length}/${cap})`, `Parking full (${state.cars.length}/${cap})`) };
+  const gCount = getGroundCarsCount();
+  if (gCount >= cap) {
+    return { ok: false, reason: L(`Нет мест в терминале (${gCount}/${cap})`, `Parking full (${gCount}/${cap})`) };
   }
   if (state.money < offer.price) {
     return { ok: false, reason: L(`Нужно ${formatNumber(offer.price)} ₽`, `Need ${formatNumber(offer.price)} ₽`) };
@@ -305,6 +343,9 @@ export function buyUsedCar(offerId) {
     isBroken: false,
     tirePenaltyBreakdown: false,
     hardLockRealSec: 0,
+    accidentBreakdown: false,
+    accidentRepairSec: 0,
+    brokenSinceMs: 0,
     status: 'idle',
     inCity: false,
     parkedAtHomeBay: true,
@@ -330,6 +371,7 @@ export function canSellCar(carId) {
   if (!car) return { ok: false, reason: L('Авто не найдено', 'Car not found') };
   if (car.status === 'on_trip') return { ok: false, reason: L('Машина в поездке', 'Car is on a trip') };
   if (car.tirePenaltyBreakdown) return { ok: false, reason: L('Машина на штрафном 5-мин ремонте', 'Car locked in 5m tire repair') };
+  if (car.accidentBreakdown) return { ok: false, reason: L('Машина на аварийном ремонте СТО после ДТП', 'Car is in crash repair at Workshop') };
   return { ok: true, price: Math.round(calculateCarValuation(car) * 0.85), reason: '' };
 }
 
@@ -427,9 +469,65 @@ function buildServiceTaskConsumption(car, actualType, zoneId, targetTireType) {
   return { resId: 'parts', totalUnits: parts, secondResId: 'oil', secondTotalUnits: oil };
 }
 
-export function sendCarToBay(carId, serviceType, targetTireType = null, { silent = false, forceTirePenalty = false } = {}) {
+export function getAccidentRepairDurationSec() {
+  const lvl = clamp(getZoneLevel('workshop'), 1, 3);
+  return CONFIG.ACCIDENTS?.REPAIR_SEC_BY_WORKSHOP_LVL?.[lvl] || 180;
+}
+
+export function enforceServiceStationCapacities() {
+  const state = getState();
+  const zones = ['fuel_station', 'car_wash', 'workshop', 'tire_center'];
+  for (const zoneId of zones) {
+    const cap = Math.max(1, getServiceBayCapacity(zoneId));
+    const active = getActiveCarsInZone(zoneId);
+    const usedSlots = new Set();
+    for (const car of active) {
+      const slot = Number.isInteger(car.serviceTask?.baySlotIndex) && car.serviceTask.baySlotIndex >= 0 && car.serviceTask.baySlotIndex < cap
+        ? car.serviceTask.baySlotIndex
+        : -1;
+      if (usedSlots.size < cap && slot >= 0 && !usedSlots.has(slot)) {
+        usedSlots.add(slot);
+      } else {
+        let freeSlot = -1;
+        for (let s = 0; s < cap; s += 1) {
+          if (!usedSlots.has(s)) {
+            freeSlot = s;
+            break;
+          }
+        }
+        if (freeSlot >= 0) {
+          car.serviceTask.baySlotIndex = freeSlot;
+          usedSlots.add(freeSlot);
+        } else {
+          updateCar(car.id, (c) => {
+            if (c.tirePenaltyBreakdown && c.serviceTask?.remainingSec > 0) {
+              c.hardLockRealSec = c.serviceTask.remainingSec;
+            }
+            if (c.accidentBreakdown && c.serviceTask?.remainingSec > 0) {
+              c.accidentRepairSec = c.serviceTask.remainingSec;
+            }
+            c.status = 'idle';
+            c.inCity = false;
+            c.parkedAtHomeBay = false;
+            c.serviceTask = null;
+          });
+        }
+      }
+    }
+  }
+}
+
+export function sendCarToBay(
+  carId,
+  serviceType,
+  targetTireType = null,
+  { silent = false, forceTirePenalty = false, forceAccidentRepair = false } = {}
+) {
   const car = getCarById(carId);
   if (!car) return { ok: false, reason: L('Авто не найдено', 'Car not found') };
+  if (isHelicopter(car) && serviceType === 'tire_change') {
+    return { ok: false, reason: L('Вертолёту не требуются шины', 'Helicopters have no tires') };
+  }
   if (car.status === 'on_trip') return { ok: false, reason: L('Машина выполняет заказ', 'Car is on a trip') };
   if (car.status !== 'idle') return { ok: false, reason: L('Уже на посту обслуживания', 'Already in bay') };
 
@@ -445,30 +543,78 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
     return { ok: false, reason: L('ТО пока не требуется', 'Maintenance not needed') };
   }
 
-  const actualType = serviceType === 'maintenance' && car.isBroken ? 'repair' : serviceType;
+  const isTirePen = Boolean(forceTirePenalty || car.tirePenaltyBreakdown);
+  const isAccRep = Boolean(!isTirePen && (forceAccidentRepair || car.accidentBreakdown));
+  const actualType = isAccRep
+    ? 'accident_repair'
+    : serviceType === 'maintenance' && car.isBroken
+      ? 'repair'
+      : serviceType;
   const { zoneId, roleId } = getZoneAndRoleForService(actualType);
 
-  if (isStationBroken(zoneId) && !forceTirePenalty) {
+  if (isStationBroken(zoneId) && !isTirePen && !isAccRep) {
     return { ok: false, reason: L('Станция сломана — почините её на карте!', 'Station broken — repair it first!') };
   }
 
   const busyInZone = getActiveCarsInZone(zoneId);
-  const bayCap = getServiceBayCapacity(zoneId);
-  if (busyInZone.length >= bayCap && !forceTirePenalty) {
-    return { ok: false, reason: L('Все посты этой зоны заняты', 'All bays in this station are busy') };
+  const bayCap = Math.max(1, getServiceBayCapacity(zoneId));
+  if (busyInZone.length >= bayCap) {
+    return { ok: false, queued: true, reason: L('Все посты этой зоны заняты — ожидание в очереди', 'All bays busy — waiting in queue') };
   }
 
   const usedIdx = new Set(busyInZone.map((c) => c.serviceTask?.baySlotIndex ?? 0));
   let baySlotIndex = 0;
-  while (usedIdx.has(baySlotIndex) && baySlotIndex < Math.max(1, bayCap) - 1) {
-    baySlotIndex += 1;
+  for (let s = 0; s < bayCap; s += 1) {
+    if (!usedIdx.has(s)) {
+      baySlotIndex = s;
+      break;
+    }
   }
   const shiftStatus = getActiveShiftStatus(roleId);
-  const cons = buildServiceTaskConsumption(car, actualType, zoneId, targetTireType);
+  const cons = buildServiceTaskConsumption(car, actualType === 'accident_repair' ? 'repair' : actualType, zoneId, targetTireType);
   const durationSec = getRoleServiceDurationSec(roleId, actualType);
+  const startArrivedOnPad = isHelicopter(car);
+
+  // Аварийный долгий ремонт СТО после ДТП
+  if (isAccRep) {
+    const baseDur = getAccidentRepairDurationSec();
+    const remSec = Math.max(10, car.accidentRepairSec || baseDur);
+    const totalDur = Math.max(remSec, baseDur);
+    updateCar(car.id, (c) => {
+      c.isBroken = true;
+      c.accidentBreakdown = true;
+      c.accidentRepairSec = remSec;
+      c.status = 'in_repair';
+      c.inCity = false;
+      c.parkedAtHomeBay = false;
+      c.serviceTask = {
+        type: 'accident_repair',
+        zoneId: 'workshop',
+        roleId: 'mechanic',
+        baySlotIndex,
+        remainingSec: remSec,
+        totalSec: totalDur,
+        startEngine: c.parts.engine,
+        startSusp: c.parts.suspension,
+        targetTireType: c.tires.type,
+        arrivedAtBay: startArrivedOnPad,
+        resId: cons.resId,
+        totalUnitsToConsume: cons.totalUnits,
+        consumedUnits: 0,
+        secondResId: cons.secondResId,
+        secondTotalUnits: cons.secondTotalUnits,
+        secondConsumedUnits: 0,
+        pausedNoStock: false,
+        pausedWorkerAway: false
+      };
+    });
+    if (!silent) playSfx('click');
+    emitEvent('car_service_started', { carId: car.id, serviceType: 'accident_repair', manualWait: false });
+    return { ok: true, accidentRepair: true };
+  }
 
   // Штрафная 5-минутная поломка за несвоевременную замену шин
-  if (forceTirePenalty || car.tirePenaltyBreakdown) {
+  if (isTirePen) {
     const lockSec = Math.max(CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC, car.hardLockRealSec || CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC);
     updateCar(car.id, (c) => {
       c.isBroken = true;
@@ -481,7 +627,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
         type: 'tire_penalty_repair',
         zoneId: 'workshop',
         roleId: 'mechanic',
-        baySlotIndex: 0,
+        baySlotIndex,
         remainingSec: lockSec,
         totalSec: lockSec,
         targetTireType: getRequiredTireTypeForSeason(),
@@ -516,7 +662,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
         startEngine: c.parts.engine,
         startSusp: c.parts.suspension,
         targetTireType: targetTireType || c.tires.type,
-        arrivedAtBay: false,
+        arrivedAtBay: startArrivedOnPad,
         resId: cons.resId,
         totalUnitsToConsume: cons.totalUnits,
         consumedUnits: 0,
@@ -544,7 +690,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
         startEngine: c.parts.engine,
         startSusp: c.parts.suspension,
         targetTireType: targetTireType || c.tires.type,
-        arrivedAtBay: false,
+        arrivedAtBay: startArrivedOnPad,
         resId: cons.resId,
         totalUnitsToConsume: cons.totalUnits,
         consumedUnits: 0,
@@ -565,7 +711,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
 export function openMiniGameForWaitingCar(carId) {
   const car = getCarById(carId);
   if (!car || !car.serviceTask || !car.serviceTask.arrivedAtBay) return false;
-  if (car.tirePenaltyBreakdown) return false; // 5-минутный штраф за шины нельзя скипнуть мини-игрой
+  if (car.tirePenaltyBreakdown || car.accidentBreakdown) return false; // 5-минутный штраф за шины и аварийный ремонт ДТП нельзя скипнуть мини-игрой
 
   const canAssist =
     car.status === 'awaiting_manual' ||
@@ -652,13 +798,17 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
     });
     state.lifetimeStats.washesDone = (state.lifetimeStats.washesDone || 0) + 1;
     feedbackText = L('Кузов сияет 100%!', 'Sparkling clean 100%!');
-  } else if (task.type === 'maintenance' || task.type === 'repair' || task.type === 'tire_penalty_repair') {
+  } else if (task.type === 'maintenance' || task.type === 'repair' || task.type === 'tire_penalty_repair' || task.type === 'accident_repair') {
     const wasTirePenalty = Boolean(car.tirePenaltyBreakdown);
+    const wasAccidentRepair = Boolean(car.accidentBreakdown || task.type === 'accident_repair');
     const desiredTire = getRequiredTireTypeForSeason();
     updateCar(car.id, (c) => {
       c.isBroken = false;
       c.tirePenaltyBreakdown = false;
       c.hardLockRealSec = 0;
+      c.accidentBreakdown = false;
+      c.accidentRepairSec = 0;
+      c.brokenSinceMs = 0;
       c.hasHiddenDefect = false;
       c.defectRevealed = true;
       c.parts.engine = 100;
@@ -677,7 +827,9 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
     state.lifetimeStats.repairsDone = (state.lifetimeStats.repairsDone || 0) + 1;
     feedbackText = wasTirePenalty
       ? L('Штрафной ремонт СТО завершён!', '5m tire repair finished!')
-      : L('Узлы 100% исправны!', 'Restored to 100%!');
+      : wasAccidentRepair
+        ? L('Кузов и узлы восстановлены после ДТП!', 'Restored after accident!')
+        : L('Узлы 100% исправны!', 'Restored to 100%!');
   } else if (task.type === 'tire_change') {
     const desired = task.targetTireType || getRequiredTireTypeForSeason();
     updateCar(car.id, (c) => {
@@ -719,14 +871,26 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
   return car;
 }
 
+export function isCarNeedsOrInWorkshop(car) {
+  return Boolean(
+    car &&
+    (car.isBroken ||
+      car.tirePenaltyBreakdown ||
+      car.accidentBreakdown ||
+      car.status === 'in_repair' ||
+      car.serviceTask?.zoneId === 'workshop')
+  );
+}
+
 export function findBestCarForInstantAdRepair() {
   const state = getState();
-  // Никогда не выбираем машину, заблокированную 5-минутным штрафом за шины!
-  const broken = state.cars.find((c) => (c.isBroken || c.status === 'in_repair') && !c.tirePenaltyBreakdown);
-  if (broken) return broken;
+  // Любой ремонт в СТО (включая шины, ДТП и очередь сломанных авто) можно пропустить за просмотр видео
+  const workshopCar = state.cars.find((c) => c.status !== 'on_trip' && isCarNeedsOrInWorkshop(c)) ||
+    state.cars.find((c) => isCarNeedsOrInWorkshop(c));
+  if (workshopCar) return workshopCar;
   let worst = null;
   for (const c of state.cars) {
-    if (c.status === 'on_trip' || c.tirePenaltyBreakdown) continue;
+    if (c.status === 'on_trip') continue;
     if (c.condition < 85 && (!worst || c.condition < worst.condition)) worst = c;
   }
   return worst;
@@ -734,15 +898,28 @@ export function findBestCarForInstantAdRepair() {
 
 export function applyInstantAdRepair(carId = null) {
   const target = carId ? getCarById(carId) : findBestCarForInstantAdRepair();
-  if (!target || target.tirePenaltyBreakdown) return null;
+  if (!target) return null;
+
+  const wasTirePenalty = Boolean(target.tirePenaltyBreakdown);
+  const desiredTire = getRequiredTireTypeForSeason();
 
   updateCar(target.id, (c) => {
     c.isBroken = false;
+    c.tirePenaltyBreakdown = false;
+    c.hardLockRealSec = 0;
+    c.accidentBreakdown = false;
+    c.accidentRepairSec = 0;
+    c.brokenSinceMs = 0;
     c.hasHiddenDefect = false;
     c.defectRevealed = true;
     c.parts.engine = 100;
     c.parts.suspension = 100;
     c.tires.condition = 100;
+    if (wasTirePenalty && !isHelicopter(c)) {
+      c.tires.type = desiredTire;
+      c.ownedTireSets[desiredTire] = true;
+    }
+    c.condition = 100;
     c.fuel = 100;
     c.cleanliness = 100;
     if (c.status !== 'on_trip') {
@@ -752,14 +929,16 @@ export function applyInstantAdRepair(carId = null) {
     }
   });
 
-  if (getState().runtime.activeMiniGame?.carId === target.id) {
+  const state = getState();
+  state.lifetimeStats.repairsDone = (state.lifetimeStats.repairsDone || 0) + 1;
+  if (state.runtime.activeMiniGame?.carId === target.id) {
     setActiveMiniGame(null);
   }
 
   playSfx('service_done');
   pushFloatingFeedback({
     text: `${getCarDisplayName(target)} — 100%!`,
-    subtext: L('Полное ТО, мойка и бак', 'Full repair, wash & tank'),
+    subtext: L('СТО пропущено за видео · авто готово', 'Workshop skipped (Ad) · Ready'),
     color: '#4ade80'
   });
   emitEvent('car_service_completed', { carId: target.id, serviceType: 'repair', viaAd: true });
@@ -770,7 +949,8 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
   const state = getState();
   const classCfg = getCarClassConfig(car.class);
   const season = getCurrentSeasonConfig();
-  const tireFit = evaluateTireSeasonFit(car.tires.type, season.index);
+  const heli = isHelicopter(car);
+  const tireFit = heli ? { wrongSeason: false, wearMultiplier: 1.0 } : evaluateTireSeasonFit(car.tires.type, season.index);
 
   const skillFactor = Math.max(0.55, 1 - (driverSkill - 1) * CONFIG.DRIVERS.SKILL_WEAR_REDUCTION_PER_STAR);
   const uniq = getCityUniqueBonuses();
@@ -789,7 +969,7 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
   const dirtAdded = deltaKm * classCfg.dirtPerKm * season.dirtMultiplier * waxFactor;
   const engineWear = deltaKm * classCfg.wearEnginePerKm * skillFactor * oilFactor * qualityWearMult;
   const suspensionWear = deltaKm * classCfg.wearSuspensionPerKm * skillFactor * oilFactor * qualityWearMult * suspUniqueMult;
-  const tireWear = deltaKm * classCfg.wearTiresPerKm * season.tireWearMultiplier * tireFit.wearMultiplier * skillFactor;
+  const tireWear = heli ? 0 : deltaKm * classCfg.wearTiresPerKm * season.tireWearMultiplier * tireFit.wearMultiplier * skillFactor;
 
   let brokeNow = false;
   let tirePenaltyBroke = false;
@@ -846,15 +1026,17 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
 
 export function doesCarNeedBaseService(car) {
   if (!car) return false;
-  if (car.isBroken || car.tirePenaltyBreakdown) return true;
+  const heli = isHelicopter(car);
+  if (car.isBroken || car.tirePenaltyBreakdown || car.accidentBreakdown) return true;
   if (car.fuel < CONFIG.CARS.THRESHOLDS.AUTO_REFUEL_BELOW) return true;
   if (car.cleanliness < CONFIG.CARS.THRESHOLDS.AUTO_WASH_BELOW) return true;
-  if (Math.min(car.parts.engine, car.parts.suspension, car.tires.condition) < CONFIG.CARS.THRESHOLDS.AUTO_MAINT_BELOW) {
+  const minWear = heli ? Math.min(car.parts.engine, car.parts.suspension) : Math.min(car.parts.engine, car.parts.suspension, car.tires.condition);
+  if (minWear < CONFIG.CARS.THRESHOLDS.AUTO_MAINT_BELOW) {
     return true;
   }
   const state = getState();
   const reqTire = getRequiredTireTypeForSeason();
-  if (state.plotOps?.seasonalTireOrder && car.tires.type !== reqTire && getResourceStock('tires') >= 1) {
+  if (!heli && state.plotOps?.seasonalTireOrder && car.tires.type !== reqTire && getResourceStock('tires') >= 1) {
     return true;
   }
   return false;
@@ -866,8 +1048,23 @@ function autoDispatchIdleCarsToBays() {
   const dispStatus = getActiveShiftStatus('dispatcher');
   const operatorActive = dispStatus.isAvailable && state.settings.autoAssignOrders !== false;
 
+  const idleBrokenQueue = state.cars
+    .filter((c) => c.status === 'idle' && (c.isBroken || c.tirePenaltyBreakdown || c.accidentBreakdown))
+    .sort((a, b) => (a.brokenSinceMs || 0) - (b.brokenSinceMs || 0));
+
+  for (const car of idleBrokenQueue) {
+    car.inCity = false;
+    car.parkedAtHomeBay = false;
+    sendCarToBay(car.id, 'repair', null, {
+      silent: true,
+      forceTirePenalty: Boolean(car.tirePenaltyBreakdown),
+      forceAccidentRepair: Boolean(car.accidentBreakdown)
+    });
+  }
+
   for (const car of state.cars) {
     if (car.status !== 'idle') continue;
+    if (car.isBroken || car.tirePenaltyBreakdown || car.accidentBreakdown) continue;
 
     if (car.inCity) {
       const assignedDrv = state.drivers.find((d) => d.assignedCarId === car.id);
@@ -885,12 +1082,6 @@ function autoDispatchIdleCarsToBays() {
       if (keepInCity) continue;
       car.inCity = false;
       car.parkedAtHomeBay = false;
-    }
-
-    // 1. Поломка (в т.ч. штрафной 5-мин простой из-за шин)
-    if (car.isBroken || car.tirePenaltyBreakdown) {
-      sendCarToBay(car.id, 'repair', null, { silent: true, forceTirePenalty: car.tirePenaltyBreakdown });
-      continue;
     }
 
     // 2. Заправка / Зарядка
@@ -913,7 +1104,7 @@ function autoDispatchIdleCarsToBays() {
     }
 
     // 4. Сезонная переобувка — ТОЛЬКО если игрок включил сезонный приказ И на складе есть шины!
-    if (state.plotOps?.seasonalTireOrder && car.tires.type !== reqTire && getResourceStock('tires') >= 1) {
+    if (!isHelicopter(car) && state.plotOps?.seasonalTireOrder && car.tires.type !== reqTire && getResourceStock('tires') >= 1) {
       const { roleId } = getZoneAndRoleForService('tire_change');
       if (getActiveShiftStatus(roleId).isAvailable) {
         sendCarToBay(car.id, 'tire_change', reqTire, { silent: true });
@@ -922,8 +1113,11 @@ function autoDispatchIdleCarsToBays() {
     }
 
     // 5. Плановое ТО (только если активный механик на смене и доступен)
+    const minCond = isHelicopter(car)
+      ? Math.min(car.parts.engine, car.parts.suspension)
+      : Math.min(car.parts.engine, car.parts.suspension, car.tires.condition);
     if (
-      Math.min(car.parts.engine, car.parts.suspension, car.tires.condition) < CONFIG.CARS.THRESHOLDS.AUTO_MAINT_BELOW &&
+      minCond < CONFIG.CARS.THRESHOLDS.AUTO_MAINT_BELOW &&
       getActiveShiftStatus('mechanic').isAvailable
     ) {
       sendCarToBay(car.id, 'maintenance', null, { silent: true });
@@ -992,6 +1186,7 @@ function stepGradualBayProgress(car, dtSec) {
 
 export function tickCars(dtSec, realDtSec = dtSec) {
   ensureUsedMarketPopulated();
+  enforceServiceStationCapacities();
   const state = getState();
   const rt = getParkRt();
   const isBg = isBackgroundSim();
@@ -1019,6 +1214,38 @@ export function tickCars(dtSec, realDtSec = dtSec) {
       car.hardLockRealSec = Math.max(0, (car.hardLockRealSec || car.serviceTask.remainingSec) - realDtSec);
       car.serviceTask.remainingSec = car.hardLockRealSec;
       if (car.hardLockRealSec <= 0) {
+        completeCarBayService(car.id, { manual: false });
+      }
+      continue;
+    }
+
+    // 1b. Длительный аварийный ремонт СТО после ДТП (идёт в СТО даже если механик временно отошёл)
+    if (car.accidentBreakdown && car.serviceTask.type === 'accident_repair') {
+      if (!car.serviceTask.arrivedAtBay || isStationBroken(car.serviceTask.zoneId)) continue;
+      const mechShift = getActiveShiftStatus('mechanic');
+      const hasParts = getResourceStock('parts') >= 0.2;
+      const rate = (mechShift.isAvailable ? 1.2 : 1.0) * (hasParts ? 1.0 : 0.6);
+      const task = car.serviceTask;
+      const totalSec = Math.max(1, task.totalSec || getAccidentRepairDurationSec());
+      const nextRem = Math.max(0, task.remainingSec - dtSec * rate);
+      const ratio = clamp((totalSec - nextRem) / totalSec, 0, 1);
+      if (hasParts && task.resId && task.totalUnitsToConsume > 0) {
+        const targetUsed = task.totalUnitsToConsume * ratio;
+        const deltaNeed = Math.max(0, targetUsed - (task.consumedUnits || 0));
+        if (deltaNeed > 0.01) {
+          const res = tryConsumeWarehouseResource(task.resId, deltaNeed);
+          task.consumedUnits = (task.consumedUnits || 0) + res.consumed;
+        }
+      }
+      task.pausedNoStock = !hasParts;
+      task.remainingSec = nextRem;
+      car.accidentRepairSec = nextRem;
+      const sEng = task.startEngine ?? car.parts.engine;
+      const sSusp = task.startSusp ?? car.parts.suspension;
+      car.parts.engine = clamp(sEng + (100 - sEng) * ratio, 0, 100);
+      car.parts.suspension = clamp(sSusp + (100 - sSusp) * ratio, 0, 100);
+      car.condition = computeOverallCondition(car.parts.engine, car.parts.suspension, car.tires.condition);
+      if (nextRem <= 0) {
         completeCarBayService(car.id, { manual: false });
       }
       continue;

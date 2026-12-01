@@ -89,7 +89,8 @@ export function getResourceCapacity(resId) {
   if (!cfg) return 100;
 
   const depotLvl = state.zones.logistics_depot?.level || 0;
-  const depotMult = CONFIG.ZONES.logistics_depot.capMult[depotLvl] || 1.0;
+  const cargoLvl = state.zones.cargo_hub?.level || 0;
+  const depotMult = (CONFIG.ZONES.logistics_depot.capMult[depotLvl] || 1.0) * (CONFIG.ZONES.cargo_hub?.capMult?.[cargoLvl] || 1.0);
   const storageLvl = getWarehouseStorageLevel(resId);
   const storageMult = CONFIG.WAREHOUSE.STORAGE_UPGRADES.CAPACITY_MULTS[storageLvl] || 1.0;
 
@@ -361,12 +362,16 @@ export function tickWarehouse(dtSec, dtGameHours) {
   const state = getState();
   const rt = getParkRt();
 
-  // 1. Солнечная генерация СЭС днём
+  // 1. Солнечная генерация СЭС и городских EV-хабов днём
   const depotLvl = state.zones.logistics_depot?.level || 0;
-  if (depotLvl >= 1 && dtGameHours > 0) {
+  const evHubLvl = state.zones.ev_supercharger?.level || 0;
+  const totalSolarRate =
+    (depotLvl >= 1 ? CONFIG.ZONES.logistics_depot.solarKwhPerHour[depotLvl] || 0 : 0) +
+    (evHubLvl >= 1 ? CONFIG.ZONES.ev_supercharger?.solarKwhPerHour?.[evHubLvl] || 0 : 0);
+  if (totalSolarRate > 0 && dtGameHours > 0) {
     const hour = state.gameTime.minuteOfDay / 60;
     if (hour >= 7 && hour <= 19) {
-      const kwhGain = (CONFIG.ZONES.logistics_depot.solarKwhPerHour[depotLvl] || 0) * dtGameHours;
+      const kwhGain = totalSolarRate * dtGameHours;
       const cap = getResourceCapacity('energy');
       state.warehouse.stock.energy = Math.round(Math.min(cap, (state.warehouse.stock.energy || 0) + kwhGain) * 100) / 100;
     }

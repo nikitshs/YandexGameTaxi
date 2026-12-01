@@ -629,9 +629,9 @@ input:focus-visible {
 
 .dock-hub-btn {
   position: relative;
-  min-width: 92px;
+  min-width: 82px;
   min-height: 52px;
-  padding: 6px 12px;
+  padding: 6px 9px;
   border-radius: 12px;
   border: 1px solid transparent;
   background: var(--surface-elevated);
@@ -644,6 +644,7 @@ input:focus-visible {
   gap: 3px;
   font-size: 11px;
   font-weight: 800;
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .dock-hub-btn:hover {
@@ -701,9 +702,9 @@ input:focus-visible {
 
 /* Центральный тумблер-шашка такси «НА ЛИНИЮ» */
 .dock-taxi-switch {
-  min-width: 132px;
+  min-width: 118px;
   min-height: 54px;
-  padding: 6px 16px;
+  padding: 6px 14px;
   border-radius: 13px;
   border: 2px solid var(--amber-bright);
   background: var(--amber-primary);
@@ -717,6 +718,7 @@ input:focus-visible {
   font-weight: 900;
   font-size: 12px;
   letter-spacing: 0.03em;
+  white-space: nowrap;
   box-shadow: 0 6px 20px rgba(255, 184, 0, 0.32);
   transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -733,7 +735,7 @@ input:focus-visible {
   top: 72px;
   left: 14px;
   bottom: 122px;
-  width: 432px;
+  width: min(520px, calc(100vw - 28px));
   max-width: calc(100vw - 28px);
   background: rgba(18, 19, 22, 0.96);
   border: 1px solid var(--border-amber);
@@ -877,6 +879,7 @@ input:focus-visible {
 .pill.comfort, .pill.comfort_plus { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
 .pill.electro { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
 .pill.business { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; }
+.pill.heli { background: rgba(6, 182, 212, 0.24); color: #67e8f9; }
 .pill.good { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
 .pill.warn { background: rgba(255, 184, 0, 0.18); color: var(--amber-bright); }
 .pill.bad { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
@@ -1896,6 +1899,117 @@ input:focus-visible {
   pointer-events: none;
 }
 
+/* Интерактивные мини-игры 33 зданий */
+.bldg-mg-wrap {
+  margin: 0 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bldg-mg-track {
+  position: relative;
+  height: 28px;
+  background: var(--surface-solid);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.bldg-mg-green {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(16, 185, 129, 0.34);
+  border-left: 2px solid var(--emerald-free);
+  border-right: 2px solid var(--emerald-free);
+}
+.bldg-mg-needle {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 6px;
+  margin-left: -3px;
+  background: var(--amber-bright);
+  border-radius: 4px;
+  box-shadow: 0 0 8px rgba(255, 184, 0, 0.8);
+}
+.bldg-mg-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.bldg-mg-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.bldg-mg-tile {
+  min-height: 58px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border-subtle);
+  background: var(--surface-solid);
+  color: var(--text-primary);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.bldg-mg-tile.active,
+.bldg-mg-tile.urgent {
+  border-color: var(--amber-primary);
+  background: rgba(255, 184, 0, 0.16);
+}
+.bldg-mg-tile.done {
+  border-color: var(--emerald-free);
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+.bldg-mg-order-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-solid);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+}
+.bldg-mg-doc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface-solid);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+.bldg-mg-doc-title {
+  font-weight: 800;
+  font-size: 12.5px;
+  color: var(--amber-bright);
+}
+.bldg-mg-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bldg-mg-stamp-seal {
+  align-self: flex-end;
+  padding: 4px 10px;
+  border: 2px solid var(--emerald-free);
+  color: #6ee7b7;
+  font-weight: 900;
+  font-size: 12px;
+  border-radius: 6px;
+  transform: rotate(-4deg);
+}
+
 /* Тост-индикатор */
 .toast-banner {
   position: fixed;
@@ -1931,18 +2045,43 @@ input:focus-visible {
   }
 }
 
-/* Адаптивность для смартфонов (360px+ портрет и альбом) */
+/* На ПК/планшетах мобильное выдвижное меню и мобильные кнопки дока скрыты */
+.dock-mobile-item,
+.mobile-dock-drawer {
+  display: none;
+}
+
+/* Адаптивность для смартфонов (320px+ портрет и альбом) */
 @media (max-width: 860px) {
+  .telemetry-pod {
+    top: max(6px, env(safe-area-inset-top, 6px));
+    max-width: calc(100vw - 12px);
+    width: calc(100vw - 12px);
+  }
   .telemetry-inner {
     gap: 7px;
     padding: 5px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+  }
+  .telemetry-inner::-webkit-scrollbar {
+    display: none;
   }
   .meter-block {
     padding-right: 7px;
+    flex-shrink: 0;
   }
-  .meter-money { font-size: 14.5px; }
+  .hud-park-chip {
+    flex-shrink: 0;
+  }
+  .gearbox-controls {
+    flex-shrink: 0;
+  }
+  .meter-money { font-size: 14px; }
   .meter-clock-sub { display: none; }
-  .hud-park-btn span { max-width: 96px; }
+  .hud-park-btn span { max-width: 92px; }
   .gear-btn, .icon-ctrl-btn {
     min-width: 32px;
     min-height: 34px;
@@ -1951,46 +2090,178 @@ input:focus-visible {
   }
 
   .dispatch-feed {
-    top: 60px;
-    right: 8px;
-    left: 8px;
+    top: var(--hud-pod-bottom, 64px);
+    right: 6px;
+    left: 6px;
     width: auto;
     flex-direction: row;
     align-items: stretch;
+    gap: 6px;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .dispatch-feed::-webkit-scrollbar {
+    display: none;
   }
   .dispatch-feed > .feed-card {
-    flex: 1;
-    min-width: 0;
-    padding: 7px 9px;
+    flex: 1 0 176px;
+    min-width: 176px;
+    padding: 6px 8px;
+    scroll-snap-align: start;
   }
+  .dispatch-feed .contract-head {
+    font-size: 10px;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .dispatch-feed .contract-title {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dispatch-feed .contract-foot {
+    font-size: 10.5px;
+    gap: 6px;
+  }
+  .dispatch-feed .market-metrics-row {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .dispatch-feed .market-chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 10.5px;
+    padding: 3px 6px;
+  }
+  .dispatch-feed .market-ev-line,
+  .dispatch-feed .fine-alert-card,
   .radio-feed-card {
     display: none;
   }
 
-  .instrument-gauges {
-    padding: 2px 6px;
-    gap: 2px;
-  }
-  .gauge-val { display: none; }
-
-  .cockpit-dock {
+  .economy-event-banner,
+  .tire-warning-banner,
+  .incident-alert-banner,
+  .raise-alert-banner {
+    top: var(--hud-banner-top, 128px);
     width: calc(100vw - 12px);
+    max-width: calc(100vw - 12px);
+    max-height: calc(100dvh - var(--hud-banner-top, 128px) - 80px);
+    overflow-y: auto;
+  }
+  .raise-alert-card,
+  .eco-banner-card,
+  .tire-alert-card {
+    padding: 9px 10px;
+  }
+
+  .instrument-gauges,
+  .dock-desktop-item {
+    display: none;
+  }
+  .dock-mobile-item {
+    display: flex;
+  }
+
+  .mobile-dock-drawer {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    width: calc(100vw - 12px);
+    max-height: calc(100dvh - var(--hud-pod-bottom, 64px) - 82px);
+    overflow-y: auto;
+    background: rgba(18, 19, 22, 0.97);
+    border: 1px solid var(--border-amber);
+    border-radius: 16px;
+    padding: 10px;
+    box-shadow: var(--shadow-pod);
+    pointer-events: auto;
+  }
+  .mobile-dock-drawer.open {
+    display: flex;
+  }
+  .mobile-drawer-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .mobile-drawer-btn {
+    position: relative;
+    min-height: 52px;
+    padding: 6px 4px;
+    border-radius: 11px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .mobile-drawer-btn.active {
+    border-color: var(--amber-primary);
+    color: var(--amber-primary);
+    background: var(--surface-card);
+  }
+  .mobile-drawer-gauges {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .mobile-res-pill {
+    min-height: 32px;
+    padding: 4px 5px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-size: 10.5px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .mobile-res-pill.reserve {
+    border-color: rgba(255, 184, 0, 0.65);
+    color: var(--amber-bright);
+    background: rgba(255, 184, 0, 0.14);
+  }
+
+  .cockpit-bottom {
+    bottom: max(6px, env(safe-area-inset-bottom, 6px));
+    width: calc(100vw - 12px);
+    max-width: calc(100vw - 12px);
+  }
+  .cockpit-dock {
+    width: 100%;
     justify-content: space-between;
-    gap: 3px;
-    padding: 4px;
+    gap: 6px;
+    padding: 5px;
   }
   .dock-hub-btn {
     min-width: 0;
     flex: 1;
-    padding: 4px 2px;
-    font-size: 9.5px;
-    min-height: 48px;
+    padding: 4px 6px;
+    font-size: 11px;
+    min-height: 46px;
   }
   .dock-taxi-switch {
-    min-width: 78px;
-    padding: 4px 6px;
-    font-size: 10px;
-    min-height: 50px;
+    min-width: 0;
+    flex: 1.35;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    min-height: 46px;
   }
   .fine-paper-doc {
     padding: 14px;
@@ -2000,15 +2271,16 @@ input:focus-visible {
     height: 98px;
   }
 
-  /* На смартфоне боковая консоль превращается в аккуратную нижнюю шторку над доком */
+  /* На смартфоне консоль занимает точное окно между верхней панелью и нижней полосой */
   .side-console {
-    top: auto;
-    left: 8px;
-    right: 8px;
-    bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+    top: var(--hud-pod-bottom, 64px);
+    left: 6px;
+    right: 6px;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
     width: auto;
     max-width: none;
-    height: 56dvh;
+    height: auto;
+    max-height: none;
     transform: translateY(calc(100% + 140px));
   }
   .side-console.open {
@@ -2047,6 +2319,18 @@ input:focus-visible {
   font-size: 11px;
   color: var(--text-secondary);
 }
+.building-hover-tooltip.car-cls-economy { border-color: #ffb800; }
+.building-hover-tooltip.car-cls-economy strong { color: #fde68a; }
+.building-hover-tooltip.car-cls-comfort,
+.building-hover-tooltip.car-cls-comfort_plus { border-color: #3b82f6; }
+.building-hover-tooltip.car-cls-comfort strong,
+.building-hover-tooltip.car-cls-comfort_plus strong { color: #93c5fd; }
+.building-hover-tooltip.car-cls-electro { border-color: #10b981; }
+.building-hover-tooltip.car-cls-electro strong { color: #6ee7b7; }
+.building-hover-tooltip.car-cls-business { border-color: #a855f7; }
+.building-hover-tooltip.car-cls-business strong { color: #d8b4fe; }
+.building-hover-tooltip.car-cls-heli { border-color: #06b6d4; }
+.building-hover-tooltip.car-cls-heli strong { color: #67e8f9; }
 
 .tire-warning-banner {
   position: fixed;
@@ -2962,4 +3246,556 @@ body.low-gfx .taxi-beacon-pin,
 body.low-gfx .cash-cta-btn,
 body.low-gfx .mg-leak-valve.leaking {
   animation: none !important;
+}
+
+/* 2-КОЛОНОЧНАЯ СЕТКА В 520px КОНСОЛИ И КОМПАКТНЫЕ ЧИПЫ */
+.cards-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cards-grid-2 .game-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 11px;
+}
+.ui-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.stat-chip.good {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.36);
+}
+.stat-chip.amber {
+  background: rgba(255, 184, 0, 0.15);
+  color: #fcd34d;
+  border-color: rgba(255, 184, 0, 0.36);
+}
+.stat-chip.warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fdba74;
+  border-color: rgba(245, 158, 11, 0.36);
+}
+.stat-chip.bad {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.42);
+}
+
+/* ПОЛНОЭКРАННОЕ МОДАЛЬНОЕ ОКНО КАРТЫ ШТАТА */
+.state-map-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(9, 13, 22, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.state-map-modal {
+  width: min(920px, 95vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #f5ecd7;
+  border: 2px solid #e7d8b5;
+  border-radius: 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.state-map-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fdf6e4;
+  border: 1.5px solid #e7d7b0;
+  border-radius: 14px;
+  padding: 9px 14px;
+  color: #1f2937;
+}
+.smap-sum-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #334155;
+}
+.smap-sum-metrics b {
+  color: #0f172a;
+  font-weight: 900;
+}
+.smap-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1.5px solid #d6c59c;
+  background: #ffffff;
+  color: #334155;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+.smap-close-btn:hover {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #b91c1c;
+}
+.state-map-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 640 / 380;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2px solid #d7e3c3;
+  background: #a2cc6b;
+  box-shadow: inset 0 2px 10px rgba(15, 23, 42, 0.12);
+}
+.state-map-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.smap-road-casing {
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 7.5;
+  stroke-linecap: round;
+  opacity: 0.72;
+}
+.smap-road-casing.opened {
+  stroke: #3f4654;
+  stroke-width: 9.5;
+  opacity: 1;
+}
+.smap-road-casing.next {
+  stroke: #475569;
+  stroke-width: 8.5;
+  opacity: 0.95;
+}
+.smap-road-casing.dim {
+  stroke: #6b7280;
+  stroke-width: 5;
+  opacity: 0.45;
+}
+.smap-road-dash {
+  fill: none;
+  stroke: #f8fafc;
+  stroke-width: 1.8;
+  stroke-dasharray: 7 6;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+.smap-road-dash.opened {
+  stroke-width: 2.1;
+  opacity: 0.96;
+}
+.smap-road-dash.dim {
+  stroke-width: 1.3;
+  opacity: 0.48;
+}
+
+.state-node-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 4;
+  transition: transform 0.16s ease;
+}
+.state-node-btn:hover {
+  transform: translate(-50%, -50%) scale(1.07);
+  z-index: 7;
+}
+.state-node-btn.selected {
+  transform: translate(-50%, -50%) scale(1.1);
+  z-index: 8;
+}
+.state-node-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2.5px dashed #94a3b8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  line-height: 1;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.24);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.state-node-btn.unlocked .state-node-circle {
+  border-style: solid;
+  border-width: 3px;
+  border-color: #16a34a;
+}
+.state-node-btn.active .state-node-circle {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 4px #ffffff, 0 0 0 7px #2563eb, 0 6px 14px rgba(15, 23, 42, 0.34);
+}
+.state-node-btn.next-unlock .state-node-circle {
+  border-style: dashed;
+  border-width: 2.5px;
+  border-color: #d97706;
+  background: #fffbeb;
+}
+.state-node-btn.locked .state-node-circle {
+  opacity: 0.85;
+}
+.state-node-btn.selected .state-node-circle {
+  box-shadow: 0 0 0 3px #ffb800, 0 6px 16px rgba(15, 23, 42, 0.38);
+}
+.state-node-label {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-shadow:
+    -1.5px -1.5px 0 #ffffff,
+     1.5px -1.5px 0 #ffffff,
+    -1.5px  1.5px 0 #ffffff,
+     1.5px  1.5px 0 #ffffff,
+     0      2px   4px rgba(255, 255, 255, 0.9);
+}
+.state-node-price {
+  font-size: 11px;
+  font-weight: 900;
+  color: #b45309;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow:
+    -1.2px -1.2px 0 #ffffff,
+     1.2px -1.2px 0 #ffffff,
+    -1.2px  1.2px 0 #ffffff,
+     1.2px  1.2px 0 #ffffff;
+}
+.state-node-btn.unlocked .state-node-price {
+  color: #15803d;
+}
+.state-node-btn.locked .state-node-price {
+  color: #64748b;
+}
+
+.smap-footer-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #181c26;
+  border: 1.5px solid rgba(255, 184, 0, 0.42);
+  color: #f8fafc;
+}
+.smap-footer-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.smap-unlock-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.smap-name-inp {
+  width: 170px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .state-map-modal {
+    padding: 10px;
+    gap: 8px;
+  }
+  .state-node-circle {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+  }
+  .state-node-label {
+    font-size: 10.5px;
+  }
+  .state-node-price {
+    font-size: 9.5px;
+  }
+  .smap-footer-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .smap-unlock-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .smap-name-inp {
+    width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .cards-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .state-node-circle {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+  }
+  .state-node-label {
+    font-size: 9.5px;
+  }
+  .smap-sum-metrics {
+    font-size: 11.5px;
+    gap: 5px;
+  }
+}
+
+/* --- МУЛЬТИ-ДЕВАЙС АДАПТИВНОСТЬ: ТЕЛЕФОН, ПЛАНШЕТ, НОУТБУК, ПК И SMART TV --- */
+
+/* Доступный высококонтрастный фокус для клавиатуры и пульта Smart TV */
+button:focus-visible,
+[data-action]:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2.5px solid #ffb800;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(255, 184, 0, 0.28);
+}
+
+/* Ограничение высоты всех модальных окон для невысоких экранов */
+.waybill-card,
+.day-summary-card,
+.mg-panel,
+.park-name-card,
+.fine-paper-doc,
+.state-map-modal {
+  max-height: calc(100dvh - 18px);
+  overflow-y: auto;
+}
+
+/* Планшеты (861px–1180px): сбалансированная консоль, лента рации и крупные тач-цели */
+@media (min-width: 861px) and (max-width: 1180px) {
+  .side-console {
+    width: min(430px, 47vw);
+    bottom: 114px;
+  }
+  .dispatch-feed {
+    width: 244px;
+  }
+  .cards-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .gear-btn,
+  .icon-ctrl-btn,
+  .btn {
+    min-height: 40px;
+  }
+}
+
+/* Невысокие ноутбуки (1280x720 / 1366x768) */
+@media (min-width: 861px) and (max-height: 760px) {
+  .telemetry-pod {
+    top: 6px;
+  }
+  .telemetry-inner {
+    gap: 8px;
+    padding: 4px 10px;
+  }
+  .side-console,
+  .dispatch-feed {
+    top: 58px;
+  }
+  .side-console {
+    bottom: 98px;
+  }
+  .dispatch-feed {
+    max-height: calc(100vh - 165px);
+  }
+  .instrument-gauges {
+    padding: 2px 6px;
+  }
+  .cockpit-dock {
+    padding: 4px 6px;
+  }
+  .dock-hub-btn {
+    min-height: 46px;
+  }
+}
+
+/* Тач-устройства: гарантированная зона нажатия */
+body.touch-device .btn,
+body.touch-device .subtab-btn,
+body.touch-device .gear-btn,
+body.touch-device .icon-ctrl-btn {
+  min-height: 40px;
+}
+
+/* Узкие смартфоны (до 320px включительно) без горизонтального переполнения */
+@media (max-width: 420px) {
+  .telemetry-pod {
+    max-width: calc(100vw - 8px);
+    width: calc(100vw - 8px);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .telemetry-inner {
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+    padding: 4px 6px;
+  }
+  .telemetry-inner::-webkit-scrollbar {
+    display: none;
+  }
+  .meter-block {
+    padding-right: 5px;
+    gap: 4px;
+  }
+  .meter-money {
+    font-size: 12.5px;
+  }
+  .hud-park-btn span {
+    max-width: 72px;
+  }
+  .dock-hub-btn {
+    min-height: 44px;
+    font-size: 10.5px;
+  }
+  .dock-taxi-switch {
+    min-height: 44px;
+    font-size: 11px;
+  }
+  .mobile-drawer-gauges {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .console-head {
+    padding: 9px 10px;
+  }
+  .console-tabs {
+    padding: 6px 8px;
+  }
+  .console-body {
+    padding: 9px 10px 14px;
+  }
+  .raise-alert-card .btn-row {
+    flex-direction: column;
+  }
+  .waybill-card,
+  .day-summary-card,
+  .mg-panel,
+  .park-name-card,
+  .fine-paper-doc {
+    padding: 10px;
+  }
+}
+
+/* Альбомный режим на смартфонах (маленькая высота экрана) */
+@media (max-height: 520px) and (max-width: 960px) {
+  .telemetry-pod {
+    top: 4px;
+  }
+  .telemetry-inner {
+    padding: 3px 8px;
+    gap: 6px;
+  }
+  .dispatch-feed {
+    top: var(--hud-pod-bottom, 48px);
+    right: 6px;
+    left: auto;
+    max-width: min(310px, 47vw);
+  }
+  .instrument-gauges {
+    display: none;
+  }
+  .cockpit-bottom {
+    bottom: max(4px, env(safe-area-inset-bottom, 4px));
+  }
+  .dock-hub-btn,
+  .dock-taxi-switch {
+    min-height: 40px;
+  }
+  .side-console {
+    top: var(--hud-pod-bottom, 48px);
+    left: 6px;
+    right: auto;
+    bottom: 58px;
+    width: min(340px, 47vw);
+    height: auto;
+    transform: translateX(calc(-100% - 20px));
+  }
+  .side-console.open {
+    transform: translateX(0);
+  }
+}
+
+/* Smart TV / Большие 4K-экраны: безопасные поля overscan, крупный читаемый шрифт и заметный фокус пульта */
+body.device-tv .cockpit-ui {
+  padding: 18px 28px;
+}
+body.device-tv button:focus-visible,
+body.device-tv [data-action]:focus-visible {
+  outline: 3.5px solid #ffb800;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgba(255, 184, 0, 0.34);
+  transform: scale(1.03);
+}
+@media (min-width: 1700px) {
+  .telemetry-pod {
+    top: 18px;
+  }
+  .side-console {
+    top: 86px;
+    left: 26px;
+    width: 560px;
+  }
+  .dispatch-feed {
+    top: 86px;
+    right: 26px;
+    width: 324px;
+  }
+  .cockpit-bottom {
+    bottom: 18px;
+  }
 }

@@ -134,9 +134,11 @@ export function computeOptimalMarketOffsetForClass(clsId) {
 
 export function autoAdjustTariffsToMarket({ silent = false } = {}) {
   const state = getState();
-  const classes = ['economy', 'comfort', 'electro', 'business'];
+  const classes = ['economy', 'comfort', 'electro', 'business', 'heli'];
   for (const clsId of classes) {
-    state.pricing.classOffsets[clsId] = computeOptimalMarketOffsetForClass(clsId);
+    if (clsId in state.pricing.classOffsets) {
+      state.pricing.classOffsets[clsId] = computeOptimalMarketOffsetForClass(clsId);
+    }
   }
 
   const evKind = state.market?.activeEvent?.kind || state.market?.localEvent?.kind || '';
@@ -251,9 +253,16 @@ export function getMarketingBonuses() {
   }
 
   const promoLvl = state.zones.promo_plaza?.level || 0;
-  demandBonus += CONFIG.ZONES.promo_plaza.demandBonus[promoLvl] || 0;
+  demandBonus += CONFIG.ZONES.promo_plaza?.demandBonus?.[promoLvl] || 0;
   const kioskLvl = state.zones.station_kiosk?.level || 0;
   demandBonus += CONFIG.ZONES.station_kiosk?.demandBonus?.[kioskLvl] || 0;
+  const pierLvl = state.zones.resort_pier?.level || 0;
+  demandBonus += CONFIG.ZONES.resort_pier?.demandBonus?.[pierLvl] || 0;
+  const btqLvl = state.zones.street_boutique?.level || 0;
+  demandBonus += CONFIG.ZONES.street_boutique?.demandBonus?.[btqLvl] || 0;
+  const mediaLvl = state.zones.city_billboard_hub?.level || 0;
+  demandBonus += CONFIG.ZONES.city_billboard_hub?.demandBonus?.[mediaLvl] || 0;
+  vipBonus += CONFIG.ZONES.city_billboard_hub?.vipBonus?.[mediaLvl] || 0;
   demandBonus += getInflatableBonuses().demandBonus || 0;
 
   return {

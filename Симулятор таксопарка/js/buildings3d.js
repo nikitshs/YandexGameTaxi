@@ -130,7 +130,7 @@ export const PICK_MAT = markShared(
 const matCache = new Map();
 const basicMatCache = new Map();
 const signMatCache = new Map();
-const MAX_SIGN_CACHE = 48;
+const MAX_SIGN_CACHE = 96;
 
 export function getLambertMat(hex, opts = {}) {
   const key = `${hex}_${opts.transparent ? opts.opacity : 1}`;
@@ -294,51 +294,62 @@ export function addStaffWorkerFigure(parent, x, z, accentHex, yaw = 0) {
   return g;
 }
 
-// Вспомогательный архитектурный блок с цоколем, пилястрами, остеклением и индивидуальным стилем каждого города
-function addArchitecturalBlock(grp, w, h, d, bodyHex, accentHex, glassHex, x, y, z, { windowsFront = true, windowsSide = false } = {}) {
+// Вспомогательный архитектурный блок с цоколем, пилястрами, остеклением и сохранением индивидуальной палитры здания
+function addArchitecturalBlock(
+  grp,
+  w,
+  h,
+  d,
+  bodyHex,
+  accentHex,
+  glassHex,
+  x,
+  y,
+  z,
+  { windowsFront = true, windowsSide = false, useCityWall = false, customRoof = false, noLamellas = false } = {}
+) {
   const pal = activeBuildPalette;
-  const effWall = pal ? pal.wall : bodyHex;
-  const effTrim = pal ? pal.trim : '#2d3340';
-  const effRoof = pal ? pal.roof : '#111318';
-  const effAccent = pal?.style === 'metro_hitech' || pal?.style === 'soviet_panel' ? pal.accent : (pal?.isWorn ? pal.accent : accentHex);
-  const effGlass = pal ? pal.glass : glassHex;
+  const effWall = useCityWall && pal ? pal.wall : bodyHex;
+  const effTrim = useCityWall && pal ? pal.trim : (pal?.isWorn ? '#5c5346' : '#2d3646');
+  const effRoof = useCityWall && pal ? pal.roof : '#1e2430';
+  const effAccent = useCityWall && pal ? pal.accent : accentHex;
+  const effGlass = useCityWall && pal ? pal.glass : glassHex;
 
   addBox(grp, w + 0.3, 0.24, d + 0.3, effTrim, x, y, z); // цоколь
   const body = addBox(grp, w, h, d, effWall, x, y + 0.24, z);
   addBox(grp, w + 0.22, 0.22, d + 0.22, effRoof, x, y + 0.24 + h, z); // парапет
   addBox(grp, w + 0.26, 0.09, d + 0.26, effAccent, x, y + 0.46 + h, z, { castShadow: false });
 
-  // Узнаваемый силуэт крыши/фасада по стилю города
-  if (pal?.style === 'rural_shed') {
-    const shed = addBox(grp, w + 0.42, 0.16, d + 0.42, pal.gableHex, x, y + 0.54 + h, z);
-    shed.rotation.x = 0.06;
-    if (pal.isWorn && w >= 2.0) {
-      addBox(grp, w * 0.34, 0.26, 0.05, pal.rust, x - w * 0.22, y + 0.36, z + d * 0.5 + 0.02, { castShadow: false });
+  // Узнаваемый силуэт крыши/фасада по стилю города (не перебивает кастомную архитектуру)
+  if (!customRoof) {
+    if (pal?.style === 'rural_shed') {
+      const shed = addBox(grp, w + 0.42, 0.16, d + 0.42, useCityWall ? pal.gableHex : effRoof, x, y + 0.54 + h, z);
+      shed.rotation.x = 0.05;
+      if (useCityWall && pal.isWorn && w >= 2.0) {
+        addBox(grp, w * 0.34, 0.26, 0.05, pal.rust, x - w * 0.22, y + 0.36, z + d * 0.5 + 0.02, { castShadow: false });
+      }
+    } else if (pal?.style === 'village_brick' && w >= 2.2) {
+      addBox(grp, w * 0.88, 0.32, d * 0.62, useCityWall ? pal.gableHex : effAccent, x, y + 0.55 + h, z);
+      addBox(grp, w * 0.62, 0.24, d * 0.34, effRoof, x, y + 0.86 + h, z);
+    } else if (pal?.style === 'soviet_panel' && w >= 2.4) {
+      addBox(grp, w + 0.30, 0.24, d + 0.30, '#cbd5e1', x, y + 0.52 + h, z);
+      addBox(grp, w * 0.92, 0.09, d + 0.34, effAccent, x, y + 0.76 + h, z, { castShadow: false });
+    } else if (pal?.style === 'metro_hitech' && w >= 2.4) {
+      addBox(grp, w + 0.32, 0.14, d + 0.32, '#0f172a', x, y + 0.55 + h, z, { castShadow: false });
+      addBox(grp, w + 0.36, 0.07, d + 0.36, effAccent, x, y + 0.70 + h, z, { castShadow: false });
     }
-  } else if (pal?.style === 'village_brick' && w >= 2.2) {
-    // Двускатный конёк зелёной черепичной крыши
-    addBox(grp, w * 0.88, 0.34, d * 0.62, pal.gableHex, x, y + 0.55 + h, z);
-    addBox(grp, w * 0.62, 0.26, d * 0.34, pal.roof, x, y + 0.88 + h, z);
-  } else if (pal?.style === 'soviet_panel' && w >= 2.4) {
-    // Ребристый модернистский фриз автокомбината
-    addBox(grp, w + 0.30, 0.28, d + 0.30, '#cbd5e1', x, y + 0.52 + h, z);
-    addBox(grp, w * 0.92, 0.10, d + 0.34, pal.accent, x, y + 0.80 + h, z, { castShadow: false });
-  } else if (pal?.style === 'business_steel' && w >= 2.4) {
-    // Бронзовые вертикальные ламели делового центра
+  }
+  if (!noLamellas && pal?.style === 'business_steel' && w >= 2.4) {
     for (const fx of [-w * 0.32, 0, w * 0.32]) {
-      addBox(grp, 0.10, h + 0.35, 0.18, pal.gableHex, x + fx, y + 0.22, z + d * 0.5 + 0.06, { castShadow: false });
+      addBox(grp, 0.09, h + 0.32, 0.14, effAccent, x + fx, y + 0.22, z + d * 0.5 + 0.05, { castShadow: false });
     }
-  } else if (pal?.style === 'metro_hitech' && w >= 2.4) {
-    // Двойной световой хай-тек ореол и тёмный тех-карниз
-    addBox(grp, w + 0.32, 0.16, d + 0.32, '#0f172a', x, y + 0.55 + h, z, { castShadow: false });
-    addBox(grp, w + 0.36, 0.07, d + 0.36, '#22d3ee', x, y + 0.72 + h, z, { castShadow: false });
   }
 
   // Вертикальные пилястры по углам
   const px = w * 0.5 - 0.12;
   const pz = d * 0.5 - 0.12;
   for (const [cx, cz] of [[-px, -pz], [px, -pz], [-px, pz], [px, pz]]) {
-    addBox(grp, 0.26, h + 0.12, 0.26, effTrim, x + cx, y + 0.2, z + cz);
+    addBox(grp, 0.26, h + 0.12, 0.26, effAccent, x + cx, y + 0.2, z + cz);
   }
 
   if (windowsFront && w >= 2.6 && h >= 1.8) {
@@ -356,17 +367,140 @@ function addArchitecturalBlock(grp, w, h, d, bodyHex, accentHex, glassHex, x, y,
   return body;
 }
 
-// Карман гостевой парковки перед придорожными магазинами (2 размеченных места + дорожка ко входу)
-export function addShopParkingPocket(grp, localZ = 4.4, bays = 2) {
-  const pocketW = bays * 3.1 + 1.0;
-  addBox(grp, pocketW, 0.075, 4.4, '#1b1f26', 0, 0.01, localZ, { castShadow: false });
-  addGroundPlane(grp, 1.5, 1.8, '#475569', 0, 0.092, localZ - 2.3); // тротуар ко входу в магазин
-  for (let i = 0; i < bays; i += 1) {
-    const bx = (i - (bays - 1) * 0.5) * 3.0;
-    addGroundPlane(grp, 0.11, 3.3, '#f8fafc', bx - 1.35, 0.094, localZ);
-    addGroundPlane(grp, 0.11, 3.3, '#f8fafc', bx + 1.35, 0.094, localZ);
-    addBox(grp, 1.9, 0.12, 0.18, '#ffb800', bx, 0.08, localZ - 1.45, { castShadow: false }); // колесоотбойник
+function addGlassEntranceDoor(g, x, y, z, frameHex, canopyHex, w = 1.35, h = 2.05) {
+  addBox(g, w + 0.24, h + 0.16, 0.18, frameHex, x, y, z);
+  addBox(g, w, h, 0.14, '#7dd3fc', x, y + 0.04, z + 0.04, { castShadow: false });
+  addBox(g, 0.08, h, 0.18, '#0f172a', x, y + 0.04, z + 0.05, { castShadow: false });
+  addBox(g, w * 0.65, 0.25, 0.06, '#fef3c7', x, y + 0.02, z + 0.22, { castShadow: false });
+  if (canopyHex) {
+    addBox(g, w + 0.9, 0.18, 1.15, canopyHex, x, y + h + 0.14, z + 0.45);
+    addBox(g, 0.06, 0.06, 1.0, '#cbd5e1', x - (w + 0.5) * 0.5, y + h + 0.48, z + 0.35, { castShadow: false });
+    addBox(g, 0.06, 0.06, 1.0, '#cbd5e1', x + (w + 0.5) * 0.5, y + h + 0.48, z + 0.35, { castShadow: false });
   }
+}
+
+function addStripedAwning(g, x, y, z, w, d, colA = '#dc2626', colB = '#fef3c7') {
+  const count = Math.max(4, Math.round(w / 0.65));
+  const sw = w / count;
+  const grp = new THREE.Group();
+  grp.position.set(x, y, z);
+  grp.rotation.x = 0.22;
+  for (let i = 0; i < count; i += 1) {
+    const sx = -w * 0.5 + (i + 0.5) * sw;
+    addBox(grp, sw + 0.01, 0.16, d, i % 2 === 0 ? colA : colB, sx, 0, 0);
+  }
+  addBox(grp, w + 0.08, 0.1, 0.1, '#1e293b', 0, -0.05, d * 0.5, { castShadow: false });
+  g.add(grp);
+}
+
+function addOutdoorTableSet(g, x, y, z, umbrellaHex = '#ef4444') {
+  addBox(g, 0.85, 0.08, 0.85, '#f8fafc', x, y + 0.55, z);
+  addBox(g, 0.12, 0.55, 0.12, '#334155', x, y, z, { castShadow: false });
+  addBox(g, 0.38, 0.36, 0.38, '#92400e', x - 0.62, y, z, { castShadow: false });
+  addBox(g, 0.38, 0.36, 0.38, '#92400e', x + 0.62, y, z, { castShadow: false });
+  addBox(g, 0.07, 1.45, 0.07, '#cbd5e1', x, y + 0.6, z, { castShadow: false });
+  const canopy = new THREE.Mesh(SHARED_GEOS.UNIT_CONE_TRAFFIC, getLambertMat(umbrellaHex));
+  canopy.scale.set(4.6, 1.0, 4.6);
+  canopy.position.set(x, y + 2.02, z);
+  canopy.castShadow = true;
+  g.add(canopy);
+}
+
+function addPlanterShrub(g, x, y, z, flowerHex = '#f472b6') {
+  addBox(g, 1.05, 0.34, 0.72, '#64748b', x, y, z);
+  addBox(g, 0.92, 0.08, 0.58, '#3f2e21', x, y + 0.32, z, { castShadow: false });
+  const bush = new THREE.Mesh(SHARED_GEOS.UNIT_DODEC, getLambertMat('#22c55e'));
+  bush.scale.set(0.75, 0.58, 0.58);
+  bush.position.set(x, y + 0.56, z);
+  bush.castShadow = true;
+  g.add(bush);
+  if (flowerHex) {
+    addBox(g, 0.14, 0.14, 0.14, flowerHex, x - 0.16, y + 0.64, z + 0.12, { castShadow: false });
+    addBox(g, 0.14, 0.14, 0.14, flowerHex, x + 0.18, y + 0.66, z - 0.08, { castShadow: false });
+  }
+}
+
+function addBuildingLampPost(g, x, y, z, glowHex = '#fef08a') {
+  addBox(g, 0.18, 0.24, 0.18, '#334155', x, y, z, { castShadow: false });
+  addBox(g, 0.09, 2.85, 0.09, '#1e293b', x, y + 0.24, z, { castShadow: false });
+  addBox(g, 0.52, 0.1, 0.14, '#1e293b', x - 0.2, y + 3.05, z, { castShadow: false });
+  addBox(g, 0.28, 0.08, 0.18, glowHex, x - 0.32, y + 2.98, z, { castShadow: false });
+}
+
+function addRoofHvac(g, x, y, z) {
+  addBox(g, 0.95, 0.52, 0.78, '#94a3b8', x, y, z);
+  const fan = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#334155'));
+  fan.scale.set(0.28, 0.12, 0.28);
+  fan.position.set(x, y + 0.54, z);
+  g.add(fan);
+}
+
+// Карман гостевой парковки перед зданиями (размеченные места + тротуар + бордюр + знак P)
+export function addShopParkingPocket(grp, localZ = 4.4, bays = 2) {
+  const pocketW = Math.min(5.8, bays * 2.85 + 0.4);
+  addBox(grp, pocketW + 0.32, 0.075, 4.3, '#475569', 0, 0.005, localZ, { castShadow: false });
+  addBox(grp, pocketW, 0.085, 4.15, '#1b1f26', 0, 0.01, localZ, { castShadow: false });
+  addGroundPlane(grp, 1.65, 1.9, '#64748b', 0, 0.094, localZ - 2.25); // тротуар ко входу
+  for (let i = 0; i < bays; i += 1) {
+    const bx = (i - (bays - 1) * 0.5) * 2.75;
+    addGroundPlane(grp, 0.1, 3.15, '#f8fafc', bx - 1.24, 0.096, localZ);
+    addGroundPlane(grp, 0.1, 3.15, '#f8fafc', bx + 1.24, 0.096, localZ);
+    addBox(grp, 1.75, 0.11, 0.16, '#ffb800', bx, 0.08, localZ - 1.42, { castShadow: false });
+  }
+  // Знак парковки P на краю кармана
+  addBox(grp, 0.08, 1.55, 0.08, '#94a3b8', -pocketW * 0.5 + 0.2, 0.08, localZ - 1.55, { castShadow: false });
+  addBox(grp, 0.48, 0.48, 0.07, '#2563eb', -pocketW * 0.5 + 0.2, 1.55, localZ - 1.55, { castShadow: false });
+  addBox(grp, 0.22, 0.28, 0.09, '#f8fafc', -pocketW * 0.5 + 0.2, 1.66, localZ - 1.55, { castShadow: false });
+}
+
+// Благоустройство территории вокруг любого участка: отмостка, парковка, подъезд, фонарь, скамейка, клумбы и техблок
+function addBuildingSiteGrounds(g, slotCfg, opts = {}) {
+  const isWorn = Boolean(activeBuildPalette?.isWorn);
+  const padColor = opts.padColor || (isWorn ? '#3c3a35' : '#2a303b');
+  const walkColor = opts.walkColor || '#475569';
+  const trimColor = opts.trimColor || '#64748b';
+  const flowerHex = opts.industrial ? null : (opts.flowerHex || '#f472b6');
+
+  // Замощённая площадка и тротуарный бордюр по периметру
+  addBox(g, 7.2, 0.1, 5.7, padColor, 0, 0, 0, { castShadow: false });
+  addBox(g, 7.36, 0.07, 5.86, trimColor, 0, 0, 0, { castShadow: false });
+  addGroundPlane(g, 6.4, 1.25, walkColor, 0, 0.105, 2.25);
+
+  if (slotCfg.slotType === 'roadside' || slotCfg.slotType === 'street') {
+    addShopParkingPocket(g, 4.4, 2);
+    const apronD = slotCfg.slotType === 'street' ? 3.2 : 2.6;
+    const apronZ = slotCfg.slotType === 'street' ? 7.15 : 6.9;
+    addBox(g, 5.6, 0.075, apronD, '#1b1f26', 0, 0.008, apronZ, { castShadow: false });
+  } else {
+    // Компактный парковочный карман и заезд со внутреннего проезда для дворовых слотов
+    addBox(g, 5.4, 0.08, 2.35, '#1b1f26', 0, 0.008, 3.35, { castShadow: false });
+    for (const bx of [-1.35, 1.35]) {
+      addGroundPlane(g, 0.09, 1.9, '#e2e8f0', bx - 1.0, 0.092, 3.35);
+      addGroundPlane(g, 0.09, 1.9, '#e2e8f0', bx + 1.0, 0.092, 3.35);
+      addBox(g, 1.4, 0.1, 0.14, '#ffb800', bx, 0.08, 2.45, { castShadow: false });
+    }
+    addBox(g, 4.2, 0.072, 1.4, '#1b1f26', 0, 0.006, 4.85, { castShadow: false });
+  }
+
+  // Живые детали вокруг здания: фонарь, клумбы, скамейка, урна и внешний блок кондиционера
+  addBuildingLampPost(g, 2.95, 0.1, 2.35, opts.glowHex || '#fef08a');
+  if (!opts.skipPlanters) {
+    addPlanterShrub(g, -3.05, 0.1, 1.85, flowerHex);
+    addPlanterShrub(g, 3.05, 0.1, 1.85, flowerHex);
+  }
+  if (!opts.industrial) {
+    addBox(g, 1.25, 0.12, 0.42, '#92400e', -2.15, 0.34, 2.15, { castShadow: false });
+    addBox(g, 0.14, 0.24, 0.36, '#1e293b', -2.62, 0.1, 2.15, { castShadow: false });
+    addBox(g, 0.14, 0.24, 0.36, '#1e293b', -1.68, 0.1, 2.15, { castShadow: false });
+    addBox(g, 0.28, 0.42, 0.28, '#1e293b', -1.25, 0.1, 2.15, { castShadow: false });
+  } else {
+    for (const bx of [-2.8, 2.8]) {
+      addBox(g, 0.2, 0.72, 0.2, '#ffb800', bx, 0.1, 2.35, { castShadow: false });
+      addBox(g, 0.22, 0.16, 0.22, '#0f172a', bx, 0.5, 2.35, { castShadow: false });
+    }
+  }
+  addBox(g, 0.42, 0.62, 0.75, '#94a3b8', 3.35, 0.35, -0.9);
+  addBox(g, 0.08, 0.42, 0.42, '#334155', 3.55, 0.45, -0.9, { castShadow: false });
 }
 
 function registerPickBox(grp, pickTargets, meta, w, h, d, cx = 0, cz = 0) {
@@ -447,7 +581,7 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
   parent.add(g);
 }
 
-export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
+export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = true, lotCost = 0 } = {}) {
   const isAcrossFuel = slotCfg.slotType === 'across_road';
   const isInflatable = slotCfg.slotType === 'inflatable';
   const padW = isAcrossFuel ? 16.0 : isInflatable ? 2.6 : 6.4;
@@ -456,14 +590,34 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
   g.position.set(slotCfg.x, 0, slotCfg.z);
   g.rotation.y = slotCfg.yaw || 0;
 
-  addBox(g, padW, 0.1, padD, '#363d47', 0, 0, 0, { castShadow: false });
-  addGroundPlane(g, padW - 0.5, padD - 0.5, '#262b33', 0, 0.11, 0);
+  addBox(g, padW, 0.1, padD, owned ? '#363d47' : '#3a311e', 0, 0, 0, { castShadow: false });
+  addGroundPlane(g, padW - 0.5, padD - 0.5, owned ? '#262b33' : '#1d1912', 0, 0.11, 0);
   if (isInflatable) {
     const ring = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#10b981'));
     ring.scale.set(0.65, 0.16, 0.65);
     ring.position.set(0, 0.18, 0);
     g.add(ring);
     addSignBoard(g, L('+ ЗАЗЫВАЛА', '+ AIR DANCER'), 2.5, 0.48, '#0f172a', '#ffb800', 0, 1.05, 0, 0, ctx);
+  } else if (!owned) {
+    const cX = padW * 0.5 - 0.45;
+    const cZ = padD * 0.5 - 0.45;
+    for (const [cx, cz] of [[-cX, -cZ], [cX, -cZ], [-cX, cZ], [cX, cZ]]) {
+      addBox(g, 0.36, 0.72, 0.36, '#f59e0b', cx, 0.1, cz);
+    }
+    const kPrice = lotCost >= 1000 ? `${Math.round(lotCost / 1000)}К` : `${lotCost}`;
+    addSignBoard(
+      g,
+      `${L('КУПИТЬ УЧАСТОК', 'BUY LOT')} · ${kPrice}₽`,
+      4.3,
+      0.66,
+      '#241908',
+      '#fbbf24',
+      0,
+      1.35,
+      0,
+      0,
+      ctx
+    );
   } else {
     addGroundPlane(g, isAcrossFuel ? 5.2 : 2.8, 0.28, '#10b981', 0, 0.12, 0);
     addGroundPlane(g, 0.28, isAcrossFuel ? 4.2 : 2.8, '#10b981', 0, 0.12, 0);
@@ -476,11 +630,13 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
     addSignBoard(
       g,
       isAcrossFuel
-        ? L('+ ПОСТРОИТЬ БОЛЬШУЮ АЗС У ТРАССЫ', '+ BUILD GRAND HIGHWAY FUEL PLAZA')
-        : slotCfg.slotType === 'roadside'
-          ? L('+ ПРИДОРОЖНЫЙ СЛОТ', '+ ROADSIDE SLOT')
-          : L('+ СЛОТ ЗАСТРОЙКИ', '+ BUILD SLOT'),
-      isAcrossFuel ? 6.8 : 3.8,
+        ? L('+ БОЛЬШАЯ АЗС', '+ FUEL PLAZA')
+        : slotCfg.slotType === 'street'
+          ? L('+ УЛИЧНЫЙ УЧАСТОК', '+ STREET LOT')
+          : slotCfg.slotType === 'roadside'
+            ? L('+ У ТРАССЫ', '+ ROADSIDE')
+            : L('+ СТРОИТЬ', '+ BUILD'),
+      isAcrossFuel ? 5.8 : 3.6,
       isAcrossFuel ? 0.78 : 0.58,
       '#052e16',
       '#34d399',
@@ -499,11 +655,13 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
       kind: 'slot',
       slotId: slotCfg.id,
       title: L(slotCfg.ru, slotCfg.en),
-      sub: isAcrossFuel
-        ? L('Участок под большую АЗС на другой стороне дороги — нажмите для постройки', 'Across-highway fuel station plot — click to build')
-        : isInflatable
-          ? L('Обочина под надувную фигуру-зазывалу — нажмите для установки', 'Roadside promo spot — click to install inflatable dancer')
-          : L('Свободная площадка — нажмите для выбора здания', 'Empty slot — click to build'),
+      sub: !owned
+        ? `${L('Купить участок:', 'Buy lot:')} ${lotCost.toLocaleString('ru-RU')} ₽`
+        : isAcrossFuel
+          ? L('АЗС на другой стороне дороги', 'Across-highway fuel plaza')
+          : isInflatable
+            ? L('Точка для надувного зазывалы', 'Inflatable promo spot')
+            : L('Свободный участок для застройки', 'Open build lot'),
       bounds: { cx: slotCfg.x, cz: slotCfg.z, w: padW + 0.4, d: padD + 0.4 }
     },
     padW,
@@ -586,6 +744,34 @@ function buildInflatableFigureMesh(parent, x, z, mainHex, accentHex, scale = 1.0
 
 // --- ИНДИВИДУАЛЬНАЯ 3D-АРХИТЕКТУРА ВСЕХ ЗДАНИЙ ---
 
+const BUILDING_SITE_THEMES = Object.freeze({
+  dispatch_hub: { glowHex: '#34d399', flowerHex: '#34d399' },
+  driver_cafe: { glowHex: '#fbbf24', flowerHex: '#fbbf24', skipPlanters: false },
+  promo_plaza: { glowHex: '#ffb800', industrial: true },
+  roadside_market: { glowHex: '#fb7185', flowerHex: '#fb7185' },
+  car_showroom: { glowHex: '#38bdf8', flowerHex: '#38bdf8' },
+  logistics_depot: { glowHex: '#ffb800', industrial: true },
+  tire_center: { glowHex: '#f97316', industrial: true },
+  training_academy: { glowHex: '#38bdf8', flowerHex: '#38bdf8' },
+  park_hq: { glowHex: '#fde047', flowerHex: '#fbbf24' },
+  med_station: { glowHex: '#f8fafc', flowerHex: '#ef4444' },
+  towing_depot: { glowHex: '#f59e0b', industrial: true },
+  tractor_garage: { glowHex: '#eab308', industrial: true },
+  farmers_bazaar: { glowHex: '#fef08a', flowerHex: '#f59e0b' },
+  station_kiosk: { glowHex: '#60a5fa', flowerHex: '#60a5fa' },
+  business_lounge: { glowHex: '#fbbf24', flowerHex: '#f59e0b' },
+  heli_vip_pad: { glowHex: '#22d3ee', flowerHex: '#22d3ee' },
+  eco_glamping: { glowHex: '#4ade80', skipPlanters: true },
+  cargo_hub: { glowHex: '#fbbf24', industrial: true },
+  resort_pier: { glowHex: '#22d3ee', flowerHex: '#f472b6', skipPlanters: true },
+  aero_express: { glowHex: '#38bdf8', flowerHex: '#38bdf8' },
+  street_bistro: { glowHex: '#fbbf24', flowerHex: '#ef4444', skipPlanters: true },
+  street_boutique: { glowHex: '#f9a8d4', flowerHex: '#ec4899' },
+  ev_supercharger: { glowHex: '#34d399', industrial: true },
+  vip_auto_spa: { glowHex: '#22d3ee', industrial: true },
+  city_billboard_hub: { glowHex: '#38bdf8', industrial: true }
+});
+
 export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorkerAvail, pickTargets, ctx) {
   const cityCfg = getCurrentCityConfig();
   activeBuildPalette = getVisualTierPalette(cityCfg.tier || 1, level);
@@ -597,89 +783,116 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   const title = L(cfg.ru, cfg.en);
   const sub = `${L('Уровень', 'Level')} ${level}/${cfg.maxLevel}`;
   const isInflatable = zoneId.startsWith('inflatable_');
-  let w = zoneId === 'roadside_fuel' ? 16.8 : isInflatable ? 2.6 : 6.6;
-  let d = zoneId === 'roadside_fuel' ? 11.4 : isInflatable ? 2.6 : 5.4;
+  const w = zoneId === 'roadside_fuel' ? 16.8 : isInflatable ? 2.6 : 7.2;
+  const d = zoneId === 'roadside_fuel' ? 11.4 : isInflatable ? 2.6 : 5.7;
 
-  // Бетонная отмостка основания для всех зданий
+  // Живая благоустроенная территория: парковка, подъезд к дороге, фонари, клумбы, скамейка и техблок
   if (zoneId !== 'roadside_fuel' && !isInflatable) {
-    addBox(g, 6.8, 0.1, 5.6, activeBuildPalette.isWorn ? '#3b3a36' : '#262b34', 0, 0, 0, { castShadow: false });
+    addBuildingSiteGrounds(g, slotCfg, BUILDING_SITE_THEMES[zoneId] || {});
   }
 
   switch (zoneId) {
     case 'dispatch_hub': {
-      // Этажность растёт 1 -> 2 -> 3 этажа + серверная пристройка + вращающаяся РЛС на крыше
-      const floorH = 2.1;
+      // Многоуровневый центр управления с бирюзовым остеклением, антенным полем и вращающейся РЛС
+      const floorH = 2.05;
       for (let f = 0; f < level; f += 1) {
-        const fw = 5.4 - f * 0.35;
-        const fd = 4.2 - f * 0.25;
-        addArchitecturalBlock(g, fw, floorH, fd, '#161b24', '#10b981', '#38bdf8', 0, 0.1 + f * 2.34, 0, { windowsFront: true, windowsSide: true });
+        const fw = 5.4 - f * 0.45;
+        const fd = 3.8 - f * 0.3;
+        addArchitecturalBlock(g, fw, floorH, fd, '#0f172a', '#10b981', '#34d399', 0, 0.1 + f * 2.3, -0.35, {
+          windowsFront: true,
+          windowsSide: true,
+          noLamellas: true
+        });
       }
+      addGlassEntranceDoor(g, 0, 0.12, 1.56, '#10b981', '#065f46', 1.35, 1.9);
+      // Светящиеся мониторы диспетчерской за стеклом
+      addBox(g, 3.6, 0.72, 0.08, '#10b981', 0, 1.05, 1.52, { castShadow: false });
+      addRoofHvac(g, -1.7, 0.56 + level * 2.3, -0.5);
       if (level >= 2) {
-        // Боковое серверное крыло с кондиционерами
-        addBox(g, 1.4, 2.8, 3.0, '#1e2430', -3.0, 0.1, -0.2);
-        addBox(g, 0.8, 0.6, 0.8, '#64748b', -3.0, 2.9, -0.4);
+        addBox(g, 1.35, 2.7, 2.6, '#1e293b', -2.95, 0.1, -0.4);
+        addBox(g, 0.25, 0.75, 0.25, '#34d399', -2.95, 2.8, -0.4, { castShadow: false });
       }
-      const topY = 0.2 + level * 2.34;
-      addSignBoard(g, `IT-ДИСПЕТЧЕР ${'★'.repeat(level)}`, 4.8, 0.62, '#14161b', '#10b981', 0, topY + 0.55, 2.15, 0, ctx);
+      const topY = 0.2 + level * 2.3;
+      addBox(g, 0.12, 1.9, 0.12, '#cbd5e1', -1.8, topY + 0.35, -0.3);
+      addBox(g, 0.45, 0.12, 0.45, '#10b981', -1.8, topY + 2.25, -0.3, { castShadow: false });
+      addSignBoard(g, `IT-ДИСПЕТЧЕР ${'★'.repeat(level)}`, 4.8, 0.62, '#052e16', '#34d399', 0, topY + 0.52, 1.85, 0, ctx);
       const radar = new THREE.Group();
-      radar.position.set(1.2, topY + 0.35, -0.5);
-      addBox(radar, 0.22, 0.8, 0.22, '#cbd5e1', 0, 0, 0);
-      addBox(radar, 1.35, 0.5, 0.18, '#ffb800', 0, 0.72, 0);
+      radar.position.set(1.25, topY + 0.35, -0.35);
+      addBox(radar, 0.22, 0.85, 0.22, '#cbd5e1', 0, 0, 0);
+      addBox(radar, 1.45, 0.52, 0.16, '#ffb800', 0, 0.75, 0);
       g.add(radar);
       ctx.radarDishes?.push(radar);
-      const dispFig = addStaffWorkerFigure(g, -2.4, 2.4, '#10b981', 0);
-      dispFig.visible = Boolean(isWorkerAvail);
-      if (ctx.staffFigures) ctx.staffFigures.dispatcher = dispFig;
       break;
     }
 
     case 'driver_cafe': {
-      // Ур.1 панорамное бистро + терраса; Ур.2 зимний сад и веранда; Ур.3 второй этаж лаунж-клуб на крыше
-      addArchitecturalBlock(g, 4.6, 2.5, 3.6, '#2a221b', '#ffb800', '#fde68a', -0.7, 0.1, -0.5, { windowsFront: true, windowsSide: true });
-      // Деревянный подиум летней веранды с зонтиками
-      addBox(g, 2.6, 0.16, 4.2, '#78350f', 2.0, 0.1, 0);
-      addBox(g, 1.0, 0.55, 1.0, '#d97706', 2.0, 0.26, -0.9);
-      addBox(g, 1.0, 0.55, 1.0, '#d97706', 2.0, 0.26, 0.9);
+      // Уютное кафе с полосатым маркизом, деревянной верандой, зонтиками и гигантской чашкой кофе на крыше
+      addArchitecturalBlock(g, 4.4, 2.45, 3.3, '#5c341f', '#ffb800', '#fef08a', -0.8, 0.1, -0.5, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addStripedAwning(g, -0.8, 2.15, 1.55, 4.2, 1.15, '#b45309', '#fef3c7');
+      addGlassEntranceDoor(g, -0.8, 0.12, 1.16, '#78350f', null, 1.25, 1.85);
+      // Деревянная веранда и летние столики с зонтами
+      addBox(g, 2.5, 0.16, 3.7, '#92400e', 2.1, 0.1, -0.15);
+      addOutdoorTableSet(g, 2.1, 0.26, -0.9, '#f59e0b');
+      addOutdoorTableSet(g, 2.1, 0.26, 0.85, '#ea580c');
+      // Гигантская чашка кофе на крыше (узнаваемый символ кафе)
+      const cupY = level >= 3 ? 5.15 : 2.95;
+      const cup = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#f8fafc'));
+      cup.scale.set(0.55, 0.88, 0.55);
+      cup.position.set(-1.5, cupY + 0.44, -0.5);
+      cup.castShadow = true;
+      g.add(cup);
+      addBox(g, 0.28, 0.48, 0.12, '#f8fafc', -0.92, cupY + 0.22, -0.5);
+      addBox(g, 0.9, 0.08, 0.9, '#78350f', -1.5, cupY + 0.88, -0.5, { castShadow: false });
       if (level >= 2) {
-        addBox(g, 2.7, 0.14, 4.3, '#ffb800', 2.0, 2.45, 0); // пергола веранды
-        addBox(g, 0.16, 2.2, 0.16, '#1e222b', 3.1, 0.25, 1.9);
-        addBox(g, 0.16, 2.2, 0.16, '#1e222b', 3.1, 0.25, -1.9);
+        addBox(g, 2.6, 0.14, 3.8, '#78350f', 2.1, 2.45, -0.15);
+        for (const pz of [-1.85, 1.55]) {
+          addBox(g, 0.14, 2.2, 0.14, '#1e222b', 3.2, 0.25, pz);
+        }
       }
       if (level >= 3) {
-        addArchitecturalBlock(g, 4.0, 1.9, 3.0, '#1e222b', '#ffb800', '#fde68a', -0.7, 2.84, -0.5, { windowsFront: true });
-        addBox(g, 2.4, 0.65, 2.6, '#38bdf8', 1.8, 2.6, 0); // стеклянный скай-лаунж
+        addArchitecturalBlock(g, 3.8, 1.85, 2.8, '#2a221b', '#ffb800', '#fde68a', -0.8, 2.8, -0.5, {
+          windowsFront: true,
+          customRoof: true,
+          noLamellas: true
+        });
       }
-      addSignBoard(g, L('КАФЕ И ЛАУНЖ', 'DRIVER CAFE'), 4.6, 0.6, '#14161b', '#ffb800', -0.5, level >= 3 ? 5.25 : 3.25, 1.45, 0, ctx);
+      addSignBoard(g, L('КАФЕ • КОФЕ', 'DRIVER CAFE'), 4.4, 0.58, '#451a03', '#fbbf24', -0.5, level >= 3 ? 5.15 : 3.22, 1.28, 0, ctx);
       break;
     }
 
     case 'promo_plaza': {
-      // Ур.1 стела с флагами -> Ур.2 арка медиафасада -> Ур.3 высокая трёхгранная башня с плафоном
-      addBox(g, 5.4, 0.22, 3.4, '#1e222b', 0, 0.1, 0);
+      // Медиа-площадь: круглое освещённое основание + стелы/арка/башня с вращающимся прожектором
+      addBox(g, 5.4, 0.22, 3.2, '#1e293b', 0, 0.1, -0.35);
+      addBox(g, 1.8, 0.16, 1.8, '#ffb800', 0, 0.32, -0.35, { castShadow: false });
       if (level === 1) {
-        addBox(g, 1.6, 4.6, 0.65, '#14161b', 0, 0.3, 0);
-        addSignBoard(g, 'TAXI 24/7', 2.4, 0.72, '#14161b', '#ffb800', 0, 4.1, 0.4, 0, ctx);
-        addSignBoard(g, 'ECO / VIP', 2.4, 0.62, '#052e16', '#10b981', 0, 3.1, 0.4, 0, ctx);
+        addBox(g, 1.5, 4.6, 0.62, '#111827', 0, 0.45, -0.35);
+        addSignBoard(g, 'TAXI 24/7', 2.6, 0.76, '#14161b', '#ffb800', 0, 4.2, 0.05, 0, ctx);
+        addSignBoard(g, 'ECO / VIP', 2.4, 0.62, '#052e16', '#34d399', 0, 3.15, 0.05, 0, ctx);
       } else if (level === 2) {
-        addBox(g, 0.6, 4.4, 0.6, '#181b22', -2.1, 0.3, 0);
-        addBox(g, 0.6, 4.4, 0.6, '#181b22', 2.1, 0.3, 0);
-        addBox(g, 5.2, 1.3, 0.7, '#14161b', 0, 4.5, 0);
-        addSignBoard(g, 'TAXI MEGA 24/7', 4.8, 0.9, '#14161b', '#ffb800', 0, 5.15, 0.42, 0, ctx);
+        addBox(g, 0.58, 4.4, 0.58, '#181b22', -2.1, 0.3, -0.35);
+        addBox(g, 0.58, 4.4, 0.58, '#181b22', 2.1, 0.3, -0.35);
+        addBox(g, 5.2, 1.35, 0.72, '#0f172a', 0, 4.55, -0.35);
+        addSignBoard(g, 'TAXI MEGA 24/7', 4.8, 0.92, '#14161b', '#ffb800', 0, 5.2, 0.08, 0, ctx);
       } else {
-        addBox(g, 2.4, 6.8, 1.8, '#11141b', 0, 0.3, 0);
-        addSignBoard(g, 'VIP TAXI 24/7', 2.8, 0.8, '#14161b', '#ffb800', 0, 6.1, 0.95, 0, ctx);
-        addSignBoard(g, 'ECO EV HUB', 2.6, 0.7, '#052e16', '#10b981', 0, 4.9, 0.95, 0, ctx);
-        addSignBoard(g, 'EXPRESS', 2.6, 0.7, '#082f49', '#38bdf8', 0, 3.7, 0.95, 0, ctx);
+        addBox(g, 2.4, 6.8, 1.8, '#0f172a', 0, 0.3, -0.35);
+        addSignBoard(g, 'VIP TAXI 24/7', 2.8, 0.82, '#14161b', '#ffb800', 0, 6.1, 0.6, 0, ctx);
+        addSignBoard(g, 'ECO EV HUB', 2.6, 0.7, '#052e16', '#10b981', 0, 4.9, 0.6, 0, ctx);
+        addSignBoard(g, 'EXPRESS', 2.6, 0.7, '#082f49', '#38bdf8', 0, 3.7, 0.6, 0, ctx);
       }
       const bCount = level;
       for (let i = 0; i < bCount; i += 1) {
-        const bx = -1.8 + i * 1.8;
+        const bx = -1.6 + i * 1.6;
         const beacon = new THREE.Group();
-        beacon.position.set(bx, level === 3 ? 7.6 : 5.9, 0);
-        addBox(beacon, 1.1, 0.45, 0.55, '#ffb800', 0, 0, 0);
-        addBox(beacon, 0.35, 0.47, 0.57, '#14161b', 0, 0, 0);
+        beacon.position.set(bx, level === 3 ? 7.6 : 5.95, -0.35);
+        addBox(beacon, 1.05, 0.44, 0.52, '#ffb800', 0, 0, 0);
+        addBox(beacon, 0.32, 0.46, 0.54, '#14161b', 0, 0, 0);
         g.add(beacon);
-        ctx.spinningBeacons?.push({ beacon, speed: 1.5 + i * 0.3 });
+        ctx.spinningBeacons?.push({ beacon, speed: 1.6 + i * 0.3 });
       }
       break;
     }
@@ -759,256 +972,378 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
     }
 
     case 'roadside_market': {
-      // Drive-Thru маркет с гостевой парковкой, входом и окном выдачи
-      addShopParkingPocket(g, 4.4, 2);
-      addArchitecturalBlock(g, 5.0, 2.7, 3.2, '#1f1c28', '#fb7185', '#fde68a', 0, 0.12, -0.4, { windowsFront: true, windowsSide: true });
-      addBox(g, 1.1, 1.95, 0.16, '#0f172a', 0, 0.15, 1.22); // стеклянная входная дверь для покупателей
-      addBox(g, 2.1, 0.22, 1.25, '#fb7185', 0, 2.15, 1.4); // козырёк входа
+      // Уютный круглосуточный мини-маркет с розово-белым маркизом, холодильником напитков и стеклянным входом
+      addArchitecturalBlock(g, 5.0, 2.6, 3.2, '#f8fafc', '#fb7185', '#bae6fd', 0, 0.12, -0.5, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addStripedAwning(g, 0, 2.25, 1.45, 4.8, 1.05, '#f43f5e', '#fff1f2');
+      addGlassEntranceDoor(g, 0, 0.12, 1.12, '#be123c', null, 1.25, 1.9);
+      addBox(g, 0.65, 1.5, 0.52, '#38bdf8', 1.85, 0.14, 1.18, { castShadow: false });
+      addBox(g, 0.65, 0.25, 0.52, '#0284c7', 1.85, 1.64, 1.18, { castShadow: false });
+      addBox(g, 0.72, 1.0, 0.5, '#f59e0b', -1.85, 0.14, 1.18);
       if (level >= 2) {
-        addBox(g, 1.5, 2.4, 2.6, '#262b36', -2.8, 0.12, -0.4);
-        addBox(g, 0.95, 0.55, 0.95, '#d97706', 2.7, 0.12, 0.5);
+        addBox(g, 1.45, 2.35, 2.5, '#ffe4e6', -2.7, 0.12, -0.5);
+        addRoofHvac(g, 1.5, 2.95, -0.5);
       }
       if (level >= 3) {
-        addArchitecturalBlock(g, 4.2, 1.8, 2.4, '#181b22', '#ffb800', '#38bdf8', 0, 3.02, -0.4, { windowsFront: true });
+        addArchitecturalBlock(g, 4.2, 1.75, 2.4, '#e2e8f0', '#fb7185', '#bae6fd', 0, 2.95, -0.5, {
+          windowsFront: true,
+          customRoof: true,
+          noLamellas: true
+        });
       }
-      addSignBoard(g, 'МАРКЕТ 24/7', 4.6, 0.62, '#14161b', '#fb7185', 0, level >= 3 ? 5.3 : 3.35, 1.25, 0, ctx);
+      addSignBoard(g, 'МАРКЕТ 24/7', 4.6, 0.6, '#881337', '#fda4af', 0, level >= 3 ? 5.2 : 3.28, 1.22, 0, ctx);
       break;
     }
 
     case 'car_showroom': {
-      // Автошоурум со стеклянным фасадом, демонстрационным такси и гостевой парковкой
-      addShopParkingPocket(g, 4.4, 2);
-      addArchitecturalBlock(g, 5.8, 3.0, 4.0, '#161a24', '#38bdf8', '#93c5fd', 0, 0.12, -0.3, { windowsFront: true, windowsSide: true });
-      addBox(g, 2.2, 0.24, 1.6, '#334155', -1.6, 0.12, 1.85);
-      addBox(g, 1.05, 0.36, 1.85, '#ffb800', -1.6, 0.38, 1.85, { ry: 0.45 });
-      addBox(g, 0.85, 0.3, 0.95, '#111318', -1.6, 0.74, 1.85, { ry: 0.45 });
+      // Современный стеклянный автосалон с вращающимся подиумом с такси и флагами у входа
+      addArchitecturalBlock(g, 5.8, 3.0, 3.8, '#0f172a', '#38bdf8', '#7dd3fc', 0, 0.12, -0.45, {
+        windowsFront: true,
+        windowsSide: true,
+        noLamellas: true
+      });
+      addGlassEntranceDoor(g, 1.25, 0.12, 1.48, '#38bdf8', '#0284c7', 1.5, 2.15);
+      addBox(g, 2.3, 0.22, 1.85, '#1e293b', -1.55, 0.12, 1.82);
+      const turnCar = new THREE.Group();
+      turnCar.position.set(-1.55, 0.34, 1.82);
+      addBox(turnCar, 0.98, 0.34, 1.75, '#ffb800', 0, 0, 0);
+      addBox(turnCar, 0.82, 0.28, 0.9, '#111827', 0, 0.34, 0, { castShadow: false });
+      addBox(turnCar, 0.28, 0.14, 0.14, '#fef08a', 0, 0.62, 0, { castShadow: false });
+      g.add(turnCar);
+      ctx.spinningBeacons?.push({ beacon: turnCar, speed: 0.7 });
+      for (const fx of [-2.85, 2.85]) {
+        addBox(g, 0.08, 3.6, 0.08, '#cbd5e1', fx, 0.12, 1.9, { castShadow: false });
+        addBox(g, 0.6, 0.9, 0.05, '#38bdf8', fx + 0.3, 2.75, 1.9, { castShadow: false });
+      }
       if (level >= 2) {
-        addArchitecturalBlock(g, 2.0, 2.8, 3.2, '#1e2430', '#ffb800', '#38bdf8', -3.0, 0.12, -0.3, { windowsFront: true });
+        addArchitecturalBlock(g, 2.0, 2.8, 3.0, '#1e293b', '#ffb800', '#38bdf8', -3.0, 0.12, -0.45, {
+          windowsFront: true,
+          noLamellas: true
+        });
       }
       if (level >= 3) {
-        addArchitecturalBlock(g, 5.0, 2.0, 3.2, '#14171f', '#ffb800', '#93c5fd', 0, 3.36, -0.3, { windowsFront: true });
+        addArchitecturalBlock(g, 4.8, 1.95, 3.0, '#172554', '#ffb800', '#93c5fd', 0, 3.34, -0.45, {
+          windowsFront: true,
+          noLamellas: true
+        });
       }
-      addSignBoard(g, L('АВТОШОУРУМ', 'AUTO SHOWROOM'), 5.0, 0.64, '#14161b', '#38bdf8', 0, level >= 3 ? 5.8 : 3.65, 1.75, 0, ctx);
+      addSignBoard(g, L('АВТОШОУРУМ', 'AUTO SHOWROOM'), 5.0, 0.64, '#090d16', '#38bdf8', 0, level >= 3 ? 5.75 : 3.62, 1.6, 0, ctx);
       break;
     }
 
     case 'logistics_depot': {
-      // Ангар склада с пандусом + солнечные батареи
+      // Логистический хаб с эстакадой, рулонными воротами, паллетами и наклонным полем солнечных панелей
       const wScale = level >= 2 ? 5.4 : 4.2;
-      addArchitecturalBlock(g, wScale, 2.8, 3.8, '#1e222b', '#ffb800', '#38bdf8', -0.6, 0.12, -0.4, { windowsFront: false, windowsSide: true });
-      addBox(g, 2.4, 2.1, 0.14, '#334155', -0.6, 0.15, 1.52); // ворота пандуса
-      addBox(g, 2.8, 0.25, 1.2, '#475569', -0.6, 0.12, 2.1);
+      addArchitecturalBlock(g, wScale, 2.8, 3.6, '#334155', '#ffb800', '#38bdf8', -0.6, 0.12, -0.5, {
+        windowsFront: false,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addBox(g, 2.5, 2.1, 0.16, '#1e293b', -0.6, 0.18, 1.32);
+      for (const ry of [0.65, 1.15, 1.65]) {
+        addBox(g, 2.35, 0.08, 0.18, '#64748b', -0.6, ry, 1.34, { castShadow: false });
+      }
+      addBox(g, 3.0, 0.24, 1.05, '#475569', -0.6, 0.12, 1.85);
+      addBox(g, 0.16, 0.28, 0.18, '#ffb800', -1.85, 0.14, 2.35, { castShadow: false });
+      addBox(g, 0.16, 0.28, 0.18, '#ffb800', 0.65, 0.14, 2.35, { castShadow: false });
+      addBox(g, 0.65, 0.55, 0.65, '#d97706', 1.4, 0.14, 1.45);
+      addBox(g, 0.52, 0.45, 0.52, '#f59e0b', 1.4, 0.69, 1.45);
       const panels = level * 2 + 1;
       for (let s = 0; s < panels; s += 1) {
         const px = level >= 3 ? -2.2 + (s % 4) * 1.4 : 2.3;
-        const py = level >= 3 ? 3.45 : 0.75 + Math.floor(s / 2) * 0.1;
-        const pz = level >= 3 ? -1.1 + Math.floor(s / 4) * 1.6 : -1.5 + (s % 3) * 1.4;
-        const pMesh = addBox(g, 1.25, 0.1, 1.5, '#0284c7', px, py, pz);
+        const py = level >= 3 ? 3.45 : 0.78 + Math.floor(s / 2) * 0.1;
+        const pz = level >= 3 ? -1.1 + Math.floor(s / 4) * 1.5 : -1.45 + (s % 3) * 1.3;
+        const pMesh = addBox(g, 1.25, 0.1, 1.42, '#0284c7', px, py, pz);
         pMesh.rotation.x = 0.35;
       }
-      addSignBoard(g, L('СКЛАД И СЭС', 'DEPOT & SOLAR'), 4.4, 0.6, '#14161b', '#ffb800', -0.6, 3.4, 1.55, 0, ctx);
+      addSignBoard(g, L('СКЛАД И СЭС', 'DEPOT & SOLAR'), 4.4, 0.6, '#14161b', '#ffb800', -0.6, 3.38, 1.45, 0, ctx);
       break;
     }
 
     case 'tire_center': {
-      // Отдельный Шиномонтаж с постами и стойками шин
-      addArchitecturalBlock(g, 5.6, 2.9, 4.0, '#1b1f27', '#f97316', '#38bdf8', 0, 0.12, -0.3, { windowsFront: false, windowsSide: true });
+      // Шиномонтаж с оранжевыми арками боксов, гигантским колесом на крыше, компрессором и стойками шин
+      addArchitecturalBlock(g, 5.6, 2.9, 3.8, '#262b34', '#f97316', '#fdba74', 0, 0.12, -0.4, {
+        windowsFront: false,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
       const doors = Math.min(3, level);
       for (let i = 0; i < doors; i += 1) {
         const dx = (i - (doors - 1) * 0.5) * 1.75;
-        addBox(g, 1.35, 2.2, 0.14, '#0f1218', dx, 0.15, 1.72);
-        addBox(g, 1.4, 0.18, 0.25, '#f97316', dx, 2.38, 1.75);
+        addBox(g, 1.35, 2.2, 0.14, '#0f1218', dx, 0.15, 1.52);
+        addBox(g, 1.45, 0.18, 0.25, '#f97316', dx, 2.38, 1.55);
       }
-      // Стеллаж с шинами снаружи
+      const roofWheel = new THREE.Mesh(SHARED_GEOS.UNIT_TORUS_TIRE, getLambertMat('#111827'));
+      roofWheel.scale.set(2.1, 2.1, 2.1);
+      roofWheel.position.set(1.9, 3.72, -0.2);
+      roofWheel.castShadow = true;
+      g.add(roofWheel);
+      const hub = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#f97316'));
+      hub.scale.set(0.32, 0.35, 0.32);
+      hub.rotation.x = Math.PI / 2;
+      hub.position.set(1.9, 3.72, -0.2);
+      g.add(hub);
       for (let t = 0; t < level + 1; t += 1) {
         const wheel = new THREE.Mesh(SHARED_GEOS.UNIT_TORUS_TIRE, getLambertMat('#0b0d11'));
-        wheel.position.set(2.9, 0.42 + t * 0.28, 1.2);
+        wheel.position.set(2.85, 0.32 + t * 0.28, 0.9);
         wheel.rotation.x = Math.PI / 2;
         g.add(wheel);
       }
-      addSignBoard(g, L('ШИНОМОНТАЖ', 'TIRE CENTER'), 4.8, 0.62, '#14161b', '#f97316', 0, 3.45, 1.75, 0, ctx);
-      const tireFig = addStaffWorkerFigure(g, -2.5, 2.2, '#f97316', 0);
-      tireFig.visible = Boolean(isWorkerAvail);
-      if (ctx.staffFigures) ctx.staffFigures.tire_master = tireFig;
+      addSignBoard(g, L('ШИНОМОНТАЖ', 'TIRE CENTER'), 4.8, 0.62, '#14161b', '#f97316', -0.2, 3.42, 1.58, 0, ctx);
       break;
     }
 
     case 'training_academy': {
-      // Автошкола: учебный корпус + полигон с конусами (Ур.2: 2 этажа; Ур.3: диспетчерская вышка полигона)
-      addArchitecturalBlock(g, 4.6, 2.6, 3.2, '#1a2332', '#38bdf8', '#bae6fd', 0, 0.12, -0.8, { windowsFront: true, windowsSide: true });
+      // Автошкола: сине-белый корпус, учебные конусы и настоящий светофор на площадке
+      addArchitecturalBlock(g, 4.6, 2.55, 3.1, '#1d4ed8', '#38bdf8', '#e0f2fe', 0, 0.12, -0.75, {
+        windowsFront: true,
+        windowsSide: true,
+        noLamellas: true
+      });
+      addGlassEntranceDoor(g, 0, 0.12, 0.82, '#e2e8f0', '#38bdf8', 1.25, 1.85);
       if (level >= 2) {
-        addArchitecturalBlock(g, 4.0, 2.0, 2.8, '#1e293b', '#ffb800', '#bae6fd', 0, 2.94, -0.8, { windowsFront: true });
+        addArchitecturalBlock(g, 4.0, 1.95, 2.6, '#1e3a8a', '#ffb800', '#bae6fd', 0, 2.88, -0.75, {
+          windowsFront: true,
+          noLamellas: true
+        });
       }
       if (level >= 3) {
-        addBox(g, 1.4, 5.4, 1.4, '#14171f', 2.4, 0.12, -1.2); // вышка инструктора
-        addBox(g, 1.7, 1.0, 1.7, '#38bdf8', 2.4, 5.5, -1.2);
+        addBox(g, 1.35, 5.2, 1.35, '#0f172a', 2.4, 0.12, -1.05);
+        addBox(g, 1.65, 0.95, 1.65, '#38bdf8', 2.4, 5.3, -1.05);
       }
-      // Учебные конусы на площадке перед зданием
       for (const cxOff of [-1.8, -0.6, 0.6, 1.8]) {
         const cone = new THREE.Mesh(SHARED_GEOS.UNIT_CONE_TRAFFIC, getLambertMat('#f97316'));
-        cone.position.set(cxOff, 0.35, 1.75);
+        cone.position.set(cxOff, 0.35, 1.55);
         g.add(cone);
       }
-      addSignBoard(g, L('АВТОШКОЛА', 'ACADEMY'), 4.4, 0.6, '#14161b', '#38bdf8', 0, level >= 2 ? 5.35 : 3.2, 0.85, 0, ctx);
+      addBox(g, 0.1, 2.2, 0.1, '#334155', -2.6, 0.12, 1.35, { castShadow: false });
+      addBox(g, 0.3, 0.85, 0.25, '#0f172a', -2.6, 1.8, 1.35, { castShadow: false });
+      addBox(g, 0.16, 0.16, 0.08, '#ef4444', -2.6, 2.42, 1.48, { castShadow: false });
+      addBox(g, 0.16, 0.16, 0.08, '#facc15', -2.6, 2.18, 1.48, { castShadow: false });
+      addBox(g, 0.16, 0.16, 0.08, '#22c55e', -2.6, 1.94, 1.48, { castShadow: false });
+      addSignBoard(g, L('АВТОШКОЛА', 'ACADEMY'), 4.4, 0.6, '#0f172a', '#38bdf8', 0, level >= 2 ? 5.25 : 3.15, 0.92, 0, ctx);
       break;
     }
 
     case 'park_hq': {
-      // Офис УК и Юротдел: строгие колонны и этажи
-      addArchitecturalBlock(g, 5.0, 2.7, 3.6, '#1d212b', '#eab308', '#cbd5e1', 0, 0.12, -0.2, { windowsFront: true, windowsSide: true });
-      // Колоннада входа
-      for (const cxOff of [-1.6, -0.6, 0.6, 1.6]) {
-        addBox(g, 0.24, 2.6, 0.24, '#e2e8f0', cxOff, 0.12, 1.8);
+      // Престижный Офис УК: светло-серый фасад, золотая отделка, белая колоннада и парадная лестница
+      addArchitecturalBlock(g, 5.0, 2.7, 3.4, '#334155', '#eab308', '#fef9c3', 0, 0.12, -0.45, {
+        windowsFront: true,
+        windowsSide: true,
+        noLamellas: true
+      });
+      addGlassEntranceDoor(g, 0, 0.14, 1.28, '#eab308', '#1e293b', 1.4, 2.05);
+      addBox(g, 3.6, 0.14, 0.7, '#cbd5e1', 0, 0.1, 1.58, { castShadow: false });
+      for (const cxOff of [-1.65, -0.75, 0.75, 1.65]) {
+        addBox(g, 0.24, 2.6, 0.24, '#f1f5f9', cxOff, 0.12, 1.52);
       }
-      addBox(g, 3.8, 0.26, 0.8, '#14161b', 0, 2.72, 1.8);
+      addBox(g, 3.9, 0.26, 0.85, '#1e293b', 0, 2.72, 1.52);
       if (level >= 2) {
-        addArchitecturalBlock(g, 4.6, 2.2, 3.2, '#181c24', '#eab308', '#cbd5e1', 0, 3.04, -0.2, { windowsFront: true });
+        addArchitecturalBlock(g, 4.6, 2.15, 3.0, '#1e293b', '#eab308', '#fef9c3', 0, 3.04, -0.45, {
+          windowsFront: true,
+          noLamellas: true
+        });
       }
       if (level >= 3) {
-        addArchitecturalBlock(g, 3.8, 2.0, 2.8, '#14171f', '#ffb800', '#38bdf8', 0, 5.44, -0.2, { windowsFront: true });
-        addBox(g, 0.1, 1.8, 0.1, '#cbd5e1', -1.8, 7.6, 0);
-        addBox(g, 0.7, 0.42, 0.08, '#ffb800', -1.45, 8.95, 0);
+        addArchitecturalBlock(g, 3.8, 1.95, 2.6, '#0f172a', '#ffb800', '#38bdf8', 0, 5.4, -0.45, {
+          windowsFront: true,
+          noLamellas: true
+        });
+        addBox(g, 0.1, 1.8, 0.1, '#cbd5e1', -1.8, 7.55, -0.3);
+        addBox(g, 0.7, 0.42, 0.08, '#ffb800', -1.45, 8.9, -0.3);
       }
-      addSignBoard(g, L('ОФИС УК • ПРАВО', 'HQ & LEGAL'), 4.6, 0.6, '#14161b', '#eab308', 0, level === 1 ? 3.2 : level === 2 ? 5.65 : 7.8, 1.65, 0, ctx);
-      const lawFig = addStaffWorkerFigure(g, 2.3, 2.15, '#eab308', 0);
-      lawFig.visible = Boolean(isWorkerAvail);
-      if (ctx.staffFigures) ctx.staffFigures.lawyer = lawFig;
+      addSignBoard(g, L('ОФИС УК • ПРАВО', 'HQ & LEGAL'), 4.6, 0.6, '#14161b', '#eab308', 0, level === 1 ? 3.2 : level === 2 ? 5.65 : 7.8, 1.4, 0, ctx);
       break;
     }
 
     case 'med_station': {
-      // Медпункт с белым фасадом и объёмным красным крестом
-      addArchitecturalBlock(g, 4.8, 2.6, 3.4, '#e2e8f0', '#ef4444', '#38bdf8', 0, 0.12, -0.4, { windowsFront: true, windowsSide: true });
-      // Объёмный красный крест на фасаде
-      addBox(g, 0.9, 0.3, 0.16, '#ef4444', 0, 2.1, 1.36);
-      addBox(g, 0.3, 0.9, 0.16, '#ef4444', 0, 1.8, 1.36);
+      // Медпункт: белоснежное здание, красный козырёк скорой помощи, объёмный крест и мини-реанимобиль
+      addArchitecturalBlock(g, 4.8, 2.6, 3.3, '#f8fafc', '#ef4444', '#7dd3fc', -0.25, 0.12, -0.45, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addGlassEntranceDoor(g, -0.25, 0.12, 1.22, '#ef4444', '#dc2626', 1.25, 1.9);
+      addBox(g, 0.9, 0.28, 0.16, '#ef4444', -0.25, 2.45, 1.24);
+      addBox(g, 0.28, 0.9, 0.16, '#ef4444', -0.25, 2.14, 1.24);
+      addBox(g, 1.05, 0.85, 1.9, '#f8fafc', 2.45, 0.14, 0.35);
+      addBox(g, 1.08, 0.14, 1.92, '#ef4444', 2.45, 0.56, 0.35, { castShadow: false });
+      addBox(g, 0.35, 0.15, 0.22, '#38bdf8', 2.45, 0.99, 0.5, { castShadow: false });
       if (level >= 2) {
-        addBox(g, 2.4, 2.5, 2.6, '#cbd5e1', -2.8, 0.12, -0.2); // крыло лаборатории
-        addBox(g, 2.8, 0.22, 1.8, '#ef4444', 1.8, 2.3, 1.4); // навес скорой
+        addBox(g, 1.9, 2.45, 2.5, '#e2e8f0', -2.75, 0.12, -0.35);
+        addBox(g, 2.4, 0.2, 1.7, '#ef4444', 2.1, 2.25, 0.9);
       }
       if (level >= 3) {
-        addArchitecturalBlock(g, 4.2, 1.9, 2.8, '#f1f5f9', '#ef4444', '#38bdf8', 0, 2.94, -0.4, { windowsFront: true });
+        addArchitecturalBlock(g, 4.2, 1.85, 2.7, '#f1f5f9', '#ef4444', '#38bdf8', -0.25, 2.94, -0.45, {
+          windowsFront: true,
+          customRoof: true,
+          noLamellas: true
+        });
       }
-      addSignBoard(g, L('МЕДПУНКТ', 'MED STATION'), 4.4, 0.58, '#ffffff', '#ef4444', 0, level >= 3 ? 5.25 : 3.2, 1.35, 0, ctx);
+      addSignBoard(g, L('МЕДПУНКТ', 'MED STATION'), 4.4, 0.58, '#ffffff', '#ef4444', -0.2, level >= 3 ? 5.25 : 3.2, 1.25, 0, ctx);
       break;
     }
 
     case 'towing_depot': {
-      // Депо эвакуаторов с 3D-эвакуатором на стоянке
-      addArchitecturalBlock(g, 5.2, 2.8, 3.8, '#1f242e', '#f59e0b', '#38bdf8', -0.4, 0.12, -0.5, { windowsFront: false, windowsSide: true });
-      addBox(g, 2.0, 2.2, 0.14, '#0f1218', -1.4, 0.14, 1.42);
-      if (level >= 2) {
-        addBox(g, 2.0, 2.2, 0.14, '#0f1218', 0.9, 0.14, 1.42);
-      }
-      // Мини-эвакуатор на площадке
-      addBox(g, 1.15, 0.95, 1.2, '#f59e0b', 2.2, 0.14, 0.4);
-      addBox(g, 1.2, 0.35, 2.1, '#334155', 2.2, 0.14, 1.85);
-      addBox(g, 0.45, 0.2, 0.25, '#38bdf8', 2.2, 1.12, 0.4);
-      if (level >= 3) {
-        addBox(g, 4.6, 0.35, 2.0, '#f59e0b', -0.4, 3.05, 1.4);
-      }
-      addSignBoard(g, L('ДЕПО ЭВАКУАЦИИ', 'TOWING DEPOT'), 4.8, 0.62, '#14161b', '#f59e0b', -0.2, 3.45, 1.48, 0, ctx);
+      // Депо эвакуации с оранжевой полосой боксов, кран-стрелой на 3D-эвакуаторе и мигалкой
+      addArchitecturalBlock(g, 5.0, 2.8, 3.6, '#1f2937', '#f59e0b', '#38bdf8', -0.5, 0.12, -0.55, {
+        windowsFront: false,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addBox(g, 1.95, 2.2, 0.14, '#0f1218', -1.5, 0.14, 1.26);
+      if (level >= 2) addBox(g, 1.95, 2.2, 0.14, '#0f1218', 0.75, 0.14, 1.26);
+      addBox(g, 1.12, 0.95, 1.15, '#f59e0b', 2.25, 0.14, 0.25);
+      addBox(g, 1.18, 0.35, 2.0, '#334155', 2.25, 0.14, 1.6);
+      const boom = addBox(g, 0.22, 0.22, 1.65, '#f59e0b', 2.25, 0.85, 1.2);
+      boom.rotation.x = 0.38;
+      const towBeacon = new THREE.Group();
+      towBeacon.position.set(2.25, 1.16, 0.25);
+      addBox(towBeacon, 0.5, 0.18, 0.24, '#ffb800', 0, 0, 0, { castShadow: false });
+      g.add(towBeacon);
+      ctx.spinningBeacons?.push({ beacon: towBeacon, speed: 3.5 });
+      if (level >= 3) addBox(g, 4.6, 0.35, 1.9, '#f59e0b', -0.5, 3.05, 1.2);
+      addSignBoard(g, L('ДЕПО ЭВАКУАЦИИ', 'TOWING DEPOT'), 4.8, 0.62, '#14161b', '#f59e0b', -0.2, 3.45, 1.34, 0, ctx);
       break;
     }
 
     case 'tractor_garage': {
-      // Эксклюзив Сельской равнины: деревянно-шиферный мехдвор с цистерной и кран-балкой
-      addArchitecturalBlock(g, 4.8, 2.7, 3.8, '#6b5b4b', '#eab308', '#38bdf8', -0.5, 0.12, -0.3, { windowsFront: false, windowsSide: true });
-      addBox(g, 2.2, 2.1, 0.14, '#3f342b', -0.5, 0.14, 1.62);
-      const drum = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#8b4a26'));
-      drum.scale.set(0.55, 1.8, 0.55);
+      // Деревянно-шиферный мехдвор с двускатной кровлей, бочкой ГСМ и мини-трактором
+      addArchitecturalBlock(g, 4.6, 2.6, 3.5, '#78553a', '#eab308', '#fde68a', -0.55, 0.12, -0.45, {
+        windowsFront: false,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addBox(g, 4.9, 0.45, 2.8, '#5c4033', -0.55, 2.95, -0.45);
+      addBox(g, 2.2, 2.1, 0.14, '#3f342b', -0.55, 0.14, 1.32);
+      const drum = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#b45309'));
+      drum.scale.set(0.55, 1.75, 0.55);
       drum.rotation.z = Math.PI / 2;
-      drum.position.set(2.35, 1.25, -0.6);
+      drum.position.set(2.25, 1.2, -0.55);
       g.add(drum);
-      addBox(g, 0.18, 0.9, 1.1, '#44403c', 2.35, 0.12, -0.6);
-      if (level >= 2) {
-        addBox(g, 2.2, 0.18, 3.2, '#78350f', 2.2, 2.55, 0.4); // навес
-      }
+      addBox(g, 0.18, 0.85, 1.05, '#44403c', 2.25, 0.12, -0.55);
+      addBox(g, 0.95, 0.65, 1.3, '#16a34a', 2.25, 0.22, 0.95);
+      addBox(g, 0.72, 0.65, 0.75, '#facc15', 2.25, 0.87, 0.85);
+      if (level >= 2) addBox(g, 2.2, 0.18, 3.0, '#78350f', 2.15, 2.5, 0.25);
       if (level >= 3) {
-        addArchitecturalBlock(g, 3.6, 1.7, 2.8, '#57534e', '#eab308', '#38bdf8', -0.5, 3.05, -0.3, { windowsFront: true });
+        addArchitecturalBlock(g, 3.6, 1.7, 2.6, '#57534e', '#eab308', '#38bdf8', -0.55, 3.0, -0.45, {
+          windowsFront: true,
+          customRoof: true,
+          noLamellas: true
+        });
       }
-      addSignBoard(g, L('АГРО-МЕХБАЗА', 'AGRO MECH BARN'), 4.4, 0.58, '#292524', '#facc15', -0.4, level >= 3 ? 5.25 : 3.35, 1.68, 0, ctx);
+      addSignBoard(g, L('АГРО-МЕХБАЗА', 'AGRO MECH BARN'), 4.4, 0.58, '#292524', '#facc15', -0.4, level >= 3 ? 5.2 : 3.35, 1.4, 0, ctx);
       break;
     }
 
     case 'farmers_bazaar': {
-      // Эксклюзив Большой деревни: фермерская пекарня с трубой, навесом и парковкой для покупателей
-      addShopParkingPocket(g, 4.4, 2);
-      addArchitecturalBlock(g, 5.0, 2.7, 3.2, '#8c3f2b', '#f59e0b', '#fef08a', 0, 0.12, -0.4, { windowsFront: true, windowsSide: true });
-      addBox(g, 4.6, 0.22, 1.35, '#dc2626', 0, 2.18, 1.45); // красно-жёлтый козырёк пекарни
-      addBox(g, 4.65, 0.08, 1.38, '#fef08a', 0, 2.32, 1.45, { castShadow: false });
-      addBox(g, 0.55, 1.6, 0.55, '#592b1d', 1.8, 2.9, -0.9); // печная труба
-      // Деревянные лотки с продуктами у входа
-      addBox(g, 1.1, 0.55, 0.65, '#92400e', -1.6, 0.12, 1.55);
-      addBox(g, 1.1, 0.55, 0.65, '#b45309', 1.6, 0.12, 1.55);
+      // Краснокирпичная пекарня-ярмарка с полосатым маркизом, печной трубой и прилавками с товаром
+      addArchitecturalBlock(g, 5.0, 2.6, 3.1, '#9a3412', '#f59e0b', '#fef08a', 0, 0.12, -0.5, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addStripedAwning(g, 0, 2.18, 1.4, 4.8, 1.15, '#dc2626', '#fef08a');
+      addGlassEntranceDoor(g, 0, 0.12, 1.06, '#451a03', null, 1.2, 1.85);
+      addBox(g, 0.55, 1.7, 0.55, '#592b1d', 1.85, 2.85, -0.9);
+      addBox(g, 1.15, 0.55, 0.65, '#92400e', -1.55, 0.12, 1.38);
+      addBox(g, 0.35, 0.22, 0.35, '#ef4444', -1.75, 0.67, 1.38, { castShadow: false });
+      addBox(g, 0.35, 0.22, 0.35, '#22c55e', -1.35, 0.67, 1.38, { castShadow: false });
+      addBox(g, 1.15, 0.55, 0.65, '#b45309', 1.55, 0.12, 1.38);
+      addBox(g, 0.65, 0.22, 0.35, '#facc15', 1.55, 0.67, 1.38, { castShadow: false });
       if (level >= 3) {
-        addArchitecturalBlock(g, 4.0, 1.8, 2.5, '#7c3f2c', '#f59e0b', '#fef08a', 0, 3.08, -0.4, { windowsFront: true });
+        addArchitecturalBlock(g, 4.0, 1.75, 2.4, '#7c2d12', '#f59e0b', '#fef08a', 0, 2.98, -0.5, {
+          windowsFront: true,
+          customRoof: true,
+          noLamellas: true
+        });
       }
-      addSignBoard(g, L('ПЕКАРНЯ • ЯРМАРКА', 'FARM BAKERY'), 4.6, 0.6, '#451a03', '#fde68a', 0, level >= 3 ? 5.35 : 3.4, 1.3, 0, ctx);
+      addSignBoard(g, L('ПЕКАРНЯ • ЯРМАРКА', 'FARM BAKERY'), 4.6, 0.6, '#451a03', '#fde68a', 0, level >= 3 ? 5.25 : 3.32, 1.2, 0, ctx);
       break;
     }
 
     case 'station_kiosk': {
-      // Эксклюзив Провинциального города: вокзальный павильон с часовой башней и парковкой
-      addShopParkingPocket(g, 4.4, 2);
-      addArchitecturalBlock(g, 5.2, 2.7, 3.2, '#64748b', '#2563eb', '#bae6fd', -0.4, 0.12, -0.4, { windowsFront: true, windowsSide: true });
-      // Часовая башня
+      // Вокзальный павильон с синей арочной кровлей, стеклянным залом ожидания и часовой башней
+      addArchitecturalBlock(g, 4.8, 2.7, 3.1, '#475569', '#3b82f6', '#bae6fd', -0.5, 0.12, -0.5, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addBox(g, 4.6, 0.25, 1.4, '#1d4ed8', -0.5, 2.25, 1.35);
+      addGlassEntranceDoor(g, -0.5, 0.12, 1.06, '#60a5fa', null, 1.35, 1.9);
       const towerH = level === 1 ? 4.8 : level === 2 ? 5.8 : 6.8;
-      addBox(g, 1.45, towerH, 1.45, '#475569', 2.0, 0.12, -0.4);
-      addBox(g, 1.68, 0.35, 1.68, '#1e293b', 2.0, towerH + 0.12, -0.4);
-      addSignBoard(g, '12:00', 1.1, 0.55, '#f8fafc', '#0f172a', 2.0, towerH - 0.55, 0.36, 0, ctx);
-      addSignBoard(g, L('ВОКЗАЛ • ТАКСИ', 'STATION TAXI'), 4.4, 0.6, '#0f172a', '#60a5fa', -0.4, 3.35, 1.28, 0, ctx);
+      addBox(g, 1.45, towerH, 1.45, '#334155', 2.0, 0.12, -0.45);
+      addBox(g, 1.72, 0.45, 1.72, '#1e3a8a', 2.0, towerH + 0.12, -0.45);
+      addSignBoard(g, '12:00', 1.1, 0.55, '#f8fafc', '#0f172a', 2.0, towerH - 0.55, 0.32, 0, ctx);
+      addSignBoard(g, L('ВОКЗАЛ • ТАКСИ', 'STATION TAXI'), 4.4, 0.6, '#0f172a', '#60a5fa', -0.5, 3.3, 1.18, 0, ctx);
       break;
     }
 
     case 'business_lounge': {
-      // Эксклюзив Областного центра: стеклянный конгресс-атриум с бронзовым порталом
-      addArchitecturalBlock(g, 5.4, 3.0, 3.8, '#172030', '#f59e0b', '#38bdf8', 0, 0.12, -0.3, { windowsFront: true, windowsSide: true });
-      addBox(g, 3.6, 0.24, 1.8, '#b45309', 0, 2.45, 1.9); // консольный портал valet-подачи
-      addBox(g, 0.24, 2.35, 0.24, '#f59e0b', -1.5, 0.12, 2.55);
-      addBox(g, 0.24, 2.35, 0.24, '#f59e0b', 1.5, 0.12, 2.55);
+      // Деловой конгресс-центр с латунными пилястрами, красной ковровой дорожкой и VIP-козырьком
+      addArchitecturalBlock(g, 5.4, 3.0, 3.6, '#111827', '#f59e0b', '#38bdf8', 0, 0.12, -0.45, {
+        windowsFront: true,
+        windowsSide: true
+      });
+      addBox(g, 1.35, 0.04, 1.9, '#b91c1c', 0, 0.12, 1.95, { castShadow: false });
+      addGlassEntranceDoor(g, 0, 0.14, 1.36, '#f59e0b', '#b45309', 1.5, 2.15);
+      addBox(g, 3.6, 0.24, 1.5, '#b45309', 0, 2.45, 1.75);
+      addBox(g, 0.2, 2.35, 0.2, '#fbbf24', -1.5, 0.12, 2.3);
+      addBox(g, 0.2, 2.35, 0.2, '#fbbf24', 1.5, 0.12, 2.3);
       if (level >= 2) {
-        addArchitecturalBlock(g, 4.6, 2.1, 3.1, '#111827', '#f59e0b', '#67e8f9', 0, 3.38, -0.3, { windowsFront: true });
+        addArchitecturalBlock(g, 4.6, 2.1, 2.9, '#0f172a', '#f59e0b', '#67e8f9', 0, 3.38, -0.45, {
+          windowsFront: true
+        });
       }
-      addSignBoard(g, L('БИЗНЕС-КОНГРЕСС', 'VIP CONGRESS'), 4.8, 0.62, '#0f172a', '#fbbf24', 0, level >= 2 ? 5.95 : 3.6, 1.65, 0, ctx);
+      addSignBoard(g, L('БИЗНЕС-КОНГРЕСС', 'VIP CONGRESS'), 4.8, 0.62, '#0f172a', '#fbbf24', 0, level >= 2 ? 5.95 : 3.6, 1.5, 0, ctx);
       break;
     }
 
     case 'heli_vip_pad': {
-      // Эксклюзив Столичного мегаполиса: вертолётный скай-терминал с вертолётом на крыше
       const deckFloors = level >= 2 ? 2 : 1;
       for (let f = 0; f < deckFloors; f += 1) {
-        addArchitecturalBlock(g, 5.4 - f * 0.3, 2.2, 4.2 - f * 0.2, '#e2e8f0', '#06b6d4', '#22d3ee', 0, 0.12 + f * 2.44, 0, { windowsFront: true, windowsSide: true });
+        addArchitecturalBlock(g, 5.2 - f * 0.3, 2.15, 3.8 - f * 0.2, '#e2e8f0', '#06b6d4', '#22d3ee', 0, 0.12 + f * 2.4, -0.3, {
+          windowsFront: true,
+          windowsSide: true,
+          customRoof: true,
+          noLamellas: true
+        });
       }
-      const padY = 0.2 + deckFloors * 2.44;
-      addBox(g, 5.8, 0.26, 4.8, '#1e293b', 0, padY, 0);
-      addBox(g, 6.0, 0.09, 5.0, '#06b6d4', 0, padY + 0.26, 0, { castShadow: false });
-      // Знак «H» на площадке
-      addGroundPlane(g, 0.32, 2.0, '#ffb800', -0.7, padY + 0.36, 0);
-      addGroundPlane(g, 0.32, 2.0, '#ffb800', 0.7, padY + 0.36, 0);
-      addGroundPlane(g, 1.4, 0.32, '#ffb800', 0, padY + 0.36, 0);
+      addGlassEntranceDoor(g, 0, 0.12, 1.62, '#06b6d4', '#0891b2', 1.4, 1.95);
+      const padY = 0.2 + deckFloors * 2.4;
+      const padW = level >= 3 ? 7.6 : level >= 2 ? 6.8 : 5.6;
+      addBox(g, padW, 0.26, 4.6, '#1e293b', 0, padY, -0.3);
+      addBox(g, padW + 0.2, 0.09, 4.8, '#06b6d4', 0, padY + 0.26, -0.3, { castShadow: false });
+      for (const [lx, lz] of [[-padW * 0.45, -2.3], [padW * 0.45, -2.3], [-padW * 0.45, 1.7], [padW * 0.45, 1.7]]) {
+        addBox(g, 0.24, 0.16, 0.24, '#facc15', lx, padY + 0.35, lz, { castShadow: false });
+      }
+      addGroundPlane(g, 0.32, 1.9, '#ffb800', -0.7, padY + 0.36, -0.3);
+      addGroundPlane(g, 0.32, 1.9, '#ffb800', 0.7, padY + 0.36, -0.3);
+      addGroundPlane(g, 1.4, 0.32, '#ffb800', 0, padY + 0.36, -0.3);
 
-      // Бизнес-вертолёт с вращающимся несущим винтом
-      const heliY = padY + 0.42;
-      addBox(g, 1.15, 0.95, 2.2, '#0f172a', 0, heliY + 0.22, -0.1); // кабина
-      addBox(g, 1.05, 0.55, 0.9, '#38bdf8', 0, heliY + 0.48, 0.65, { castShadow: false }); // остекление носа
-      addBox(g, 0.34, 0.36, 2.1, '#1e293b', 0, heliY + 0.52, -1.9); // хвостовая балка
-      addBox(g, 0.9, 0.08, 2.0, '#94a3b8', 0, heliY, 0); // лыжи шасси
-      const rotor = new THREE.Group();
-      rotor.position.set(0, heliY + 1.28, 0);
-      addBox(rotor, 4.4, 0.06, 0.22, '#cbd5e1', 0, 0, 0, { castShadow: false });
-      addBox(rotor, 0.22, 0.06, 4.4, '#cbd5e1', 0, 0, 0, { castShadow: false });
-      g.add(rotor);
-      ctx.spinningBeacons?.push({ beacon: rotor, speed: 9.2 });
-
-      addSignBoard(g, 'VIP HELIPAD • SKY TAXI', 5.0, 0.62, '#090d16', '#22d3ee', 0, padY - 0.35, 2.25, 0, ctx);
+      addSignBoard(g, 'VIP HELIPAD • SKY TAXI', 5.0, 0.62, '#090d16', '#22d3ee', 0, padY - 0.35, 2.0, 0, ctx);
       break;
     }
 
     case 'inflatable_fuel':
     case 'inflatable_shop':
     case 'inflatable_cafe': {
-      addBox(g, 2.5, 0.12, 2.5, '#1e2430', 0, 0, 0, { castShadow: false });
+      addBox(g, 2.6, 0.1, 2.6, '#1e293b', 0, 0, 0, { castShadow: false });
+      addBox(g, 2.75, 0.06, 2.75, '#475569', 0, 0, 0, { castShadow: false });
+      for (const [bx, bz] of [[-1.12, -1.12], [1.12, -1.12], [-1.12, 1.12], [1.12, 1.12]]) {
+        addBox(g, 0.14, 0.48, 0.14, '#ffb800', bx, 0.06, bz, { castShadow: false });
+      }
       const signText =
         zoneId === 'inflatable_fuel'
           ? L('АЗС 24/7 →', 'FUEL 24/7 →')
@@ -1033,9 +1368,224 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       break;
     }
 
+    case 'eco_glamping': {
+      // Деревянный альпийский A-фрейм домик, 2 гео-купола, кострище и сосны
+      addBox(g, 3.6, 0.18, 3.4, '#78350f', -1.2, 0.1, -0.65);
+      addBox(g, 3.0, 2.1, 2.8, '#92400e', -1.2, 0.28, -0.75);
+      const rLeft = addBox(g, 2.2, 0.18, 3.2, '#14532d', -2.0, 2.2, -0.75);
+      rLeft.rotation.z = 0.62;
+      const rRight = addBox(g, 2.2, 0.18, 3.2, '#14532d', -0.4, 2.2, -0.75);
+      rRight.rotation.z = -0.62;
+      addBox(g, 1.35, 1.15, 0.12, '#fef08a', -1.2, 0.65, 0.68, { castShadow: false });
+      for (const [dx, dz, hex] of [[2.0, -1.0, '#fef3c7'], [2.0, 0.85, '#34d399']]) {
+        const dome = new THREE.Mesh(SHARED_GEOS.UNIT_ICO, getLambertMat(hex));
+        dome.scale.set(0.95, 0.85, 0.95);
+        dome.position.set(dx, 0.75, dz);
+        dome.castShadow = true;
+        g.add(dome);
+      }
+      addBox(g, 0.85, 0.14, 0.85, '#64748b', -1.2, 0.12, 1.55, { castShadow: false });
+      addBox(g, 0.38, 0.28, 0.38, '#f97316', -1.2, 0.26, 1.55, { castShadow: false });
+      for (const [px, pz] of [[-3.15, -1.8], [3.15, -1.9]]) {
+        addBox(g, 0.24, 1.1, 0.24, '#5c4033', px, 0.1, pz, { castShadow: false });
+        const pine = new THREE.Mesh(SHARED_GEOS.UNIT_CONE_TRAFFIC, getLambertMat('#15803d'));
+        pine.scale.set(4.6, 3.6, 4.6);
+        pine.position.set(px, 2.0, pz);
+        g.add(pine);
+      }
+      addSignBoard(g, L('ЭКО-КЕМПИНГ', 'ECO CAMP'), 4.2, 0.58, '#052e16', '#4ade80', -0.2, 3.45, 1.0, 0, ctx);
+      break;
+    }
+
+    case 'cargo_hub': {
+      // Пром-склад с пилообразной крышей, разноцветными морскими контейнерами, козловым краном и погрузчиком
+      addArchitecturalBlock(g, 5.4, 2.6, 3.1, '#334155', '#f59e0b', '#38bdf8', 0, 0.12, -0.75, {
+        windowsFront: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      for (const sx of [-1.6, 0, 1.6]) {
+        const saw = addBox(g, 1.5, 0.55, 2.9, '#475569', sx, 2.95, -0.75);
+        saw.rotation.z = -0.28;
+      }
+      addBox(g, 2.1, 1.05, 1.0, '#dc2626', -1.7, 0.12, 1.25);
+      addBox(g, 2.1, 1.05, 1.0, '#0284c7', 1.7, 0.12, 1.25);
+      if (level >= 2) {
+        addBox(g, 2.0, 1.0, 0.95, '#f59e0b', -1.7, 1.17, 1.25);
+        addBox(g, 0.34, 4.1, 0.34, '#f59e0b', -2.6, 0.12, 1.25);
+        addBox(g, 0.34, 4.1, 0.34, '#f59e0b', 2.6, 0.12, 1.25);
+        addBox(g, 5.8, 0.45, 0.65, '#f59e0b', 0, 4.2, 1.25);
+        addBox(g, 0.55, 0.5, 0.5, '#1e293b', 0.4, 3.7, 1.25, { castShadow: false });
+      }
+      addBox(g, 0.68, 0.72, 0.85, '#eab308', 0, 0.14, 1.35);
+      addBox(g, 0.12, 1.05, 0.45, '#0f172a', 0, 0.14, 1.9, { castShadow: false });
+      addSignBoard(g, L('ПРОМ-ХАБ', 'CARGO HUB'), 4.4, 0.6, '#11161f', '#fbbf24', 0, 3.6, 0.92, 0, ctx);
+      break;
+    }
+
+    case 'resort_pier': {
+      // Средиземноморский курортный павильон: белоснежные стены, бирюзовый маркиз, деревянный настил и полосатый маяк
+      addBox(g, 6.2, 0.16, 4.2, '#b45309', 0, 0.1, -0.25);
+      addArchitecturalBlock(g, 4.4, 2.55, 3.1, '#ffffff', '#06b6d4', '#38bdf8', -0.75, 0.26, -0.45, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addStripedAwning(g, -0.75, 2.25, 1.4, 4.2, 1.05, '#0284c7', '#f8fafc');
+      addGlassEntranceDoor(g, -0.75, 0.26, 1.12, '#06b6d4', null, 1.25, 1.85);
+      const lhH = 3.2 + level * 0.75;
+      addBox(g, 0.95, lhH, 0.95, '#ffffff', 2.35, 0.26, -0.2);
+      addBox(g, 0.98, 0.55, 0.98, '#ef4444', 2.35, 1.15, -0.2, { castShadow: false });
+      addBox(g, 0.98, 0.55, 0.98, '#ef4444', 2.35, 2.35, -0.2, { castShadow: false });
+      const lhBeacon = new THREE.Group();
+      lhBeacon.position.set(2.35, lhH + 0.48, -0.2);
+      addBox(lhBeacon, 0.78, 0.42, 0.48, '#fef08a', 0, 0, 0, { castShadow: false });
+      g.add(lhBeacon);
+      ctx.spinningBeacons?.push({ beacon: lhBeacon, speed: 2.2 });
+      addBox(g, 0.18, 1.5, 0.18, '#7c4a2d', 2.55, 0.26, 1.45, { castShadow: false });
+      addBox(g, 1.2, 0.16, 0.35, '#16a34a', 2.55, 1.75, 1.45, { castShadow: false, ry: 0.5 });
+      addBox(g, 1.2, 0.16, 0.35, '#16a34a', 2.55, 1.75, 1.45, { castShadow: false, ry: -0.9 });
+      addSignBoard(g, L('ЯХТ-КЛУБ', 'YACHT CLUB'), 4.2, 0.58, '#082f49', '#22d3ee', -0.55, 3.45, 1.22, 0, ctx);
+      break;
+    }
+
+    case 'aero_express': {
+      // Футуристичный аэро-терминал «крыло чайки», диспетчерская вышка КДП и скульптура самолёта на пилоне
+      const h = 2.6 + level * 0.7;
+      addArchitecturalBlock(g, 4.8, h, 3.2, '#f1f5f9', '#0284c7', '#38bdf8', -0.6, 0.12, -0.5, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addGlassEntranceDoor(g, -0.6, 0.12, 1.12, '#0284c7', '#38bdf8', 1.55, 2.05);
+      const wingRoofL = addBox(g, 3.2, 0.2, 4.0, '#ffffff', -2.0, h + 0.55, -0.35);
+      wingRoofL.rotation.z = -0.18;
+      const wingRoofR = addBox(g, 3.2, 0.2, 4.0, '#ffffff', 0.8, h + 0.55, -0.35);
+      wingRoofR.rotation.z = 0.18;
+      addBox(g, 0.95, h + 2.4, 0.95, '#334155', 2.45, 0.12, -0.6);
+      addBox(g, 1.45, 0.72, 1.45, '#38bdf8', 2.45, h + 2.45, -0.6, { castShadow: false });
+      const atcRadar = new THREE.Group();
+      atcRadar.position.set(2.45, h + 3.45, -0.6);
+      addBox(atcRadar, 1.15, 0.35, 0.14, '#ffb800', 0, 0, 0);
+      g.add(atcRadar);
+      ctx.radarDishes?.push(atcRadar);
+      addBox(g, 0.2, 1.55, 0.2, '#64748b', -2.75, 0.12, 1.55);
+      addBox(g, 0.35, 0.32, 1.65, '#f8fafc', -2.75, 1.62, 1.55, { castShadow: false });
+      addBox(g, 1.75, 0.09, 0.45, '#0284c7', -2.75, 1.68, 1.45, { castShadow: false });
+      addSignBoard(g, L('АЭРО-VIP', 'AERO VIP'), 4.6, 0.62, '#090d16', '#38bdf8', -0.5, h + 0.35, 1.3, 0, ctx);
+      break;
+    }
+
+    case 'street_bistro': {
+      // Тёплое кирпично-терракотовое уличное бистро: полосатый маркиз, летние столики с зонтами и меню-штендер
+      addArchitecturalBlock(g, 4.4, 2.45, 3.0, '#9a3412', '#fbbf24', '#fef08a', -0.85, 0.12, -0.55, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addStripedAwning(g, -0.85, 2.15, 1.25, 4.2, 1.05, '#dc2626', '#fef3c7');
+      addGlassEntranceDoor(g, -0.85, 0.12, 0.96, '#78350f', null, 1.25, 1.85);
+      addBox(g, 2.35, 0.16, 3.4, '#78350f', 2.05, 0.1, -0.2);
+      addOutdoorTableSet(g, 2.05, 0.26, -0.95, '#ef4444');
+      addOutdoorTableSet(g, 2.05, 0.26, 0.65, '#f59e0b');
+      addBox(g, 0.55, 0.85, 0.12, '#0f172a', -2.35, 0.12, 1.55, { castShadow: false });
+      addBox(g, 0.42, 0.55, 0.14, '#fef08a', -2.35, 0.35, 1.57, { castShadow: false });
+      addBox(g, 0.42, 1.2, 0.42, '#475569', -2.2, 2.75, -1.0);
+      if (level >= 2) {
+        addArchitecturalBlock(g, 3.8, 1.75, 2.5, '#7c2d12', '#fbbf24', '#fde68a', -0.85, 2.75, -0.55, {
+          windowsFront: true,
+          customRoof: true,
+          noLamellas: true
+        });
+      }
+      addSignBoard(g, L('БИСТРО 24', 'BISTRO 24'), 4.2, 0.58, '#451a03', '#fbbf24', -0.7, level >= 2 ? 4.92 : 3.12, 1.15, 0, ctx);
+      break;
+    }
+
+    case 'street_boutique': {
+      // Стильный светлый ТЦ-бутик с витриной манекенов, розово-золотыми акцентами и стеклянным куполом на крыше
+      const fl = level >= 2 ? 2 : 1;
+      addArchitecturalBlock(g, 5.2, fl * 2.25, 3.3, '#f1f5f9', '#ec4899', '#312e81', 0, 0.12, -0.45, {
+        windowsFront: true,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      addGlassEntranceDoor(g, 0, 0.12, 1.22, '#f472b6', '#be185d', 1.45, 2.0);
+      for (const vx of [-1.75, 1.75]) {
+        addBox(g, 1.2, 1.55, 0.36, '#312e81', vx, 0.35, 1.32, { castShadow: false });
+        addBox(g, 0.32, 0.95, 0.25, '#f9a8d4', vx, 0.48, 1.38, { castShadow: false });
+      }
+      const roofY = 0.36 + fl * 2.25;
+      addBox(g, 2.8, 0.55, 1.9, '#38bdf8', 0, roofY + 0.12, -0.45, { castShadow: false });
+      addBox(g, 0.22, 1.5, 0.48, '#ec4899', -2.75, 1.2, 0.65, { castShadow: false });
+      addSignBoard(g, L('ТЦ БУТИК', 'MALL SHOP'), 4.4, 0.6, '#500724', '#f9a8d4', 0, roofY + 0.72, 1.32, 0, ctx);
+      break;
+    }
+
+    case 'ev_supercharger': {
+      // Ультрасовременный EV Supercharger Hub с наклонным солнечным крылом, светящимися стойками и батарейным блоком
+      addBox(g, 5.8, 0.14, 3.9, '#0f172a', 0, 0.1, -0.15, { castShadow: false });
+      addGroundPlane(g, 5.2, 0.14, '#10b981', 0, 0.25, 1.55);
+      const count = level + 1;
+      for (let c = 0; c < count; c += 1) {
+        const cx = -1.8 + c * (3.6 / Math.max(1, count - 1));
+        addBox(g, 0.46, 1.85, 0.42, '#f8fafc', cx, 0.18, -0.4);
+        addBox(g, 0.5, 0.36, 0.46, '#10b981', cx, 1.55, -0.4, { castShadow: false });
+        addBox(g, 0.14, 0.8, 0.08, '#22d3ee', cx, 0.7, -0.17, { castShadow: false });
+        addGroundPlane(g, 1.1, 1.65, '#065f46', cx, 0.25, 0.65);
+      }
+      const wing = addBox(g, 5.6, 0.2, 3.4, '#1e293b', 0, 3.25, -0.2);
+      wing.rotation.x = -0.14;
+      const pv = addBox(g, 5.2, 0.08, 2.9, '#0284c7', 0, 3.38, -0.2, { castShadow: false });
+      pv.rotation.x = -0.14;
+      addBox(g, 0.28, 3.05, 0.28, '#e2e8f0', -2.35, 0.18, -1.25);
+      addBox(g, 0.28, 3.05, 0.28, '#e2e8f0', 2.35, 0.18, -1.25);
+      addBox(g, 1.15, 1.6, 0.95, '#e2e8f0', -2.85, 0.18, -1.55);
+      addSignBoard(g, 'EV SUPER 24/7 ⚡', 4.6, 0.58, '#052e16', '#34d399', 0, 3.9, 1.45, 0, ctx);
+      break;
+    }
+
+    case 'vip_auto_spa': {
+      // Элитный Детейлинг-SPA: чёрный хай-тек павильон со светящимися неоновыми арками боксов
+      addArchitecturalBlock(g, 5.5, 2.75, 3.6, '#090d16', '#22d3ee', '#a5f3fc', 0, 0.12, -0.5, {
+        windowsFront: false,
+        windowsSide: true,
+        customRoof: true,
+        noLamellas: true
+      });
+      for (const dx of [-1.45, 1.45]) {
+        addBox(g, 1.85, 2.15, 0.14, '#0f172a', dx, 0.14, 1.32);
+        addBox(g, 2.02, 0.16, 0.24, '#22d3ee', dx, 2.32, 1.34, { castShadow: false });
+        addBox(g, 0.14, 2.18, 0.24, '#22d3ee', dx - 0.94, 0.14, 1.34, { castShadow: false });
+        addBox(g, 0.14, 2.18, 0.24, '#22d3ee', dx + 0.94, 0.14, 1.34, { castShadow: false });
+      }
+      addBox(g, 5.8, 0.22, 3.9, '#cbd5e1', 0, 2.98, -0.5);
+      if (level >= 2) addBox(g, 5.9, 0.12, 4.0, '#22d3ee', 0, 3.22, -0.5, { castShadow: false });
+      addSignBoard(g, L('VIP ДЕТЕЙЛИНГ', 'VIP AUTO SPA'), 4.8, 0.6, '#090d16', '#22d3ee', 0, 3.65, 1.45, 0, ctx);
+      break;
+    }
+
+    case 'city_billboard_hub': {
+      // Двухэкранный цифровой мегабилборд на ферме с техпавильоном у подножия
+      const th = 3.2 + level * 0.95;
+      addBox(g, 3.0, 1.45, 2.2, '#1e293b', 0, 0.12, -0.75);
+      addBox(g, 1.35, th, 1.35, '#0f172a', 0, 0.12, -0.3);
+      addBox(g, 5.3, 2.4, 0.42, '#090d16', 0, th - 0.65, 0.55);
+      addBox(g, 2.4, 2.05, 0.12, '#38bdf8', -1.25, th - 0.5, 0.78, { castShadow: false });
+      addBox(g, 2.4, 2.05, 0.12, '#f472b6', 1.25, th - 0.5, 0.78, { castShadow: false });
+      addBox(g, 5.5, 0.12, 0.65, '#475569', 0, th - 0.85, 0.85, { castShadow: false });
+      addSignBoard(g, L('СИТИ МЕДИА', 'CITY MEDIA'), 4.6, 0.72, '#0f172a', '#ffb800', 0, th + 1.85, 0.55, 0, ctx);
+      break;
+    }
+
     default: {
-      addArchitecturalBlock(g, 5.0, 2.8, 3.6, '#1e222b', '#ffb800', '#38bdf8', 0, 0.12, 0, { windowsFront: true });
-      addSignBoard(g, title, 4.4, 0.6, '#14161b', '#ffb800', 0, 3.4, 1.85, 0, ctx);
+      addArchitecturalBlock(g, 5.0, 2.7, 3.4, '#334155', '#ffb800', '#38bdf8', 0, 0.12, -0.4, { windowsFront: true });
+      addGlassEntranceDoor(g, 0, 0.12, 1.32, '#ffb800', '#1e293b', 1.3, 1.9);
+      addSignBoard(g, title, 4.4, 0.6, '#14161b', '#ffb800', 0, 3.38, 1.45, 0, ctx);
     }
   }
 
@@ -1168,7 +1718,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     -22.4,
     0.1,
     -2.6,
-    { windowsFront: true, windowsSide: true }
+    { windowsFront: true, windowsSide: true, useCityWall: true }
   );
 
   const pumpSpots = [[-19.8, -3.6]];
@@ -1211,9 +1761,6 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (state.zones.fuel_station?.isBroken) {
     addBox(fuelGrp, 0.7, 0.8, 0.7, '#ef4444', -18.0, 0.12, -0.6);
   }
-  const fuelFig = addStaffWorkerFigure(fuelGrp, -21.2, -1.4, '#10b981', 0.4);
-  fuelFig.visible = Boolean(isFuelerAvail);
-  if (ctx.staffFigures) ctx.staffFigures.fueler = fuelFig;
 
   registerPickBox(
     fuelGrp,
@@ -1245,7 +1792,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 16.4, 0.1, 1.0);
     addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 19.8, 0.1, 1.0);
     addBox(washGrp, 3.8, 0.34, 0.42, activeBuildPalette.glass, 18.1, 3.15, 1.0);
-    addArchitecturalBlock(washGrp, 2.2, 2.4, 3.2, '#1e2430', '#38bdf8', '#93c5fd', 21.8, 0.1, 1.0, { windowsFront: true });
+    addArchitecturalBlock(washGrp, 2.2, 2.4, 3.2, '#1e2430', '#38bdf8', '#93c5fd', 21.8, 0.1, 1.0, { windowsFront: true, useCityWall: true });
     addSignBoard(washGrp, L('АВТОМОЙКА', 'CAR WASH'), 3.8, 0.62, '#14161b', '#38bdf8', 18.1, 3.75, 1.18, 0, ctx);
   } else {
     const tunW = washLvl >= 3 ? 7.6 : 4.4;
@@ -1265,9 +1812,6 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (state.zones.car_wash?.isBroken) {
     addBox(washGrp, 0.7, 0.8, 0.7, '#ef4444', 18.1, 0.12, 4.2);
   }
-  const washFig = addStaffWorkerFigure(washGrp, 15.6, 3.2, '#38bdf8', -0.5);
-  washFig.visible = Boolean(isWasherAvail);
-  if (ctx.staffFigures) ctx.staffFigures.washer = washFig;
 
   registerPickBox(
     washGrp,
@@ -1299,23 +1843,20 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 15.6, 0.1, -10.5);
     addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 18.8, 0.1, -10.5);
     addBox(wsGrp, 3.6, 0.28, 0.34, activeBuildPalette.roof, 17.2, 2.95, -10.5);
-    addArchitecturalBlock(wsGrp, 3.0, 2.5, 3.6, '#262b36', '#ffb800', '#38bdf8', 21.4, 0.1, -11.0, { windowsFront: true });
+    addArchitecturalBlock(wsGrp, 3.0, 2.5, 3.6, '#262b36', '#ffb800', '#38bdf8', 21.4, 0.1, -11.0, { windowsFront: true, useCityWall: true });
     addSignBoard(wsGrp, L('ПОСТ СТО', 'WORKSHOP BAY'), 4.2, 0.62, '#14161b', '#ffb800', 17.2, 3.45, -10.3, 0, ctx);
   } else {
-    addArchitecturalBlock(wsGrp, 9.2, 3.4, 6.0, '#181b22', '#ffb800', '#38bdf8', 18.5, 0.1, -11.2, { windowsFront: false, windowsSide: true });
+    addArchitecturalBlock(wsGrp, 9.2, 3.4, 6.0, '#181b22', '#ffb800', '#38bdf8', 18.5, 0.1, -11.2, { windowsFront: false, windowsSide: true, useCityWall: true });
     addBox(wsGrp, 2.8, 2.5, 0.16, '#0b0d11', 16.5, 0.12, -8.18);
     addBox(wsGrp, 2.8, 2.5, 0.16, '#0b0d11', 20.4, 0.12, -8.18);
     if (wsLvl >= 3) {
-      addArchitecturalBlock(wsGrp, 4.4, 2.1, 4.2, '#1f2430', '#ffb800', '#38bdf8', 18.5, 3.74, -11.6, { windowsFront: true });
+      addArchitecturalBlock(wsGrp, 4.4, 2.1, 4.2, '#1f2430', '#ffb800', '#38bdf8', 18.5, 3.74, -11.6, { windowsFront: true, useCityWall: true });
     }
     addSignBoard(wsGrp, L('ТЕХЦЕНТР СТО', 'FLEET TECH CENTER'), 7.4, 0.68, '#14161b', '#ffb800', 18.5, wsLvl >= 3 ? 6.25 : 4.0, -8.0, 0, ctx);
   }
   if (state.zones.workshop?.isBroken) {
     addBox(wsGrp, 0.7, 0.8, 0.7, '#ef4444', 16.5, 0.12, -6.8);
   }
-  const mechFig = addStaffWorkerFigure(wsGrp, 14.5, -7.2, '#ffb800', 0.2);
-  mechFig.visible = Boolean(isMechAvail);
-  if (ctx.staffFigures) ctx.staffFigures.mechanic = mechFig;
 
   registerPickBox(
     wsGrp,

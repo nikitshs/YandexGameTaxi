@@ -146,9 +146,9 @@ function buildRandomUin() {
 
 export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }) {
   const state = getState();
-  // Во время любой мини-игры никаких штрафов не приходит
+  // Во время любой мини-игры никаких штрафов не приходит; вертолёты не попадают под дорожные камеры
   if (state.runtime?.activeMiniGame) return null;
-  if (!driver || driver.isPlayer || !car || !order) return null;
+  if (!driver || driver.isPlayer || !car || !order || car.class === 'heli') return null;
   let chance = calculateDriverFineChance(driver.rating, wasTired);
   if (isBackgroundSim()) {
     chance *= CONFIG.NETWORK_SIM.BG_FINE_MULT;

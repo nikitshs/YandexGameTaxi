@@ -170,53 +170,93 @@ function gameLoop(nowMs) {
 }
 
 async function bootstrapGame() {
-  setupBrowserModerationGuards();
-  initAudio();
-  initEconomy();
+  let uiReady = false;
+  let saveRes = { loaded: false, source: 'none' };
 
-  if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
-    window.cheatMoney = () => {
-      const enabled = toggleInfiniteMoneyCheat();
-      showToast(enabled ? 'DEV ∞ ₽ ON' : 'DEV ∞ ₽ OFF', enabled ? 'good' : 'warn');
-      return enabled;
-    };
-  }
+  try {
+    setupBrowserModerationGuards();
+    initAudio();
+    initEconomy();
 
-  await initYandexSdk();
-  const saveRes = await loadInitialGameSave();
-
-  forEachUnlockedPark(() => {
-    ensureUsedMarketPopulated();
-    ensureDriverCandidatesPopulated();
-    if (getState().orders.length === 0) {
-      spawnSingleOrder({ silent: true });
-      getState().orderSpawnTimerSec = 1.8;
+    if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
+      window.cheatMoney = () => {
+        const enabled = toggleInfiniteMoneyCheat();
+        showToast(enabled ? 'DEV ∞ ₽ ON' : 'DEV ∞ ₽ OFF', enabled ? 'good' : 'warn');
+        return enabled;
+      };
     }
-  });
-  initTasksAndProgression();
 
-  initRenderer(document.getElementById('territory-canvas'));
-  initMiniGames();
-  initFinesOverlay();
-  initUi();
-  setupLifecycleAndVisibilityHandlers();
+    try {
+      await initYandexSdk();
+    } catch (err) {
+      console.error('SDK init failed, falling back to local mode:', err);
+    }
 
-  resizeTerritoryCanvas();
-  renderTerritoryFrame(0);
+    try {
+      saveRes = await loadInitialGameSave();
+    } catch (err) {
+      console.error('Save load failed, starting fresh park:', err);
+    }
 
-  const bootLoader = document.getElementById('boot-loader');
-  if (bootLoader) {
-    bootLoader.classList.add('hidden');
-    setTimeout(() => bootLoader.remove(), 320);
+    forEachUnlockedPark(() => {
+      ensureUsedMarketPopulated();
+      ensureDriverCandidatesPopulated();
+      if (getState().orders.length === 0) {
+        spawnSingleOrder({ silent: true });
+        getState().orderSpawnTimerSec = 1.8;
+      }
+    });
+    initTasksAndProgression();
+
+    try {
+      initRenderer(document.getElementById('territory-canvas'));
+    } catch (err) {
+      console.error('3D renderer init failed:', err);
+    }
+
+    initMiniGames();
+    initFinesOverlay();
+    initUi();
+    uiReady = true;
+    setupLifecycleAndVisibilityHandlers();
+
+    try {
+      resizeTerritoryCanvas();
+      renderTerritoryFrame(0);
+    } catch (err) {
+      console.error('Initial 3D frame render failed:', err);
+    }
+
+    if (saveRes.loaded) {
+      showToast(L('Прогресс загружен', 'Progress loaded'), 'good');
+    }
+
+    notifyLoadingReady();
+    lastFrameTimestamp = performance.now();
+    window.requestAnimationFrame(gameLoop);
+  } catch (err) {
+    console.error('Fatal game bootstrap error:', err);
+    const bootLoader = document.getElementById('boot-loader');
+    if (bootLoader && !uiReady) {
+      const box = bootLoader.querySelector('.boot-box');
+      if (box) {
+        const msg = String(err?.message || err || 'Unknown error');
+        box.innerHTML = `
+          <h1>Симулятор таксопарка</h1>
+          <p style="color:#f87171;">Ошибка запуска: ${msg.replace(/[<>&]/g, '')}</p>
+          <button type="button" onclick="location.reload()" style="margin-top:12px;padding:10px 18px;border-radius:10px;border:none;background:#ffb800;color:#121316;font-weight:800;cursor:pointer;">Перезагрузить</button>
+        `;
+      }
+    }
+  } finally {
+    if (uiReady) {
+      const bootLoader = document.getElementById('boot-loader');
+      if (bootLoader) {
+        bootLoader.classList.add('hidden');
+        setTimeout(() => bootLoader.remove(), 320);
+      }
+    }
   }
-
-  if (saveRes.loaded) {
-    showToast(L('Прогресс загружен', 'Progress loaded'), 'good');
-  }
-
-  notifyLoadingReady();
-  lastFrameTimestamp = performance.now();
-  window.requestAnimationFrame(gameLoop);
 }
 
 bootstrapGame();

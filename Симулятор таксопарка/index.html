@@ -40,9 +40,10 @@
     <div id="incident-alert-banner" class="incident-alert-banner" role="alert" aria-live="assertive"></div>
     <div id="raise-alert-banner" class="raise-alert-banner" role="alert" aria-live="assertive"></div>
 
-    <!-- Снизу: круговые приборные датчики 7 расходников + Док хабов -->
+    <!-- Снизу: круговые приборные датчики 7 расходников + выдвижное меню на телефоне + Док хабов -->
     <div class="cockpit-bottom">
       <div id="bay-alert-pill" class="bay-alert-pill"></div>
+      <div id="mobile-dock-drawer" class="mobile-dock-drawer" role="region" aria-label="Меню разделов и склад"></div>
       <div id="instrument-gauges" class="instrument-gauges" role="region" aria-label="Приборные датчики склада"></div>
       <nav id="cockpit-dock" class="cockpit-dock" aria-label="Главные разделы парка"></nav>
     </div>
@@ -65,6 +66,9 @@
 
   <!-- Экстренная финансовая помощь при 0 ₽ за просмотр видео -->
   <div id="zero-money-overlay" class="waybill-overlay" style="display:none;"></div>
+
+  <!-- Большая карта штата (окно выбора и открытия локаций) -->
+  <div id="state-map-overlay" class="state-map-overlay" style="display:none;"></div>
 
   <!-- Краткое стартовое обучение -->
   <div id="tutorial-overlay" class="waybill-overlay" style="display:none;"></div>

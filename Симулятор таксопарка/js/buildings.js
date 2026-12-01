@@ -6,6 +6,7 @@
 import { CONFIG } from './config.js';
 import {
   getState,
+  clamp,
   adjustMoney,
   pushFloatingFeedback,
   setActiveMiniGame,
@@ -18,6 +19,7 @@ import {
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
+import { getTotalGameHoursElapsed } from './time.js';
 import { hasResearch } from './tycoon.js';
 import { tryConsumeWarehouseResource, getResourceStock, getResourceCapacity } from './warehouse.js';
 import { getMarketResourceUnitCost } from './market.js';
@@ -35,11 +37,78 @@ function randomRange(min, max) {
   return min + Math.random() * (max - min);
 }
 
-// --- ЗЕМЕЛЬНЫЕ СЕКТОРА И СЛОТЫ ПОД ЗАСТРОЙКУ ---
+// --- ТОЧЕЧНЫЕ УЧАСТКИ ЗАСТРОЙКИ ПО УЛИЦАМ И ТЕРРИТОРИИ ---
+
+export function getCityLotIds(cityCfg = getCurrentCityConfig()) {
+  if (Array.isArray(cityCfg?.lotIds) && cityCfg.lotIds.length > 0) {
+    return cityCfg.lotIds;
+  }
+  return Object.keys(CONFIG.BUILD_SLOTS).filter(
+    (id) => !CONFIG.BUILD_SLOTS[id].lotCost || CONFIG.BUILD_SLOTS[id].slotType !== 'street'
+  );
+}
+
+export function isCityLotEnabled(slotId, cityCfg = getCurrentCityConfig()) {
+  const cfg = CONFIG.BUILD_SLOTS[slotId];
+  if (!cfg) return false;
+  if (cfg.slotType === 'across_road' || cfg.slotType === 'inflatable') return true;
+  return getCityLotIds(cityCfg).includes(slotId);
+}
+
+export function isSlotOwned(slotId) {
+  const st = getState().buildSlots?.[slotId];
+  if (!st) return false;
+  const cfg = CONFIG.BUILD_SLOTS[slotId];
+  if (cfg && (cfg.lotCost || 0) === 0) return true;
+  return Boolean(st.owned || st.buildingId);
+}
+
+export function getBuildSlotPurchaseCost(slotId) {
+  const cfg = CONFIG.BUILD_SLOTS[slotId];
+  if (!cfg || !cfg.lotCost) return 0;
+  return roundCityCost(cfg.lotCost);
+}
+
+export function canBuyBuildSlot(slotId) {
+  const state = getState();
+  const cfg = CONFIG.BUILD_SLOTS[slotId];
+  if (!cfg) return { ok: false, reason: L('Участок не найден', 'Lot not found') };
+  if (!isCityLotEnabled(slotId)) {
+    return { ok: false, reason: L('Недоступен в этой локации', 'Unavailable in this city') };
+  }
+  if (isSlotOwned(slotId)) {
+    return { ok: false, reason: L('Уже выкуплен', 'Already owned') };
+  }
+  const cost = getBuildSlotPurchaseCost(slotId);
+  if (state.money < cost) {
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+  }
+  return { ok: true, cost, reason: '' };
+}
+
+export function buyBuildSlot(slotId) {
+  const check = canBuyBuildSlot(slotId);
+  if (!check.ok) return check;
+  const state = getState();
+  const cfg = CONFIG.BUILD_SLOTS[slotId];
+  adjustMoney(-check.cost, 'land_purchase', { slotId });
+  state.buildSlots[slotId].owned = true;
+  playSfx('achievement');
+  pushFloatingFeedback({
+    text: `🏗️ ${L(cfg.ru, cfg.en)}!`,
+    subtext: L('Участок готов к застройке', 'Lot unlocked for building'),
+    color: '#4ade80'
+  });
+  emitEvent('zones_changed', { slotId });
+  return { ok: true, slotId };
+}
 
 export function isLandSectorOwned(sectorId) {
   if (!sectorId) return true;
-  return Boolean(getState().landSectors?.[sectorId]);
+  const st = getState();
+  if (st.landSectors?.[sectorId]) return true;
+  const lotIds = getCityLotIds();
+  return lotIds.some((sid) => CONFIG.BUILD_SLOTS[sid]?.sectorId === sectorId && st.buildSlots?.[sid]?.owned);
 }
 
 export function getSectorBounds(sectorCfg, cityCfg = getCurrentCityConfig()) {
@@ -57,17 +126,29 @@ export function getParkFenceLevel(state = getState()) {
   for (const z of Object.values(state.zones || {})) {
     zoneScore += Number(z.level) || 0;
   }
-  const landOwned = Object.values(state.landSectors || {}).filter(Boolean).length;
-  const totalScore = zoneScore + landOwned * 2;
-  if (totalScore >= 21) return 5;
-  if (totalScore >= 15) return 4;
-  if (totalScore >= 10) return 3;
+  const ownedLots = Object.entries(state.buildSlots || {}).filter(
+    ([id, s]) => (CONFIG.BUILD_SLOTS[id]?.lotCost || 0) > 0 && s?.owned
+  ).length;
+  const totalScore = zoneScore + ownedLots;
+  if (totalScore >= 24) return 5;
+  if (totalScore >= 17) return 4;
+  if (totalScore >= 11) return 3;
   if (totalScore >= 6) return 2;
   return 1;
 }
 
 export function getOwnedLandSectorsCount() {
-  return Object.values(getState().landSectors || {}).filter(Boolean).length;
+  const st = getState();
+  const cityCfg = getCurrentCityConfig();
+  const starterSet = new Set(cityCfg?.starterOwnedLots || []);
+  let extraBought = 0;
+  for (const id of getCityLotIds(cityCfg)) {
+    const cfg = CONFIG.BUILD_SLOTS[id];
+    if ((cfg?.lotCost || 0) > 0 && st.buildSlots?.[id]?.owned && !starterSet.has(id)) {
+      extraBought += 1;
+    }
+  }
+  return Math.max(extraBought, Object.values(st.landSectors || {}).filter(Boolean).length);
 }
 
 export function canBuyLandSector(sectorId) {
@@ -92,10 +173,13 @@ export function buyLandSector(sectorId) {
 
   adjustMoney(-check.cost, 'land_purchase', { sectorId });
   state.landSectors[sectorId] = true;
+  for (const sid of cfg.slotIds || []) {
+    if (state.buildSlots?.[sid]) state.buildSlots[sid].owned = true;
+  }
   playSfx('achievement');
   pushFloatingFeedback({
     text: `${L('Выкуплена земля:', 'Land purchased:')} ${L(cfg.ru, cfg.en)}!`,
-    subtext: L(`Открыто слотов: ${cfg.slotIds.length}`, `Unlocked ${cfg.slotIds.length} build slots`),
+    subtext: L(`Открыто участков: ${cfg.slotIds.length}`, `Unlocked ${cfg.slotIds.length} build lots`),
     color: '#4ade80'
   });
   emitEvent('zones_changed', { sectorId });
@@ -136,14 +220,33 @@ export function getSlotState(slotId) {
   return getState().buildSlots?.[slotId] || null;
 }
 
-export function getAvailableBuildingsForSlot(slotId) {
+function isPlacementCompatible(slotType, zonePlacement) {
+  if (slotType === 'across_road' || zonePlacement === 'across_road') {
+    return slotType === zonePlacement;
+  }
+  if (slotType === 'inflatable' || zonePlacement === 'inflatable') {
+    return slotType === zonePlacement;
+  }
+  if (slotType === 'street') {
+    return zonePlacement === 'street' || zonePlacement === 'roadside' || zonePlacement === 'courtyard';
+  }
+  if (slotType === 'roadside') {
+    return zonePlacement === 'roadside' || zonePlacement === 'street';
+  }
+  return zonePlacement === slotType;
+}
+
+export function getAvailableBuildingsForSlot(slotId, { includeLockedTiers = false } = {}) {
   const slotCfg = getSlotConfig(slotId);
   if (!slotCfg) return [];
   const state = getState();
-  const cityId = getCurrentCityId();
+  const cityCfg = getCurrentCityConfig();
+  const cityId = cityCfg.id;
+  const cityTier = cityCfg.tier || 1;
   return Object.values(CONFIG.ZONES).filter((zCfg) => {
-    if (zCfg.placement !== slotCfg.slotType) return false;
+    if (!isPlacementCompatible(slotCfg.slotType, zCfg.placement)) return false;
     if (zCfg.cityOnly && zCfg.cityOnly !== cityId) return false;
+    if (!includeLockedTiers && (zCfg.minCityTier || 1) > cityTier) return false;
     const zState = state.zones[zCfg.id];
     return zState && zState.level === 0 && !zState.isConstructing && !zState.slotId;
   });
@@ -151,32 +254,57 @@ export function getAvailableBuildingsForSlot(slotId) {
 
 export function canBuildInSlot(slotId, zoneId) {
   const state = getState();
-  const slotCfg = getSlotConfig(slotId);
+  const cityCfg = getCurrentCityConfig();
+  const slotCfg = getSlotConfig(slotId, cityCfg);
   const slotSt = getSlotState(slotId);
   const zCfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
 
-  if (!slotCfg || !slotSt) return { ok: false, reason: L('Слот не найден', 'Slot not found') };
-  if (slotCfg.sectorId && !isLandSectorOwned(slotCfg.sectorId)) {
-    return { ok: false, reason: L('Сначала выкупите этот участок земли', 'Buy this land sector first') };
+  if (!slotCfg || !slotSt || !isCityLotEnabled(slotId, cityCfg)) {
+    return { ok: false, reason: L('Участок не найден', 'Lot not found') };
+  }
+  if (!isSlotOwned(slotId)) {
+    return { ok: false, reason: L('Сначала выкупите этот участок', 'Buy this lot first') };
   }
   if (slotSt.buildingId) {
-    return { ok: false, reason: L('Слот уже занят постройкой', 'Slot already occupied') };
+    return { ok: false, reason: L('Участок уже застроен', 'Lot already built') };
   }
-  if (!zCfg || !z || zCfg.placement !== slotCfg.slotType) {
-    return { ok: false, reason: L('Здание не подходит для этого участка', 'Building does not match slot type') };
+  if (!zCfg || !z || !isPlacementCompatible(slotCfg.slotType, zCfg.placement)) {
+    return { ok: false, reason: L('Не подходит для этого участка', 'Incompatible lot type') };
   }
-  if (zCfg.cityOnly && zCfg.cityOnly !== getCurrentCityId()) {
-    return { ok: false, reason: L('Эта уникальная постройка доступна в другом городе', 'Unique building belongs to another city') };
+  if (zCfg.cityOnly && zCfg.cityOnly !== cityCfg.id) {
+    return { ok: false, reason: L('Эксклюзив другой локации', 'Belongs to another city') };
+  }
+  const reqTier = zCfg.minCityTier || 1;
+  if ((cityCfg.tier || 1) < reqTier) {
+    return { ok: false, reason: L(`Откроется с Тира ${reqTier}+`, `Unlocks at City Tier ${reqTier}+`) };
   }
   if (z.level > 0 || z.isConstructing) {
-    return { ok: false, reason: L('Это здание уже построено на базе', 'Building already built on base') };
+    return { ok: false, reason: L('Уже построено', 'Already built') };
   }
   const cost = roundCityCost(zCfg.costs[0] || 0);
   if (state.money < cost) {
     return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
   }
   return { ok: true, cost, reason: '' };
+}
+
+export function computeBuildDurationSec(zoneId, targetLevel = 1, costOverride = null) {
+  const cfg = getZoneConfig(zoneId);
+  const lvlIdx = Math.max(0, Math.min((cfg?.costs?.length || 1) - 1, targetLevel - 1));
+  const cost = costOverride ?? roundCityCost(cfg?.costs?.[lvlIdx] || 25000);
+  const costSec = 45 + Math.pow(Math.max(1000, cost) / 1000, 0.72) * 5.8;
+  const levelMult = 1 + Math.max(0, targetLevel - 1) * 0.55;
+  const typeMult = zoneId?.startsWith('inflatable_') ? 0.65 : 1.0;
+  return Math.min(1800, Math.max(45, Math.round((costSec * levelMult * typeMult) / 5) * 5));
+}
+
+function formatBuildTimeShort(sec) {
+  const total = Math.max(1, Math.ceil(Number(sec) || 0));
+  if (total < 60) return `${total} ${L('сек', 's')}`;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return s > 0 ? `${m}${L('м', 'm')} ${s}${L('с', 's')}` : `${m}${L('м', 'm')}`;
 }
 
 export function startBuildInSlot(slotId, zoneId) {
@@ -187,7 +315,7 @@ export function startBuildInSlot(slotId, zoneId) {
   const slotSt = getSlotState(slotId);
   const zCfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
-  const durationSec = zCfg.buildSec[0] || 18;
+  const durationSec = computeBuildDurationSec(zoneId, 1, check.cost);
 
   adjustMoney(-check.cost, 'construction', { zoneId, slotId, targetLevel: 1 });
   slotSt.buildingId = zoneId;
@@ -201,7 +329,7 @@ export function startBuildInSlot(slotId, zoneId) {
   playSfx('build_work');
   pushFloatingFeedback({
     text: `${L('Стройка:', 'Building:')} ${L(zCfg.ru, zCfg.en)}`,
-    subtext: `${durationSec} ${L('сек', 's')}`,
+    subtext: formatBuildTimeShort(durationSec),
     color: '#fbbf24'
   });
   emitEvent('zones_changed', { zoneId, slotId });
@@ -254,6 +382,12 @@ export function getBuiltBuildingsCount() {
 export function getParkingCapacity() {
   const lvl = Math.max(1, getZoneLevel('parking_canopy'));
   return CONFIG.ZONES.parking_canopy.baysByLevel[lvl] || 3;
+}
+
+export function getHelipadCapacity() {
+  const lvl = getZoneLevel('heli_vip_pad');
+  if (lvl < 1) return 0;
+  return CONFIG.ZONES.heli_vip_pad?.baysByLevel?.[lvl] || lvl;
 }
 
 export function getServiceBayCapacity(zoneId) {
@@ -361,22 +495,52 @@ export function getTowingDepotBonuses() {
 
 export function getCityUniqueBonuses() {
   const tractorLvl = getZoneLevel('tractor_garage');
+  const campLvl = getZoneLevel('eco_glamping');
   const bazaarLvl = getZoneLevel('farmers_bazaar');
+  const cargoLvl = getZoneLevel('cargo_hub');
   const kioskLvl = getZoneLevel('station_kiosk');
+  const pierLvl = getZoneLevel('resort_pier');
   const loungeLvl = getZoneLevel('business_lounge');
   const heliLvl = getZoneLevel('heli_vip_pad');
+  const aeroLvl = getZoneLevel('aero_express');
+  const btqLvl = getZoneLevel('street_boutique');
+  const evHubLvl = getZoneLevel('ev_supercharger');
+  const spaLvl = getZoneLevel('vip_auto_spa');
+  const mediaLvl = getZoneLevel('city_billboard_hub');
+
+  const combinedDirt =
+    (CONFIG.ZONES.business_lounge?.dirtMult?.[loungeLvl] ?? 1.0) *
+    (CONFIG.ZONES.vip_auto_spa?.dirtMult?.[spaLvl] ?? 1.0);
 
   return {
     suspWearMult: CONFIG.ZONES.tractor_garage?.suspWearMult?.[tractorLvl] ?? 1.0,
-    staminaBonus: CONFIG.ZONES.farmers_bazaar?.staminaBonus?.[bazaarLvl] ?? 0,
-    demandBonus: CONFIG.ZONES.station_kiosk?.demandBonus?.[kioskLvl] ?? 0,
+    staminaBonus:
+      (CONFIG.ZONES.farmers_bazaar?.staminaBonus?.[bazaarLvl] ?? 0) +
+      (CONFIG.ZONES.eco_glamping?.staminaBonus?.[campLvl] ?? 0),
+    demandBonus:
+      (CONFIG.ZONES.station_kiosk?.demandBonus?.[kioskLvl] ?? 0) +
+      (CONFIG.ZONES.resort_pier?.demandBonus?.[pierLvl] ?? 0) +
+      (CONFIG.ZONES.street_boutique?.demandBonus?.[btqLvl] ?? 0) +
+      (CONFIG.ZONES.city_billboard_hub?.demandBonus?.[mediaLvl] ?? 0),
     ttlBonusSec: CONFIG.ZONES.station_kiosk?.ttlBonusSec?.[kioskLvl] ?? 0,
-    fareBonusHighClass: CONFIG.ZONES.business_lounge?.fareBonusHighClass?.[loungeLvl] ?? 0,
-    dirtMult: CONFIG.ZONES.business_lounge?.dirtMult?.[loungeLvl] ?? 1.0,
-    vipBonus: CONFIG.ZONES.heli_vip_pad?.vipBonus?.[heliLvl] ?? 0,
+    fareBonusHighClass:
+      (CONFIG.ZONES.business_lounge?.fareBonusHighClass?.[loungeLvl] ?? 0) +
+      (CONFIG.ZONES.aero_express?.fareBonusHighClass?.[aeroLvl] ?? 0),
+    dirtMult: combinedDirt,
+    vipBonus:
+      (CONFIG.ZONES.heli_vip_pad?.vipBonus?.[heliLvl] ?? 0) +
+      (CONFIG.ZONES.aero_express?.vipBonus?.[aeroLvl] ?? 0) +
+      (CONFIG.ZONES.city_billboard_hub?.vipBonus?.[mediaLvl] ?? 0),
     hourlyPassiveIncome:
       (CONFIG.ZONES.tractor_garage?.hourlyPassiveIncome?.[tractorLvl] ?? 0) +
-      (CONFIG.ZONES.heli_vip_pad?.hourlyPassiveIncome?.[heliLvl] ?? 0)
+      (CONFIG.ZONES.eco_glamping?.hourlyPassiveIncome?.[campLvl] ?? 0) +
+      (CONFIG.ZONES.cargo_hub?.hourlyPassiveIncome?.[cargoLvl] ?? 0) +
+      (CONFIG.ZONES.resort_pier?.hourlyPassiveIncome?.[pierLvl] ?? 0) +
+      (CONFIG.ZONES.heli_vip_pad?.hourlyPassiveIncome?.[heliLvl] ?? 0) +
+      (CONFIG.ZONES.aero_express?.hourlyPassiveIncome?.[aeroLvl] ?? 0) +
+      (CONFIG.ZONES.street_boutique?.hourlyPassiveIncome?.[btqLvl] ?? 0) +
+      (CONFIG.ZONES.ev_supercharger?.hourlyPassiveIncome?.[evHubLvl] ?? 0) +
+      (CONFIG.ZONES.vip_auto_spa?.hourlyPassiveIncome?.[spaLvl] ?? 0)
   };
 }
 
@@ -399,7 +563,8 @@ export function canDemolishZone(zoneId) {
     }
     if (!z.isConstructing && zoneId === 'parking_canopy') {
       const prevCap = cfg.baysByLevel[z.level - 1] || 3;
-      if (state.cars.length > prevCap) {
+      const groundCount = state.cars.filter((c) => c.class !== 'heli').length;
+      if (groundCount > prevCap) {
         return {
           ok: false,
           refund: 0,
@@ -411,6 +576,16 @@ export function canDemolishZone(zoneId) {
     const lastStepCost = roundCityCost(cfg.costs[z.isConstructing ? z.level : z.level - 1] || 0);
     const refund = Math.max(0, Math.round(lastStepCost * refundRatio));
     return { ok: true, refund, isCoreDowngrade: true, isFullDemolish: false, reason: '' };
+  }
+
+  if (zoneId === 'heli_vip_pad' && state.cars.some((c) => c.class === 'heli')) {
+    return {
+      ok: false,
+      refund: 0,
+      isCoreDowngrade: false,
+      isFullDemolish: false,
+      reason: L('Сначала продайте вертолёты парка!', 'Sell fleet helicopters before demolishing helipad!')
+    };
   }
 
   if ((z.level || 0) <= 0 && !z.isConstructing) {
@@ -592,8 +767,8 @@ export function getNextZoneUpgradeCost(zoneId) {
 export function getNextZoneBuildDuration(zoneId) {
   const cfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
-  if (!cfg || !z) return 20;
-  return cfg.buildSec[z.level] || 22;
+  if (!cfg || !z) return 45;
+  return computeBuildDurationSec(zoneId, (z.level || 0) + 1, getNextZoneUpgradeCost(zoneId));
 }
 
 export function canUpgradeZone(zoneId) {
@@ -632,7 +807,7 @@ export function startZoneUpgrade(zoneId) {
   playSfx('build_work');
   pushFloatingFeedback({
     text: `${L(cfg.ru, cfg.en)} → ${L('Ур.', 'Lvl')} ${check.nextLevel}`,
-    subtext: `${durationSec} ${L('сек', 's')}`,
+    subtext: formatBuildTimeShort(durationSec),
     color: '#fbbf24'
   });
   emitEvent('zones_changed', { zoneId });
@@ -682,6 +857,7 @@ export function getActiveShiftStatus(roleId) {
   const breakKind = isHired ? worker.breakKind || null : null;
   const breakRemainingSec = isHired && breakKind ? Math.max(0, worker.breakRemainingSec || 0) : 0;
   const isOnBreak = isHired && Boolean(breakKind) && breakRemainingSec > 0;
+  const breakArrived = Boolean(isOnBreak && (worker.breakArrived || breakKind === 'handover'));
   return {
     roleId,
     shiftKey,
@@ -691,8 +867,19 @@ export function getActiveShiftStatus(roleId) {
     isOnBreak,
     breakKind,
     breakRemainingSec,
+    breakArrived,
     isAvailable: isHired && !isOnBreak
   };
+}
+
+export function markStaffArrivedAtBreak(roleId, shiftKey = null) {
+  const key = shiftKey || getCurrentShiftKey();
+  const slot = getShiftWorker(roleId, key);
+  if (!slot || !slot.breakKind || (slot.breakRemainingSec || 0) <= 0) return false;
+  if (slot.breakArrived) return true;
+  slot.breakArrived = true;
+  emitEvent('staff_changed', { roleId, shiftKey: key, arrived: true });
+  return true;
 }
 
 export function getBreakReasonLabel(breakKind) {
@@ -821,9 +1008,10 @@ export function calculateZonesValuation() {
   for (const z of Object.values(getState().zones)) {
     total += Math.round((z.investedCost || 0) * CONFIG.ECONOMY.ZONE_VALUATION_FACTOR);
   }
-  for (const [sectorId, owned] of Object.entries(getState().landSectors || {})) {
-    if (owned && CONFIG.LAND_SECTORS[sectorId]) {
-      total += Math.round(CONFIG.LAND_SECTORS[sectorId].cost * priceScale * 0.9);
+  for (const [id, st] of Object.entries(getState().buildSlots || {})) {
+    const sc = CONFIG.BUILD_SLOTS[id];
+    if (sc && (sc.lotCost || 0) > 0 && st?.owned) {
+      total += Math.round(sc.lotCost * priceScale * 0.9);
     }
   }
   return total;
@@ -849,6 +1037,8 @@ function triggerWorkerBreak(roleId, shiftSlot, breakKind, durationSec) {
   shiftSlot.breakKind = breakKind;
   shiftSlot.breakRemainingSec = durationSec;
   shiftSlot.breakTotalSec = durationSec;
+  shiftSlot.breakArrived = breakKind === 'handover' || isBackgroundSim();
+  shiftSlot.breakWalkSec = 0;
   const cfg = CONFIG.STAFF_ROLES[roleId];
   const reasonLabel = getBreakReasonLabel(breakKind);
   if (cfg) {
@@ -908,8 +1098,8 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
     }
   }
 
-  // 2. Придорожный Drive-Thru маркет и уникальная Фермерская пекарня
-  for (const shopZoneId of ['roadside_market', 'farmers_bazaar']) {
+  // 2. Придорожный Drive-Thru маркет, Фермерская пекарня и Уличное бистро
+  for (const shopZoneId of ['roadside_market', 'farmers_bazaar', 'street_bistro']) {
     const rMarket = getZoneState(shopZoneId);
     if (rMarket && rMarket.level >= 1 && !rMarket.isConstructing) {
       const cfg = CONFIG.ZONES[shopZoneId];
@@ -930,7 +1120,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
             state.plotOps.roadsideClientsToday = (state.plotOps.roadsideClientsToday || 0) + 1;
             const slotCfg = rMarket.slotId ? getSlotConfig(rMarket.slotId) : null;
             pushFloatingFeedback({
-              text: `+${formatNumber(revenue)} ₽ (${shopZoneId === 'farmers_bazaar' ? L('Пекарня', 'Bakery') : 'Drive-Thru'})`,
+              text: `+${formatNumber(revenue)} ₽ (${L(cfg.ru, cfg.en)})`,
               color: '#fbbf24',
               worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
             });
@@ -960,7 +1150,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
     }
   }
 
-  // 3. Пассивный доход уникальных городских объектов (Агро-база / Вертолётный VIP-терминал)
+  // 3. Пассивный доход уникальных и уличных коммерческих зданий локации
   const uniq = getCityUniqueBonuses();
   if (uniq.hourlyPassiveIncome > 0) {
     rt.passiveZoneAcc = (rt.passiveZoneAcc || 0) + uniq.hourlyPassiveIncome * fareScale * stepHours;
@@ -968,10 +1158,17 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
       const payout = Math.floor(rt.passiveZoneAcc);
       rt.passiveZoneAcc -= payout;
       adjustMoney(payout, 'roadside_income', { reason: 'unique_city_zone' });
-      const heli = getZoneState('heli_vip_pad');
-      const trac = getZoneState('tractor_garage');
-      if (heli && heli.level >= 1) heli.todayRevenue = (heli.todayRevenue || 0) + payout;
-      else if (trac && trac.level >= 1) trac.todayRevenue = (trac.todayRevenue || 0) + payout;
+      const passiveIds = [
+        'aero_express', 'heli_vip_pad', 'resort_pier', 'vip_auto_spa',
+        'street_boutique', 'ev_supercharger', 'cargo_hub', 'eco_glamping', 'tractor_garage'
+      ];
+      for (const pid of passiveIds) {
+        const pz = getZoneState(pid);
+        if (pz && pz.level >= 1) {
+          pz.todayRevenue = (pz.todayRevenue || 0) + payout;
+          break;
+        }
+      }
     }
   }
 }
@@ -1031,10 +1228,20 @@ export function tickBuildings(dtSec, dtGameHours) {
     }
 
     if (activeSlot.breakKind) {
-      activeSlot.breakRemainingSec -= dtSec;
+      if (!activeSlot.breakArrived && !isBg && activeSlot.breakKind !== 'handover') {
+        activeSlot.breakWalkSec = (activeSlot.breakWalkSec || 0) + dtSec;
+        if (activeSlot.breakWalkSec >= 20) {
+          activeSlot.breakArrived = true;
+        }
+      }
+      if (activeSlot.breakArrived || isBg || activeSlot.breakKind === 'handover') {
+        activeSlot.breakRemainingSec -= dtSec;
+      }
       if (activeSlot.breakRemainingSec <= 0) {
         activeSlot.breakKind = null;
         activeSlot.breakRemainingSec = 0;
+        activeSlot.breakArrived = false;
+        activeSlot.breakWalkSec = 0;
         activeSlot.nextBreakInSec = randomRange(42, 75) * breakGapMult;
         emitEvent('staff_changed', { roleId, returned: true });
       }
@@ -1084,4 +1291,184 @@ export function tickBuildings(dtSec, dtGameHours) {
 
   // 3. Придорожные бизнесы (Клиентская АЗС и Drive-Thru)
   tickRoadsideBusinesses(dtSec, dtGameHours);
+
+  // 4. Периодические интерактивные события зданий (макс. 2 активных, без спама)
+  if (!isBg && !state.runtime?.activeMiniGame && !state.runtime?.tutorialOpen) {
+    state.buildingEvents = state.buildingEvents || {};
+    for (const evZoneId of Object.keys(state.buildingEvents)) {
+      const z = state.zones?.[evZoneId];
+      if (!z || (z.level || 0) < 1 || z.isConstructing || z.isBroken) {
+        delete state.buildingEvents[evZoneId];
+      }
+    }
+    const activeCount = Object.keys(state.buildingEvents).length;
+    if (activeCount < 2) {
+      rt.buildingEventAcc = (rt.buildingEventAcc ?? 35) - dtSec;
+      if (rt.buildingEventAcc <= 0) {
+        rt.buildingEventAcc = randomRange(55, 95);
+        const candidates = Object.values(state.zones || {}).filter(
+          (z) =>
+            z &&
+            (z.level || 0) >= 1 &&
+            !z.isConstructing &&
+            !z.isBroken &&
+            !state.buildingEvents[z.id] &&
+            BUILDING_INTERACTION_MAP[z.id]
+        );
+        if (candidates.length > 0) {
+          const picked = candidates[Math.floor(Math.random() * candidates.length)];
+          const spec = BUILDING_INTERACTION_MAP[picked.id];
+          state.buildingEvents[picked.id] = {
+            zoneId: picked.id,
+            mode: spec.mode,
+            startedAtMs: Date.now()
+          };
+          const zCfg = getZoneConfig(picked.id);
+          pushFloatingFeedback({
+            text: `⚡ ${zCfg ? L(zCfg.ru, zCfg.en) : picked.id}`,
+            subtext: L(spec.eventTitleRu, spec.eventTitleEn),
+            color: '#fbbf24'
+          });
+          emitEvent('zones_changed', { buildingEventAdded: picked.id });
+        }
+      }
+    }
+  }
+}
+
+// --- ИНТЕРАКТИВНЫЕ СОБЫТИЯ И ДЕЙСТВИЯ ДЛЯ ВСЕХ 33 ЗДАНИЙ ---
+
+export const BUILDING_INTERACTION_MAP = Object.freeze({
+  fuel_station: { mode: 'wires', eventTitleRu: 'Проверка щитка ТРК', eventTitleEn: 'Pump Breaker Check', actionRu: 'Проверить контакты ТРК', actionEn: 'Check Pump Breakers', rewardBase: 1400, ratingBonus: 0.02 },
+  car_wash: { mode: 'pipes', eventTitleRu: 'Продувка магистрали', eventTitleEn: 'Flush Wash Pipes', actionRu: 'Промыть клапаны мойки', actionEn: 'Flush Wash Valves', rewardBase: 1300, ratingBonus: 0.02 },
+  workshop: { mode: 'hydraulics', eventTitleRu: 'Калибровка подъёмников', eventTitleEn: 'Calibrate Lifts', actionRu: 'Откалибровать подъёмник', actionEn: 'Calibrate Lift Pressure', rewardBase: 1600, ratingBonus: 0.02 },
+  tire_center: { mode: 'hydraulics', eventTitleRu: 'Балансировка пневмолинии', eventTitleEn: 'Air Line Balance', actionRu: 'Настроить давление стенда', actionEn: 'Tune Tire Pressures', rewardBase: 1500, ratingBonus: 0.02 },
+  roadside_fuel: { mode: 'hydraulics', eventTitleRu: 'Калибровка наливных колонок', eventTitleEn: 'Forecourt Pump Tune', actionRu: 'Сверить давление ТРК', actionEn: 'Calibrate Pumps', rewardBase: 1850, ratingBonus: 0.02 },
+
+  inflatable_fuel: { mode: 'blower_pump', eventTitleRu: 'Упало давление зазывалы', eventTitleEn: 'Blower Pressure Drop', actionRu: 'Подкачать надувную фигуру', actionEn: 'Pump Up Air-Dancer', rewardBase: 950, ratingBonus: 0.01 },
+  inflatable_shop: { mode: 'blower_pump', eventTitleRu: 'Подкачать турбину зазывалы', eventTitleEn: 'Refill Air-Dancer Fan', actionRu: 'Настроить турбину', actionEn: 'Tune Blower Fan', rewardBase: 950, ratingBonus: 0.01 },
+  inflatable_cafe: { mode: 'blower_pump', eventTitleRu: 'Стабилизировать фигуру кафе', eventTitleEn: 'Stabilize Cafe Dancer', actionRu: 'Подкачать фигуру кафе', actionEn: 'Pump Cafe Dancer', rewardBase: 950, ratingBonus: 0.01 },
+
+  ev_supercharger: { mode: 'voltage_grid', eventTitleRu: 'Пиковая нагрузка EV-сети', eventTitleEn: 'EV Grid Load Spike', actionRu: 'Балансировать щит EV', actionEn: 'Balance EV Grid', rewardBase: 2600, ratingBonus: 0.02 },
+  logistics_depot: { mode: 'voltage_grid', eventTitleRu: 'Сбой питания складских рамп', eventTitleEn: 'Depot Power Rebalance', actionRu: 'Переключить рубильники', actionEn: 'Rebalance Depot Grid', rewardBase: 1750, ratingBonus: 0.02 },
+  city_billboard_hub: { mode: 'voltage_grid', eventTitleRu: 'Сбой контроллера LED-экрана', eventTitleEn: 'LED Billboard Power Check', actionRu: 'Настроить питание щита', actionEn: 'Balance LED Load', rewardBase: 2400, ratingBonus: 0.02 },
+  dispatch_hub: { mode: 'voltage_grid', eventTitleRu: 'Перегрузка серверной рации', eventTitleEn: 'Radio Server Surge', actionRu: 'Балансировать узлы связи', actionEn: 'Balance Server Rack', rewardBase: 2100, ratingBonus: 0.02 },
+
+  driver_cafe: { mode: 'barista_order', eventTitleRu: 'Час пик на раздаче кафе', eventTitleEn: 'Cafe Rush Order', actionRu: 'Собрать ланч-бокс', actionEn: 'Prepare Lunch Order', rewardBase: 1450, ratingBonus: 0.02 },
+  street_bistro: { mode: 'barista_order', eventTitleRu: 'Срочный заказ авто-окна', eventTitleEn: 'Drive-Thru Rush Order', actionRu: 'Выдать заказ бистро', actionEn: 'Serve Bistro Order', rewardBase: 1750, ratingBonus: 0.02 },
+  roadside_market: { mode: 'barista_order', eventTitleRu: 'Очередь на кассе маркета', eventTitleEn: 'Market Checkout Wave', actionRu: 'Собрать покупку гостя', actionEn: 'Pack Guest Order', rewardBase: 1650, ratingBonus: 0.02 },
+  farmers_bazaar: { mode: 'barista_order', eventTitleRu: 'Свежая выпечка на прилавок', eventTitleEn: 'Bakery Counter Rush', actionRu: 'Укомплектовать корзину', actionEn: 'Fill Bakery Basket', rewardBase: 1800, ratingBonus: 0.02 },
+  eco_glamping: { mode: 'barista_order', eventTitleRu: 'Завтрак для гостей кемпинга', eventTitleEn: 'Glamping Breakfast Pack', actionRu: 'Собрать набор туриста', actionEn: 'Prepare Guest Basket', rewardBase: 1600, ratingBonus: 0.02 },
+  resort_pier: { mode: 'barista_order', eventTitleRu: 'VIP-кейтеринг к причалу', eventTitleEn: 'Pier Yacht Catering', actionRu: 'Собрать курортный сет', actionEn: 'Prepare Pier Set', rewardBase: 2700, ratingBonus: 0.02 },
+
+  cargo_hub: { mode: 'cargo_sort', eventTitleRu: 'Сортировка паллет контейнеров', eventTitleEn: 'Container Pallet Sort', actionRu: 'Отобрать срочный груз', actionEn: 'Sort Priority Crates', rewardBase: 2200, ratingBonus: 0.02 },
+  street_boutique: { mode: 'cargo_sort', eventTitleRu: 'Ревизия витрин бутика', eventTitleEn: 'Boutique Display Check', actionRu: 'Разложить VIP-товары', actionEn: 'Sort Retail Items', rewardBase: 2600, ratingBonus: 0.02 },
+  car_showroom: { mode: 'cargo_sort', eventTitleRu: 'Приёмка партии новых авто', eventTitleEn: 'New Fleet Inspection', actionRu: 'Проверить чек-лист шоурума', actionEn: 'Inspect Arrivals', rewardBase: 2100, ratingBonus: 0.02 },
+  vip_auto_spa: { mode: 'cargo_sort', eventTitleRu: 'Контроль полировки VIP-бокса', eventTitleEn: 'Detailing Defect Check', actionRu: 'Проверить детейлинг-карту', actionEn: 'Inspect Detailing Pad', rewardBase: 2800, ratingBonus: 0.02 },
+  station_kiosk: { mode: 'cargo_sort', eventTitleRu: 'Выкладка товаров на витрину', eventTitleEn: 'Kiosk Shelf Restock', actionRu: 'Разобрать поставку киоска', actionEn: 'Sort Kiosk Stock', rewardBase: 1850, ratingBonus: 0.02 },
+  tractor_garage: { mode: 'cargo_sort', eventTitleRu: 'Проверка инвентаря мехдвора', eventTitleEn: 'Tractor Yard Inventory', actionRu: 'Отобрать детали мехдвора', actionEn: 'Sort Farm Tools', rewardBase: 1500, ratingBonus: 0.02 },
+  towing_depot: { mode: 'cargo_sort', eventTitleRu: 'Комплектация эвакуатора', eventTitleEn: 'Tow Rig Gear Check', actionRu: 'Проверить стропы и лебёдку', actionEn: 'Inspect Tow Rig Gear', rewardBase: 1750, ratingBonus: 0.02 },
+  parking_canopy: { mode: 'cargo_sort', eventTitleRu: 'Разметка и порядок на перроне', eventTitleEn: 'Terminal Bay Check', actionRu: 'Проверить места стоянки', actionEn: 'Inspect Terminal Bays', rewardBase: 1400, ratingBonus: 0.02 },
+
+  med_station: { mode: 'doc_stamp', eventTitleRu: 'Предрейсовые путёвки врачей', eventTitleEn: 'Pre-Trip Med Sign-Off', actionRu: 'Подписать медосмотр', actionEn: 'Stamp Med Clearance', rewardBase: 1650, ratingBonus: 0.03 },
+  park_hq: { mode: 'doc_stamp', eventTitleRu: 'Согласование договора УК', eventTitleEn: 'Legal Contract Sign-Off', actionRu: 'Утвердить пакет УК', actionEn: 'Sign Legal Brief', rewardBase: 2200, ratingBonus: 0.02 },
+  business_lounge: { mode: 'doc_stamp', eventTitleRu: 'Оформление VIP-делегации', eventTitleEn: 'Corporate Lounge Pass', actionRu: 'Подписать VIP-пропуск', actionEn: 'Approve VIP Pass', rewardBase: 3100, ratingBonus: 0.02 },
+  aero_express: { mode: 'doc_stamp', eventTitleRu: 'Таможенный слот терминала', eventTitleEn: 'Airport Gate Clearance', actionRu: 'Заверить рейсовый слот', actionEn: 'Stamp Aero Gate Pass', rewardBase: 3800, ratingBonus: 0.03 },
+  heli_vip_pad: { mode: 'doc_stamp', eventTitleRu: 'Полётное разрешение КДП', eventTitleEn: 'Flight Plan Clearance', actionRu: 'Подписать план вылета 🚁', actionEn: 'Clear Flight Plan 🚁', rewardBase: 3500, ratingBonus: 0.03 },
+  training_academy: { mode: 'doc_stamp', eventTitleRu: 'Выдача дипломов водителей', eventTitleEn: 'Driver License Sign-Off', actionRu: 'Утвердить экзамен', actionEn: 'Sign Exam Protocol', rewardBase: 1850, ratingBonus: 0.03 },
+  promo_plaza: { mode: 'doc_stamp', eventTitleRu: 'Медиа-ордер рекламной кампании', eventTitleEn: 'Promo Campaign Approval', actionRu: 'Подписать медиа-план', actionEn: 'Approve Promo Order', rewardBase: 1700, ratingBonus: 0.02 }
+});
+
+export function getBuildingInteractionSpec(zoneId) {
+  return BUILDING_INTERACTION_MAP[zoneId] || null;
+}
+
+export function getActiveBuildingEvent(zoneId) {
+  return getState().buildingEvents?.[zoneId] || null;
+}
+
+export function getBuildingActionCooldownRemainingHours(zoneId) {
+  const until = getState().buildingActionCooldowns?.[zoneId] || 0;
+  return Math.max(0, until - getTotalGameHoursElapsed());
+}
+
+export function openBuildingInteraction(zoneId, { onDemand = false } = {}) {
+  const state = getState();
+  const z = getZoneState(zoneId);
+  const cfg = getZoneConfig(zoneId);
+  const spec = getBuildingInteractionSpec(zoneId);
+  if (!z || !cfg || !spec) return { ok: false, reason: L('Здание не найдено', 'Building not found') };
+  if ((z.level || 0) < 1 || z.isConstructing) {
+    return { ok: false, reason: L('Здание ещё строится', 'Building not ready') };
+  }
+  if (z.isBroken) {
+    openStationRepairMiniGame(zoneId);
+    return { ok: true };
+  }
+  const activeEv = getActiveBuildingEvent(zoneId);
+  if (!activeEv && onDemand) {
+    const cd = getBuildingActionCooldownRemainingHours(zoneId);
+    if (cd > 0.05) {
+      return {
+        ok: false,
+        reason: L(`Будет доступно через ${cd.toFixed(1)} ч`, `Available in ${cd.toFixed(1)} h`)
+      };
+    }
+  }
+
+  const isLegacyRepairUi = spec.mode === 'wires' || spec.mode === 'pipes' || spec.mode === 'hydraulics';
+  setActiveMiniGame({
+    kind: isLegacyRepairUi ? 'station_repair' : 'building_event',
+    mode: spec.mode,
+    zoneId,
+    zoneTitle: L(cfg.ru, cfg.en),
+    titleRu: activeEv ? spec.eventTitleRu : spec.actionRu,
+    titleEn: activeEv ? spec.eventTitleEn : spec.actionEn,
+    isBuildingEvent: true,
+    wasEvent: Boolean(activeEv)
+  });
+  playSfx('click');
+  return { ok: true };
+}
+
+export function completeBuildingInteraction(zoneId, { wasEvent = false } = {}) {
+  const state = getState();
+  const cfg = getZoneConfig(zoneId);
+  const spec = getBuildingInteractionSpec(zoneId);
+  if (!spec) return { ok: false, payout: 0 };
+
+  const hadActiveEvent = Boolean(state.buildingEvents?.[zoneId]);
+  if (state.buildingEvents && zoneId in state.buildingEvents) {
+    delete state.buildingEvents[zoneId];
+  }
+
+  const mult = wasEvent || hadActiveEvent ? 1.0 : 0.45;
+  const payout = Math.max(250, Math.round((spec.rewardBase * getCityPriceScale() * mult) / 50) * 50);
+  adjustMoney(payout, 'bonus', { reason: 'building_interaction', zoneId });
+
+  if ((wasEvent || hadActiveEvent) && spec.ratingBonus > 0) {
+    state.parkRating = clamp(Math.round((state.parkRating + spec.ratingBonus) * 100) / 100, 1, 5);
+  }
+
+  state.buildingActionCooldowns = state.buildingActionCooldowns || {};
+  state.buildingActionCooldowns[zoneId] = getTotalGameHoursElapsed() + 3.0;
+
+  const z = getZoneState(zoneId);
+  if (z) {
+    z.totalServed = (z.totalServed || 0) + 1;
+    z.todayRevenue = (z.todayRevenue || 0) + payout;
+  }
+
+  if (state.runtime.activeMiniGame?.zoneId === zoneId) {
+    setActiveMiniGame(null);
+  }
+
+  playSfx('service_done');
+  pushFloatingFeedback({
+    text: `+${formatNumber(payout)} ₽`,
+    subtext: cfg ? L(cfg.ru, cfg.en) : zoneId,
+    color: '#4ade80'
+  });
+  emitEvent('zones_changed', { zoneId, interactionCompleted: true });
+  return { ok: true, payout };
 }

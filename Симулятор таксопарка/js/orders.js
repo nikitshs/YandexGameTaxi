@@ -23,9 +23,11 @@ import {
   tickAggregatorTimers,
   adjustMoney,
   pushPassengerRating,
+  applyDirectRatingPenalty,
   incrementDailyTripCounters,
   pushFloatingFeedback,
-  emitEvent
+  emitEvent,
+  computeOverallCondition
 } from './state.js';
 import { L, getLang } from './i18n.js';
 import {
@@ -39,16 +41,20 @@ import { getTotalRevenueMultiplier, formatRubles } from './economy.js';
 import {
   checkCarReadyForTrip,
   isElectricCar,
+  isHelicopter,
   evaluateTireSeasonFit,
   applyTripStepWearToCar,
-  doesCarNeedBaseService
+  doesCarNeedBaseService,
+  getAccidentRepairDurationSec
 } from './cars.js';
 import {
   getDriverAssignedToCar,
   isDriverTired,
   getDriverSpeedFactor,
   isDriverAvailableForDispatch,
-  getDriverBreakLabel
+  getDriverBreakLabel,
+  calculateDriverAccidentChance,
+  isDriverAccidentProne
 } from './drivers.js';
 import {
   getZoneLevel,
@@ -132,14 +138,23 @@ export function isAutoDispatchActive() {
   return st.isAvailable && getState().settings.autoAssignOrders !== false;
 }
 
-export function estimateOrderDurationSec(distanceKm, speedFactor = 1.14) {
+export function estimateOrderDurationSec(distanceKm, speedFactor = 1.14, isHeli = false) {
   const baseSec = CONFIG.ORDERS.BASE_TRIP_SEC || 4.0;
-  const raw = (baseSec + distanceKm * CONFIG.ORDERS.REAL_SEC_PER_KM) / Math.max(0.5, speedFactor);
-  return Math.max(8.0, Math.round(raw * 10) / 10);
+  const raw = ((baseSec + distanceKm * CONFIG.ORDERS.REAL_SEC_PER_KM) / Math.max(0.5, speedFactor)) * (isHeli ? 0.62 : 1.0);
+  return Math.max(7.5, Math.round(raw * 10) / 10);
 }
 
 export function canCarTakeOrderClass(car, order) {
   if (!car || !order) return { allowed: false, reason: L('Некорректные данные', 'Invalid data') };
+
+  if (order.orderClass === 'heli') {
+    return isHelicopter(car)
+      ? { allowed: true, reason: '' }
+      : { allowed: false, reason: L('Для Авиа VIP заказа нужен вертолёт 🚁', 'Heli VIP order requires a helicopter 🚁') };
+  }
+  if (isHelicopter(car)) {
+    return { allowed: false, reason: L('Вертолёт выполняет только Авиа VIP заказы 🚁', 'Helicopter only takes Heli VIP orders 🚁') };
+  }
 
   if (order.isVip) {
     if (!['comfort', 'business', 'electro'].includes(car.class)) {
@@ -267,6 +282,7 @@ function pickSpawnOrderClass() {
     if (ownedClasses.has('comfort')) pool.push('comfort', 'comfort', 'comfort_plus');
     if (ownedClasses.has('electro')) pool.push('electro', 'electro', 'comfort_plus');
     if (ownedClasses.has('business')) pool.push('business', 'business');
+    if (ownedClasses.has('heli')) pool.push('heli', 'heli');
     if (pool.length > 0) return pool[randomInt(0, pool.length - 1)];
   }
 
@@ -277,6 +293,7 @@ function pickSpawnOrderClass() {
 
   const weighted = entries.map((e) => {
     let w = e.weight;
+    if (e.id === 'heli' && !ownedClasses.has('heli')) w = 0;
     if (evClassMults[e.id]) w *= evClassMults[e.id];
     if (localClassMults[e.id]) w *= localClassMults[e.id];
     if (promoFocus !== 'balanced' && (promoFocus === e.id || (promoFocus === 'comfort' && e.id === 'comfort_plus'))) {
@@ -333,25 +350,30 @@ export function spawnSingleOrder({ silent = false } = {}) {
 
   const distanceKm = Math.max(2.0, Math.round(randomRange(clsCfg.minKm, clsCfg.maxKm) * season.distanceMultiplier * 10) / 10);
 
-  const canBeVip = isVipUnlocked() && ['comfort_plus', 'business', 'electro'].includes(orderClass);
+  const isHeliOrder = orderClass === 'heli';
+  const canBeVip = isHeliOrder || (isVipUnlocked() && ['comfort_plus', 'business', 'electro'].includes(orderClass));
   const vipChance = CONFIG.ORDERS.RATING.VIP_BASE_CHANCE + mkt.vipExtraChance + hubVipBonus + contractVipBonus;
-  const isVip = canBeVip && Math.random() < vipChance;
+  const isVip = isHeliOrder || (canBeVip && Math.random() < vipChance);
 
   const dispShift = getActiveShiftStatus('dispatcher');
   const dispLvl = dispShift.isAvailable ? dispShift.level : 0;
   const dispBonus = 1 + (CONFIG.STAFF_ROLES.dispatcher.fareBonus[dispLvl] || 0);
   const highClsBonus =
-    ['comfort', 'comfort_plus', 'business'].includes(orderClass) ? 1 + (uniq.fareBonusHighClass || 0) : 1.0;
+    ['comfort', 'comfort_plus', 'business', 'heli'].includes(orderClass) ? 1 + (uniq.fareBonusHighClass || 0) : 1.0;
   const tariffMult = getClassFarePriceMultiplier(orderClass);
   const timeMult = getTimeFareMultiplier();
   const ratingMult = getParkRatingFareMultiplier();
-  const vipMult = isVip ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0;
+  const vipMult = isVip && !isHeliOrder ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0;
 
   const rawFare = ((clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm) * getCityFareScale();
   const baseFare = Math.round(rawFare * tariffMult * dispBonus * highClsBonus * timeMult * ratingMult * vipMult);
 
-  const fromArr = getLang() === 'en' ? CONFIG.ORDERS.STREETS_FROM_EN : CONFIG.ORDERS.STREETS_FROM_RU;
-  const toArr = getLang() === 'en' ? CONFIG.ORDERS.STREETS_TO_EN : CONFIG.ORDERS.STREETS_TO_RU;
+  const fromArr = isHeliOrder
+    ? (getLang() === 'en' ? CONFIG.ORDERS.HELI_POINTS_EN : CONFIG.ORDERS.HELI_POINTS_RU)
+    : (getLang() === 'en' ? CONFIG.ORDERS.STREETS_FROM_EN : CONFIG.ORDERS.STREETS_FROM_RU);
+  const toArr = isHeliOrder
+    ? (getLang() === 'en' ? CONFIG.ORDERS.HELI_POINTS_EN : CONFIG.ORDERS.HELI_POINTS_RU)
+    : (getLang() === 'en' ? CONFIG.ORDERS.STREETS_TO_EN : CONFIG.ORDERS.STREETS_TO_RU);
   const fromIdx = randomInt(0, fromArr.length - 1);
   let toIdx = randomInt(0, toArr.length - 1);
   if (fromArr[fromIdx] === toArr[toIdx]) toIdx = (toIdx + 1) % toArr.length;
@@ -368,6 +390,7 @@ export function spawnSingleOrder({ silent = false } = {}) {
     id: generateId('ord'),
     orderClass,
     isVip,
+    isHeli: isHeliOrder,
     from: fromArr[fromIdx],
     to: toArr[toIdx],
     distanceKm,
@@ -396,7 +419,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
 
   const speedFactor = getDriverSpeedFactor(driver) * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
   const isManualRide = Boolean(driver.isPlayer);
-  const durationSec = isManualRide ? 10.0 : estimateOrderDurationSec(order.distanceKm, speedFactor);
+  const durationSec = isManualRide ? 10.0 : estimateOrderDurationSec(order.distanceKm, speedFactor, Boolean(order.isHeli || isHelicopter(car)));
   const startedAlreadyOut = Boolean(!isManualRide && car.inCity);
   const rideMode = isManualRide ? pickNextRideMiniGameMode(state.runtime.lastRideMiniGameMode) : null;
   if (isManualRide && rideMode) {
@@ -530,10 +553,12 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown,
     reasons.push(L('шум мотора', 'engine rattle'));
   }
 
-  const tireFit = evaluateTireSeasonFit(car.tires.type);
-  if (tireFit.wrongSeason) {
-    score -= r.PENALTY_WRONG_SEASON_TIRES;
-    reasons.push(L('шины не по сезону', 'wrong season tires'));
+  if (!isHelicopter(car)) {
+    const tireFit = evaluateTireSeasonFit(car.tires.type);
+    if (tireFit.wrongSeason) {
+      score -= r.PENALTY_WRONG_SEASON_TIRES;
+      reasons.push(L('шины не по сезону', 'wrong season tires'));
+    }
   }
 
   score += r.POLITENESS_FACTOR * ((driverSnapshot.politeness - 3) / 2);
@@ -569,6 +594,63 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown,
   return { score: Math.round(finalScore * 10) / 10, reasons };
 }
 
+export function applyDriverAccidentToCar(car, liveDriver, { silent = false } = {}) {
+  if (!car || !liveDriver || isHelicopter(car) || liveDriver.isPlayer || liveDriver.isPilot) return null;
+  const state = getState();
+  const aCfg = CONFIG.ACCIDENTS;
+
+  liveDriver.accidentsCount = (liveDriver.accidentsCount || 0) + 1;
+  liveDriver.lastAccidentDay = state.gameTime?.day || 1;
+  liveDriver.rating = clamp(Math.round(((Number(liveDriver.rating) || 3.8) - aCfg.DRIVER_RATING_PENALTY) * 100) / 100, 1.5, 5.0);
+
+  applyDirectRatingPenalty(aCfg.PARK_RATING_PENALTY);
+
+  const repairSec = getAccidentRepairDurationSec();
+  updateCar(car.id, (c) => {
+    c.parts.engine = Math.max(8, Math.round((c.parts.engine - aCfg.ENGINE_DROP) * 10) / 10);
+    c.parts.suspension = Math.max(8, Math.round((c.parts.suspension - aCfg.SUSP_DROP) * 10) / 10);
+    c.condition = computeOverallCondition(c.parts.engine, c.parts.suspension, c.tires?.condition ?? 100);
+    c.isBroken = true;
+    c.accidentBreakdown = true;
+    c.accidentRepairSec = repairSec;
+    c.brokenSinceMs = Date.now();
+    c.status = 'idle';
+    c.inCity = false;
+    c.parkedAtHomeBay = false;
+  });
+
+  incrementDailyTripCounters({ broken: true });
+  state.lifetimeStats.accidentsTotal = (state.lifetimeStats.accidentsTotal || 0) + 1;
+
+  const shouldFire = isDriverAccidentProne(liveDriver);
+  const payload = {
+    driverId: liveDriver.id,
+    driverName: liveDriver.name,
+    carId: car.id,
+    carName: getCarDisplayName(car),
+    accidentsCount: liveDriver.accidentsCount,
+    driverRating: liveDriver.rating,
+    shouldFire,
+    repairSec
+  };
+
+  emitEvent('driver_accident', payload);
+  emitEvent('drivers_changed', { action: 'accident', driver: liveDriver });
+
+  if (!silent && !isBackgroundSim() && !state.runtime?.activeMiniGame) {
+    playSfx('breakdown');
+    pushFloatingFeedback({
+      text: L(`ДТП! ${liveDriver.name} (${liveDriver.rating.toFixed(2)}★)`, `CRASH! ${liveDriver.name} (${liveDriver.rating.toFixed(2)}★)`),
+      subtext: shouldFire
+        ? L('Водитель часто попадает в ДТП — увольте его! Машина → СТО', 'Dangerous driver — fire them! Car → Workshop')
+        : L(`Минус рейтинг парка · Ремонт СТО ${Math.ceil(repairSec / 60)}м`, `Park rating lost · ${Math.ceil(repairSec / 60)}m Workshop repair`),
+      color: '#ef4444',
+      critical: true
+    });
+  }
+  return payload;
+}
+
 function finalizeTrip(trip) {
   removeActiveTrip(trip.id);
   const state = getState();
@@ -596,6 +678,7 @@ function finalizeTrip(trip) {
       isBroken: true,
       tirePenaltyBreakdown: isTireLock,
       hardLockRealSec: isTireLock ? CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC : 0,
+      brokenSinceMs: Date.now(),
       status: 'idle',
       inCity: false,
       parkedAtHomeBay: false
@@ -615,7 +698,23 @@ function finalizeTrip(trip) {
     return;
   }
 
+  if (
+    !isHelicopter(car) &&
+    !trip.driverSnapshot.isPlayer &&
+    liveDriver &&
+    !state.runtime?.activeMiniGame &&
+    state.lifetimeStats.totalTripsCompleted >= CONFIG.INITIAL.NOVICE_TRIPS_COUNT
+  ) {
+    const bgScale = isBackgroundSim() ? CONFIG.NETWORK_SIM.BG_FINE_MULT : 1.0;
+    const accChance = calculateDriverAccidentChance(liveDriver, car, trip.driverSnapshot.wasTiredAtStart) * bgScale;
+    if (Math.random() < accChance) {
+      applyDriverAccidentToCar(car, liveDriver);
+      return;
+    }
+  }
+
   const stayInCityWithOperator =
+    !isHelicopter(car) &&
     !trip.driverSnapshot.isPlayer &&
     isAutoDispatchActive() &&
     !state.upkeepHalted &&
@@ -659,7 +758,7 @@ function finalizeTrip(trip) {
   incrementDailyTripCounters({
     broken: false,
     distanceKm: trip.order.distanceKm,
-    winterOnWinterTires: season.id === 'winter' && car.tires.type === 'winter'
+    winterOnWinterTires: season.id === 'winter' && !isHelicopter(car) && car.tires.type === 'winter'
   });
 
   checkAllAchievements();

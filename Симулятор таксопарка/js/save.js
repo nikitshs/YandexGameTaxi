@@ -141,7 +141,7 @@ export function migrateSaveData(raw) {
         plotOps: migrated.plotOps || {},
         playerDriver: migrated.playerDriver || {},
         usedCarMarket: migrated.usedCarMarket || { offers: [], nextRefreshTotalHours: 0 },
-        driverCandidates: migrated.driverCandidates || { list: [], nextRefreshTotalHours: 0 },
+        driverCandidates: migrated.driverCandidates || { list: [], nextRefreshTotalHours: 0, nextPilotAllowedTotalHours: 0 },
         raiseDemands: Array.isArray(migrated.raiseDemands) ? migrated.raiseDemands : [],
         orderSpawnTimerSec: Number(migrated.orderSpawnTimerSec) || 2.2,
         aggregatorBlockRemainingSec: Number(migrated.aggregatorBlockRemainingSec) || 0,

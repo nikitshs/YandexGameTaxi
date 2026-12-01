@@ -23,13 +23,24 @@ import {
   emitEvent
 } from './state.js';
 import { L, getLang, formatNumber } from './i18n.js';
-import { getTotalGameHoursElapsed } from './time.js';
-import { getCafeBonuses, getMedStationBonuses, getAcademyBonuses, getCityUniqueBonuses } from './buildings.js';
-import { checkCarReadyForTrip } from './cars.js';
+import { getTotalGameHoursElapsed, getCurrentSeasonConfig } from './time.js';
+import { getCafeBonuses, getMedStationBonuses, getAcademyBonuses, getCityUniqueBonuses, getZoneLevel } from './buildings.js';
+import { checkCarReadyForTrip, isHelicopter } from './cars.js';
 import { playSfx } from './audio.js';
 
 function randomInt(min, max) {
   return Math.floor(min + Math.random() * (max - min + 1));
+}
+
+function rollWeightedStat(weights) {
+  let total = 0;
+  for (let i = 0; i < weights.length; i += 1) total += weights[i];
+  let roll = Math.random() * total;
+  for (let i = 0; i < weights.length; i += 1) {
+    roll -= weights[i];
+    if (roll <= 0) return i + 1;
+  }
+  return weights.length;
 }
 
 function generateDriverName() {
@@ -49,25 +60,70 @@ export function calculateDriverEffectiveSalary(baseSalaryPerHour) {
   return Math.max(minFloor, Math.round(baseSalaryPerHour * (1 - cafe.salaryDiscountRatio)));
 }
 
+export function calculateDriverAccidentChance(driver, car = null, wasTired = false) {
+  if (!driver || driver.isPlayer || driver.isPilot || (car && isHelicopter(car))) return 0;
+  const aCfg = CONFIG.ACCIDENTS;
+  const rating = Number(driver.rating || 3.8);
+  const t = clamp((4.85 - rating) / (4.85 - 2.3), 0, 1);
+  let chance = aCfg.MIN_CHANCE + (aCfg.MAX_CHANCE - aCfg.MIN_CHANCE) * Math.pow(t, 1.45);
+  if ((driver.skill || 1) <= 1) chance += aCfg.CHEAP_DRIVER_BONUS;
+  if (wasTired) chance += aCfg.TIRED_EXTRA_CHANCE;
+  if (car && !isHelicopter(car)) {
+    const reqTire = getCurrentSeasonConfig().requiredTire;
+    if (car.tires?.type !== reqTire) chance += aCfg.WRONG_TIRE_EXTRA_CHANCE;
+  }
+  return clamp(chance, aCfg.MIN_CHANCE, aCfg.MAX_CAPPED_CHANCE);
+}
+
+export function isDriverAccidentProne(driver) {
+  if (!driver || driver.isPlayer || driver.isPilot) return false;
+  const acc = driver.accidentsCount || 0;
+  const rating = Number(driver.rating || 3.8);
+  return acc >= 2 || (acc >= 1 && rating < 3.5) || rating < 2.95;
+}
+
 export function generateDriverCandidates() {
+  const state = getState();
   const dCfg = CONFIG.DRIVERS;
   const priceScale = getCityPriceScale();
+  const totalHours = getTotalGameHoursElapsed();
+  const hasHelipad = getZoneLevel('heli_vip_pad') >= 1;
+  const nextPilotAt = Number(state.driverCandidates?.nextPilotAllowedTotalHours) || 0;
+  const canSpawnPilot = hasHelipad && totalHours >= nextPilotAt;
   const list = [];
+  let spawnedPilot = false;
 
   for (let i = 0; i < dCfg.CANDIDATES_POOL_SIZE; i += 1) {
-    const skill = i === 0 ? 1 : randomInt(1, 5);
-    const politeness = randomInt(2, 5);
-    const speed = randomInt(1, 5);
+    const isPilot = canSpawnPilot && i === dCfg.CANDIDATES_POOL_SIZE - 1;
+    if (isPilot) spawnedPilot = true;
+
+    const skill = isPilot
+      ? rollWeightedStat([0, 28, 42, 22, 8])
+      : i === 0
+        ? 1
+        : rollWeightedStat([32, 35, 21, 9, 3]);
+    const politeness = isPilot
+      ? rollWeightedStat([0, 25, 42, 24, 9])
+      : i === 0
+        ? rollWeightedStat([20, 45, 25, 8, 2])
+        : rollWeightedStat([18, 36, 28, 13, 5]);
+    const speed = isPilot
+      ? rollWeightedStat([0, 25, 42, 24, 9])
+      : i === 0
+        ? rollWeightedStat([35, 38, 19, 6, 2])
+        : rollWeightedStat([26, 36, 24, 10, 4]);
     const staminaMax = randomInt(dCfg.STAMINA_HOURS_MIN, dCfg.STAMINA_HOURS_MAX);
 
     const statSum = skill + politeness + speed;
-    const baseSalary = Math.round((dCfg.BASE_HOURLY_SALARY + statSum * dCfg.SALARY_PER_STAT_POINT) * priceScale);
-    const hireCost = Math.round(skill * dCfg.HIRE_COST_PER_SKILL * priceScale / 100) * 100;
-    const rating = clamp(
-      Math.round((2.45 + skill * 0.36 + politeness * 0.16 + speed * 0.04 + (Math.random() * 0.45 - 0.25)) * 100) / 100,
-      2.3,
-      4.95
-    );
+    const baseSalary = Math.round((dCfg.BASE_HOURLY_SALARY + statSum * dCfg.SALARY_PER_STAT_POINT) * priceScale * (isPilot ? 1.55 : 1.0));
+    const hireCost = Math.round((skill * dCfg.HIRE_COST_PER_SKILL * priceScale * (isPilot ? 1.6 : 1.0)) / 100) * 100;
+    const rating = isPilot
+      ? clamp(Math.round((3.75 + skill * 0.22 + politeness * 0.06 + (Math.random() * 0.2 - 0.1)) * 100) / 100, 3.7, 4.96)
+      : clamp(
+          Math.round((2.45 + skill * 0.36 + politeness * 0.16 + speed * 0.04 + (Math.random() * 0.45 - 0.25)) * 100) / 100,
+          2.3,
+          4.95
+        );
 
     list.push({
       id: generateId('cand'),
@@ -78,20 +134,49 @@ export function generateDriverCandidates() {
       rating,
       staminaMax,
       baseSalaryPerHour: baseSalary,
-      hireCost
+      hireCost,
+      isPilot
     });
   }
 
-  setDriverCandidates(list, getTotalGameHoursElapsed() + dCfg.CANDIDATES_REFRESH_HOURS);
+  const nextPilotAllowed = spawnedPilot ? totalHours + dCfg.PILOT_COOLDOWN_HOURS : nextPilotAt;
+  setDriverCandidates(list, totalHours + dCfg.CANDIDATES_REFRESH_HOURS, nextPilotAllowed);
   return list;
 }
 
 export function ensureDriverCandidatesPopulated() {
   const state = getState();
   const totalHours = getTotalGameHoursElapsed();
-  if (state.driverCandidates.list.length === 0 || totalHours >= state.driverCandidates.nextRefreshTotalHours) {
+  const noInitialPoolYet = state.driverCandidates.list.length === 0 && !state.driverCandidates.nextRefreshTotalHours;
+  if (noInitialPoolYet || totalHours >= state.driverCandidates.nextRefreshTotalHours) {
     generateDriverCandidates();
   }
+}
+
+export function canRefreshDriverCandidates() {
+  const state = getState();
+  const cost = CONFIG.DRIVERS.CANDIDATES_MANUAL_REFRESH_COST;
+  if (state.money < cost) {
+    return {
+      ok: false,
+      cost,
+      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`)
+    };
+  }
+  return { ok: true, cost, reason: '' };
+}
+
+export function refreshDriverCandidatesPaid() {
+  const check = canRefreshDriverCandidates();
+  if (!check.ok) return check;
+  adjustMoney(-check.cost, 'driver_salaries', { reason: 'refresh_driver_candidates' });
+  const list = generateDriverCandidates();
+  playSfx('click');
+  pushFloatingFeedback({
+    text: L('Список кандидатов обновлён', 'Candidate list refreshed'),
+    color: '#38bdf8'
+  });
+  return { ok: true, list };
 }
 
 export function canHireCandidate(candidateId) {
@@ -124,6 +209,8 @@ export function hireDriverCandidate(candidateId) {
     rating: cand.rating ?? clamp(Math.round((2.5 + cand.skill * 0.38 + cand.politeness * 0.14) * 100) / 100, 2.5, 4.95),
     tripsCompleted: 0,
     finesCount: 0,
+    accidentsCount: 0,
+    lastAccidentDay: 0,
     tipsEarned: 0,
     baseStaminaMax: cand.staminaMax,
     staminaMax: effectiveStaminaMax,
@@ -138,6 +225,7 @@ export function hireDriverCandidate(candidateId) {
     baseSalaryPerHour: cand.baseSalaryPerHour,
     salaryPerHour: calculateDriverEffectiveSalary(cand.baseSalaryPerHour),
     salaryFractionAcc: 0,
+    isPilot: Boolean(cand.isPilot),
     assignedCarId: null,
     status: 'idle'
   };
@@ -146,8 +234,12 @@ export function hireDriverCandidate(candidateId) {
 
   const state = getState();
   const freeCar =
-    state.cars.find((c) => !getDriverAssignedToCar(c.id, false) && !(state.playerDriver.isOnLine && state.playerDriver.assignedCarId === c.id)) ||
-    (state.cars.length === 1 ? state.cars[0] : null);
+    state.cars.find(
+      (c) =>
+        Boolean(driver.isPilot) === isHelicopter(c) &&
+        !getDriverAssignedToCar(c.id, false) &&
+        !(state.playerDriver.isOnLine && state.playerDriver.assignedCarId === c.id)
+    ) || null;
 
   if (freeCar) {
     assignDriverToCar(driver.id, freeCar.id);
@@ -243,6 +335,14 @@ export function assignDriverToCar(driverId, carIdOrNull) {
 
   const car = getCarById(carIdOrNull);
   if (!car) return { ok: false, reason: L('Авто не найдено', 'Car not found') };
+  if (Boolean(driver.isPilot) !== isHelicopter(car)) {
+    return {
+      ok: false,
+      reason: isHelicopter(car)
+        ? L('Вертолётом может управлять только Пилот 🚁', 'Helicopters require a licensed Pilot 🚁')
+        : L('Пилот 🚁 управляет только вертолётами', 'Pilots only operate helicopters 🚁')
+    };
+  }
 
   for (const other of state.drivers) {
     if (other.id !== driverId && other.assignedCarId === carIdOrNull) {
@@ -269,7 +369,7 @@ export function assignDriverToCar(driverId, carIdOrNull) {
 
 export function autoAssignDriversToCars() {
   const state = getState();
-  const classPriority = { business: 4, electro: 3, comfort: 2, economy: 1 };
+  const classPriority = { heli: 5, business: 4, electro: 3, comfort: 2, economy: 1 };
   const availableCars = state.cars
     .filter((c) => !c.isBroken)
     .filter((c) => !(state.playerDriver.isOnLine && state.playerDriver.assignedCarId === c.id))
@@ -283,8 +383,9 @@ export function autoAssignDriversToCars() {
   for (const car of availableCars) {
     const existing = state.drivers.find((d) => d.assignedCarId === car.id && d.status !== 'resting');
     if (existing) continue;
-    const nextDriver = freeDrivers.shift();
-    if (!nextDriver) break;
+    const drvIdx = freeDrivers.findIndex((d) => Boolean(d.isPilot) === isHelicopter(car));
+    if (drvIdx === -1) continue;
+    const [nextDriver] = freeDrivers.splice(drvIdx, 1);
     if (assignDriverToCar(nextDriver.id, car.id).ok) assignedCount += 1;
   }
 
@@ -307,7 +408,8 @@ export function togglePlayerDriverOnLine(preferredCarId = null) {
     const vacatedCarId = pd.assignedCarId;
     setPlayerDriverState({ isOnLine: false, assignedCarId: null, status: 'idle' });
     if (vacatedCarId) {
-      const idleDrv = state.drivers.find((d) => !d.assignedCarId && d.status !== 'resting');
+      const vacCar = getCarById(vacatedCarId);
+      const idleDrv = state.drivers.find((d) => !d.assignedCarId && d.status !== 'resting' && (!vacCar || Boolean(d.isPilot) === isHelicopter(vacCar)));
       if (idleDrv) assignDriverToCar(idleDrv.id, vacatedCarId);
     }
     playSfx('click');
@@ -317,11 +419,14 @@ export function togglePlayerDriverOnLine(preferredCarId = null) {
   let targetCar = preferredCarId ? getCarById(preferredCarId) : null;
   if (!targetCar) {
     targetCar =
-      state.cars.find((c) => checkCarReadyForTrip(c).ready && !getDriverAssignedToCar(c.id, false)) ||
-      state.cars.find((c) => checkCarReadyForTrip(c).ready) ||
-      state.cars[0];
+      state.cars.find((c) => !isHelicopter(c) && checkCarReadyForTrip(c).ready && !getDriverAssignedToCar(c.id, false)) ||
+      state.cars.find((c) => !isHelicopter(c) && checkCarReadyForTrip(c).ready) ||
+      state.cars.find((c) => !isHelicopter(c));
   }
   if (!targetCar) return { ok: false, reason: L('Нет автомобилей', 'No cars in fleet') };
+  if (isHelicopter(targetCar)) {
+    return { ok: false, reason: L('Вертолётом управляет наёмный Пилот 🚁', 'Hire a Pilot to fly helicopters 🚁') };
+  }
 
   const readyCheck = checkCarReadyForTrip(targetCar);
   if (!readyCheck.ready) return { ok: false, reason: readyCheck.reason };
@@ -375,12 +480,24 @@ export function getDriverBreakLabel(driverObj) {
   if (isDriverOnActiveBreak(driverObj)) {
     const bCfg = CONFIG.DRIVERS.BREAKS?.[driverObj.breakKind] || CONFIG.STAFF_SHIFTS.BREAKS?.[driverObj.breakKind];
     const title = bCfg ? L(bCfg.ru, bCfg.en) : L('Перерыв', 'Break');
+    if (driverObj.breakArrived === false) {
+      return `${L('Идёт:', 'Walking:')} ${title}`;
+    }
     return `${title} (${Math.ceil(driverObj.breakRemainingSec)}с)`;
   }
   if (driverObj.pendingBreakKind) {
     return L('Едет на парковку', 'Returning to park');
   }
   return '';
+}
+
+export function markDriverArrivedAtBreak(driverId) {
+  const drv = getDriverById(driverId);
+  if (!drv || !isDriverOnActiveBreak(drv)) return false;
+  if (drv.breakArrived) return true;
+  drv.breakArrived = true;
+  emitEvent('drivers_changed', { action: 'break_arrived', driver: drv });
+  return true;
 }
 
 function isDriverCarStoppedAtParkingSpot(drv, state) {
@@ -496,7 +613,7 @@ export function tickDrivers(dtSec, dtGameHours) {
         drv.nextBreakInSec = randomInt(CONFIG.DRIVERS.BREAK_MIN_GAP_SEC || 65, CONFIG.DRIVERS.BREAK_MAX_GAP_SEC || 120) * breakGapMult;
         if (!drv.assignedCarId) {
           const freeCar = state.cars.find(
-            (c) => !c.isBroken && !getDriverAssignedToCar(c.id, true)
+            (c) => !c.isBroken && Boolean(drv.isPilot) === isHelicopter(c) && !getDriverAssignedToCar(c.id, true)
           );
           if (freeCar) drv.assignedCarId = freeCar.id;
         }
@@ -506,16 +623,26 @@ export function tickDrivers(dtSec, dtGameHours) {
       continue;
     }
 
-    // 2. Активный короткий перерыв (обед, перекур, туалет) — идёт ТОЛЬКО на парковочном месте
+    // 2. Активный короткий перерыв (обед, перекур, туалет) — таймер запускается ТОЛЬКО после подхода к месту перерыва
     if (isDriverOnActiveBreak(drv)) {
-      drv.breakRemainingSec = Math.max(0, drv.breakRemainingSec - dtSec);
-      if (drv.breakKind === 'lunch') {
-        drv.currentStamina = clamp(drv.currentStamina + dtGameHours * 1.4, 0, drv.staminaMax);
+      if (!drv.breakArrived && !isBg) {
+        drv.breakWalkSec = (drv.breakWalkSec || 0) + dtSec;
+        if (drv.breakWalkSec >= 20) {
+          drv.breakArrived = true;
+        }
+      }
+      if (drv.breakArrived || isBg) {
+        drv.breakRemainingSec = Math.max(0, drv.breakRemainingSec - dtSec);
+        if (drv.breakKind === 'lunch') {
+          drv.currentStamina = clamp(drv.currentStamina + dtGameHours * 1.4, 0, drv.staminaMax);
+        }
       }
       if (drv.breakRemainingSec <= 0) {
         drv.breakKind = null;
         drv.breakRemainingSec = 0;
         drv.breakTotalSec = 0;
+        drv.breakArrived = false;
+        drv.breakWalkSec = 0;
         drv.nextBreakInSec = randomInt(CONFIG.DRIVERS.BREAK_MIN_GAP_SEC || 65, CONFIG.DRIVERS.BREAK_MAX_GAP_SEC || 120) * breakGapMult;
         emitEvent('drivers_changed', { action: 'break_done', driver: drv });
       }
@@ -543,6 +670,8 @@ export function tickDrivers(dtSec, dtGameHours) {
             drv.breakKind = kind;
             drv.breakTotalSec = dur;
             drv.breakRemainingSec = dur;
+            drv.breakArrived = isBackgroundSim();
+            drv.breakWalkSec = 0;
             if (kind === 'lunch') drv.lunchTakenToday = true;
           }
           emitEvent('drivers_changed', { action: 'break_started', driver: drv });
@@ -557,7 +686,7 @@ export function tickDrivers(dtSec, dtGameHours) {
     }
 
     if (!drv.assignedCarId) {
-      const freeCar = state.cars.find((c) => !c.isBroken && !getDriverAssignedToCar(c.id, true));
+      const freeCar = state.cars.find((c) => !c.isBroken && Boolean(drv.isPilot) === isHelicopter(c) && !getDriverAssignedToCar(c.id, true));
       if (freeCar && drv.currentStamina > 0) {
         drv.assignedCarId = freeCar.id;
         drv.status = 'working';

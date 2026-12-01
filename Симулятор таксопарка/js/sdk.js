@@ -23,6 +23,29 @@ let lastLeaderboardSubmitTs = 0;
 let authSuccessCallback = null;
 let catalogPriceMap = {};
 
+function withTimeout(promise, ms, fallback = null) {
+  let timerId = null;
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallback),
+    new Promise((resolve) => {
+      timerId = setTimeout(() => resolve(fallback), ms);
+    })
+  ]).finally(() => {
+    if (timerId !== null) clearTimeout(timerId);
+  });
+}
+
+function applyLocalModeAuthState(sdkAvailable = false) {
+  setAuthRuntimeState({
+    sdkAvailable,
+    isAuthorized: false,
+    playerName: L('Локальный режим', 'Local Mode'),
+    playerPhoto: '',
+    uniqueId: '',
+    cloudSyncState: 'local'
+  });
+}
+
 function checkPlayerAuthorized(playerInstance) {
   if (!playerInstance) return false;
   if (typeof playerInstance.isAuthorized === 'function') return Boolean(playerInstance.isAuthorized());
@@ -59,26 +82,23 @@ function extractPlayerProfile(playerInstance) {
 async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
   if (!ysdk || typeof ysdk.getPlayer !== 'function') {
     player = null;
-    setAuthRuntimeState({
-      sdkAvailable: Boolean(ysdk),
-      isAuthorized: false,
-      playerName: L('Локальный режим', 'Local Mode'),
-      playerPhoto: '',
-      uniqueId: '',
-      cloudSyncState: 'local'
-    });
+    applyLocalModeAuthState(Boolean(ysdk));
     return false;
   }
 
   try {
     if (requestProfileScopes) {
-      try {
-        player = await ysdk.getPlayer({ scopes: true });
-      } catch {
-        player = await ysdk.getPlayer({ scopes: false });
+      player = await withTimeout(ysdk.getPlayer({ scopes: true }), 2500, null);
+      if (!player) {
+        player = await withTimeout(ysdk.getPlayer({ scopes: false }), 2500, null);
       }
     } else {
-      player = await ysdk.getPlayer({ scopes: false });
+      player = await withTimeout(ysdk.getPlayer({ scopes: false }), 2500, null);
+    }
+
+    if (!player) {
+      applyLocalModeAuthState(true);
+      return false;
     }
 
     const profile = extractPlayerProfile(player);
@@ -90,6 +110,7 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
     return profile.isAuthorized;
   } catch {
     player = null;
+    applyLocalModeAuthState(true);
     return false;
   }
 }
@@ -97,9 +118,9 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
 async function initPaymentsAndCatalog() {
   if (!ysdk || typeof ysdk.getPayments !== 'function') return;
   try {
-    payments = await ysdk.getPayments({ signed: true });
-    if (typeof payments.getCatalog === 'function') {
-      const catalog = await payments.getCatalog();
+    payments = await withTimeout(ysdk.getPayments({ signed: true }), 2500, null);
+    if (payments && typeof payments.getCatalog === 'function') {
+      const catalog = await withTimeout(payments.getCatalog(), 2500, null);
       if (Array.isArray(catalog)) {
         for (const item of catalog) {
           if (item?.id && item?.price) {
@@ -116,7 +137,7 @@ async function initPaymentsAndCatalog() {
 export async function reconcilePendingYandexPurchases(onGrantCallback) {
   if (!payments || typeof payments.getPurchases !== 'function') return;
   try {
-    const purchases = await payments.getPurchases();
+    const purchases = await withTimeout(payments.getPurchases(), 2500, null);
     if (!Array.isArray(purchases)) return;
     for (const p of purchases) {
       const prodCfg = CONFIG.IAP_PRODUCTS.find((x) => x.id === p.productID);
@@ -182,6 +203,38 @@ export function isSdkAvailable() {
   return Boolean(ysdk);
 }
 
+export function getDeviceProfile() {
+  const sdkDev = ysdk?.deviceInfo;
+  const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const h = typeof window !== 'undefined' ? window.innerHeight : 720;
+  const coarse = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+  const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+  const uaTv = /SmartTV|SMART-TV|Tizen|Web0S|WebOS|HbbTV|AppleTV|Android TV|BRAVIA|AFTB|AFTT|CrKey/i.test(ua);
+
+  let type = 'desktop';
+  if (typeof sdkDev?.isTV === 'function' && sdkDev.isTV()) type = 'tv';
+  else if (typeof sdkDev?.isTablet === 'function' && sdkDev.isTablet()) type = 'tablet';
+  else if (typeof sdkDev?.isMobile === 'function' && sdkDev.isMobile()) type = 'mobile';
+  else if (typeof sdkDev?.type === 'string' && ['tv', 'tablet', 'mobile', 'desktop'].includes(sdkDev.type)) {
+    type = sdkDev.type;
+  } else if (uaTv) {
+    type = 'tv';
+  } else if (w <= 860 || (h <= 520 && w <= 960 && coarse)) {
+    type = 'mobile';
+  } else if (w <= 1180 && (coarse || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1))) {
+    type = 'tablet';
+  }
+
+  return {
+    type,
+    isTV: type === 'tv',
+    isMobile: type === 'mobile',
+    isTablet: type === 'tablet',
+    isDesktop: type === 'desktop',
+    isTouch: coarse || type === 'mobile' || type === 'tablet'
+  };
+}
+
 export function isYandexAuthorized() {
   return Boolean(ysdk && player && checkPlayerAuthorized(player));
 }
@@ -229,19 +282,19 @@ export async function initYandexSdk() {
     const browserLang = typeof navigator !== 'undefined' ? navigator.language : 'ru';
     sdkDetectedLang = normalizeLangCode(browserLang);
     setLang(sdkDetectedLang);
-    setAuthRuntimeState({
-      sdkAvailable: false,
-      isAuthorized: false,
-      playerName: L('Локальный режим', 'Local Mode'),
-      playerPhoto: '',
-      uniqueId: '',
-      cloudSyncState: 'local'
-    });
+    applyLocalModeAuthState(false);
     return false;
   }
 
   try {
-    ysdk = await window.YaGames.init();
+    ysdk = await withTimeout(window.YaGames.init(), 4000, null);
+    if (!ysdk) {
+      const browserLang = typeof navigator !== 'undefined' ? navigator.language : 'ru';
+      sdkDetectedLang = normalizeLangCode(browserLang);
+      setLang(sdkDetectedLang);
+      applyLocalModeAuthState(false);
+      return false;
+    }
 
     const envLang = ysdk.environment?.i18n?.lang;
     if (envLang) {
@@ -250,7 +303,7 @@ export async function initYandexSdk() {
     }
 
     if (typeof ysdk.getStorage === 'function') {
-      try { safeStorage = await ysdk.getStorage(); } catch { safeStorage = null; }
+      safeStorage = await withTimeout(ysdk.getStorage(), 2000, null);
     }
 
     if (typeof ysdk.on === 'function') {
@@ -292,6 +345,7 @@ export async function initYandexSdk() {
     return true;
   } catch {
     ysdk = null;
+    applyLocalModeAuthState(false);
     return false;
   }
 }
@@ -348,7 +402,7 @@ export function writeLocalRaw(key, valueStr) {
 export async function fetchCloudSaveObject() {
   if (!isYandexAuthorized() || !player?.getData) return null;
   try {
-    const data = await player.getData(['taxiParkSaveV2', 'taxiParkSave']);
+    const data = await withTimeout(player.getData(['taxiParkSaveV2', 'taxiParkSave']), 3000, null);
     return data?.taxiParkSaveV2 || data?.taxiParkSave || null;
   } catch {
     return null;
@@ -359,9 +413,16 @@ export async function pushCloudSaveObject(saveObj, flush = true) {
   if (!isYandexAuthorized() || !player?.setData) return false;
   setAuthRuntimeState({ cloudSyncState: 'syncing' });
   try {
-    await player.setData({ taxiParkSaveV2: saveObj }, Boolean(flush));
-    setAuthRuntimeState({ cloudSyncState: 'synced', lastSavedAt: Date.now() });
-    return true;
+    const ok = await withTimeout(
+      Promise.resolve(player.setData({ taxiParkSaveV2: saveObj }, Boolean(flush))).then(() => true),
+      3000,
+      false
+    );
+    setAuthRuntimeState({
+      cloudSyncState: ok ? 'synced' : 'error',
+      ...(ok ? { lastSavedAt: Date.now() } : {})
+    });
+    return ok;
   } catch {
     setAuthRuntimeState({ cloudSyncState: 'error' });
     return false;
