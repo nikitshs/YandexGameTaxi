@@ -452,79 +452,80 @@ export const CONFIG = Object.freeze({
     STEP_CHANCE: 0.16
   }),
 
-  // 5 выкупаемых секторов земли вокруг увеличенного двора и вдоль шоссе
+  // 5 выкупаемых секторов земли вокруг просторного комплекса и вдоль шоссе (Z = 28)
   LAND_SECTORS: Object.freeze({
     west_roadside: {
       id: 'west_roadside',
       ru: 'Западная полоса у шоссе',
       en: 'West Highway Frontage',
-      descRu: 'Придорожный участок вдоль проспекта (2 слота для трафика, АЗС, маркета или шоурума).',
-      descEn: 'Highway-facing land strip (2 roadside slots for traffic, fuel, market or showroom).',
+      descRu: 'Придорожный фасад с карманом парковки вдоль трассы (2 слота под маркет, шоурум, рекламу или уникальную постройку города).',
+      descEn: 'Highway-facing frontage with customer parking bays (2 roadside slots).',
       cost: 85000,
       slotType: 'roadside',
-      bounds: { cx: -21.5, cz: 15.0, w: 14.0, d: 8.6 },
+      bounds: { cx: -24.5, cz: 17.2, w: 20.4, d: 8.6 },
       slotIds: ['slot_rw_1', 'slot_rw_2']
     },
     east_roadside: {
       id: 'east_roadside',
       ru: 'Восточная полоса у шоссе',
       en: 'East Highway Frontage',
-      descRu: 'Восточный фасад у трассы на выезде (2 придорожных слота под бизнес и рекламу).',
-      descEn: 'East highway exit frontage (2 roadside slots for commercial buildings).',
+      descRu: 'Восточный фасад с гостевой парковкой на выезде (2 придорожных слота под магазины и рекламу).',
+      descEn: 'East highway exit frontage with parking bays (2 roadside commercial slots).',
       cost: 115000,
       slotType: 'roadside',
-      bounds: { cx: 21.5, cz: 15.0, w: 14.0, d: 8.6 },
+      bounds: { cx: 24.5, cz: 17.2, w: 20.4, d: 8.6 },
       slotIds: ['slot_re_1', 'slot_re_2']
     },
     north_courtyard: {
       id: 'north_courtyard',
       ru: 'Северный сектор базы',
       en: 'North Base Sector',
-      descRu: 'Территория за навесом парковки (3 дворовых слота под офисы, кафе и учебные центры).',
-      descEn: 'Land behind the main canopy (3 courtyard slots for offices, cafe, academy).',
+      descRu: 'Просторная территория за северным проездом (3 дворовых слота под офисы, кафе, автошколу и спецобъекты).',
+      descEn: 'Spacious sector across the north avenue (3 courtyard slots for HQ, cafe, academy).',
       cost: 135000,
       slotType: 'courtyard',
-      bounds: { cx: 0.0, cz: -24.5, w: 30.0, d: 11.0 },
+      bounds: { cx: 0.0, cz: -28.0, w: 38.0, d: 11.4 },
       slotIds: ['slot_nc_1', 'slot_nc_2', 'slot_nc_3']
     },
     west_industrial: {
       id: 'west_industrial',
       ru: 'Западный промсектор',
       en: 'West Industrial Yard',
-      descRu: 'Техническая зона за АЗС (3 дворовых слота под склад, СЭС, депо или шиномонтаж).',
-      descEn: 'Industrial extension west of fuel station (3 courtyard slots).',
+      descRu: 'Западное крыло комплекса с отдельным проездом (3 просторных слота под склад, СЭС, депо или шиномонтаж).',
+      descEn: 'Western compound wing with dedicated road (3 spacious courtyard slots).',
       cost: 175000,
       slotType: 'courtyard',
-      bounds: { cx: -35.5, cz: -6.5, w: 14.0, d: 28.0 },
+      bounds: { cx: -39.0, cz: -5.5, w: 13.4, d: 33.4 },
       slotIds: ['slot_wi_1', 'slot_wi_2', 'slot_wi_3']
     },
     east_industrial: {
       id: 'east_industrial',
       ru: 'Восточный техсектор',
       en: 'East Service Yard',
-      descRu: 'Расширение за мойкой и СТО (2 больших дворовых слота под шиномонтаж и сервис).',
-      descEn: 'Extension east of car wash & workshop (2 large courtyard slots).',
+      descRu: 'Восточное крыло техкомплекса за проездом (2 больших слота под сервис, шиномонтаж и спецздания).',
+      descEn: 'Eastern service compound wing (2 large courtyard slots).',
       cost: 210000,
       slotType: 'courtyard',
-      bounds: { cx: 35.5, cz: -6.5, w: 14.0, d: 28.0 },
+      bounds: { cx: 39.0, cz: -5.5, w: 13.4, d: 33.4 },
       slotIds: ['slot_ei_1', 'slot_ei_2']
     }
   }),
 
-  // 12 свободных слотов внутри 5 выкупаемых секторов
+  // 12 просторных слотов внутри 5 секторов + выделенный большой участок под АЗС ЧЕРЕЗ ДОРОГУ
   BUILD_SLOTS: Object.freeze({
-    slot_rw_1: { id: 'slot_rw_1', sectorId: 'west_roadside', slotType: 'roadside', x: -24.8, z: 14.5, yaw: 0, ru: 'Шоссе-Запад #1', en: 'Highway West #1' },
-    slot_rw_2: { id: 'slot_rw_2', sectorId: 'west_roadside', slotType: 'roadside', x: -18.0, z: 14.5, yaw: 0, ru: 'Шоссе-Запад #2', en: 'Highway West #2' },
-    slot_re_1: { id: 'slot_re_1', sectorId: 'east_roadside', slotType: 'roadside', x: 18.0, z: 14.5, yaw: 0, ru: 'Шоссе-Восток #1', en: 'Highway East #1' },
-    slot_re_2: { id: 'slot_re_2', sectorId: 'east_roadside', slotType: 'roadside', x: 24.8, z: 14.5, yaw: 0, ru: 'Шоссе-Восток #2', en: 'Highway East #2' },
-    slot_nc_1: { id: 'slot_nc_1', sectorId: 'north_courtyard', slotType: 'courtyard', x: -10.0, z: -24.5, yaw: 0, ru: 'Северный двор #1', en: 'North Yard #1' },
-    slot_nc_2: { id: 'slot_nc_2', sectorId: 'north_courtyard', slotType: 'courtyard', x: 0.0, z: -24.5, yaw: 0, ru: 'Северный двор #2', en: 'North Yard #2' },
-    slot_nc_3: { id: 'slot_nc_3', sectorId: 'north_courtyard', slotType: 'courtyard', x: 10.0, z: -24.5, yaw: 0, ru: 'Северный двор #3', en: 'North Yard #3' },
-    slot_wi_1: { id: 'slot_wi_1', sectorId: 'west_industrial', slotType: 'courtyard', x: -35.5, z: -14.5, yaw: Math.PI / 2, ru: 'Западный двор #1', en: 'West Yard #1' },
-    slot_wi_2: { id: 'slot_wi_2', sectorId: 'west_industrial', slotType: 'courtyard', x: -35.5, z: -5.5, yaw: Math.PI / 2, ru: 'Западный двор #2', en: 'West Yard #2' },
-    slot_wi_3: { id: 'slot_wi_3', sectorId: 'west_industrial', slotType: 'courtyard', x: -35.5, z: 3.5, yaw: Math.PI / 2, ru: 'Западный двор #3', en: 'West Yard #3' },
-    slot_ei_1: { id: 'slot_ei_1', sectorId: 'east_industrial', slotType: 'courtyard', x: 35.5, z: -11.5, yaw: -Math.PI / 2, ru: 'Восточный двор #1', en: 'East Yard #1' },
-    slot_ei_2: { id: 'slot_ei_2', sectorId: 'east_industrial', slotType: 'courtyard', x: 35.5, z: 0.5, yaw: -Math.PI / 2, ru: 'Восточный двор #2', en: 'East Yard #2' }
+    slot_rw_1: { id: 'slot_rw_1', sectorId: 'west_roadside', slotType: 'roadside', x: -29.6, z: 16.8, yaw: 0, ru: 'Шоссе-Запад #1', en: 'Highway West #1' },
+    slot_rw_2: { id: 'slot_rw_2', sectorId: 'west_roadside', slotType: 'roadside', x: -19.4, z: 16.8, yaw: 0, ru: 'Шоссе-Запад #2', en: 'Highway West #2' },
+    slot_re_1: { id: 'slot_re_1', sectorId: 'east_roadside', slotType: 'roadside', x: 19.4, z: 16.8, yaw: 0, ru: 'Шоссе-Восток #1', en: 'Highway East #1' },
+    slot_re_2: { id: 'slot_re_2', sectorId: 'east_roadside', slotType: 'roadside', x: 29.6, z: 16.8, yaw: 0, ru: 'Шоссе-Восток #2', en: 'Highway East #2' },
+    slot_nc_1: { id: 'slot_nc_1', sectorId: 'north_courtyard', slotType: 'courtyard', x: -13.0, z: -28.2, yaw: 0, ru: 'Северный двор #1', en: 'North Yard #1' },
+    slot_nc_2: { id: 'slot_nc_2', sectorId: 'north_courtyard', slotType: 'courtyard', x: 0.0, z: -28.2, yaw: 0, ru: 'Северный двор #2', en: 'North Yard #2' },
+    slot_nc_3: { id: 'slot_nc_3', sectorId: 'north_courtyard', slotType: 'courtyard', x: 13.0, z: -28.2, yaw: 0, ru: 'Северный двор #3', en: 'North Yard #3' },
+    slot_wi_1: { id: 'slot_wi_1', sectorId: 'west_industrial', slotType: 'courtyard', x: -39.2, z: -16.5, yaw: Math.PI / 2, ru: 'Западный двор #1', en: 'West Yard #1' },
+    slot_wi_2: { id: 'slot_wi_2', sectorId: 'west_industrial', slotType: 'courtyard', x: -39.2, z: -5.5, yaw: Math.PI / 2, ru: 'Западный двор #2', en: 'West Yard #2' },
+    slot_wi_3: { id: 'slot_wi_3', sectorId: 'west_industrial', slotType: 'courtyard', x: -39.2, z: 5.5, yaw: Math.PI / 2, ru: 'Западный двор #3', en: 'West Yard #3' },
+    slot_ei_1: { id: 'slot_ei_1', sectorId: 'east_industrial', slotType: 'courtyard', x: 39.2, z: -13.2, yaw: -Math.PI / 2, ru: 'Восточный двор #1', en: 'East Yard #1' },
+    slot_ei_2: { id: 'slot_ei_2', sectorId: 'east_industrial', slotType: 'courtyard', x: 39.2, z: 1.8, yaw: -Math.PI / 2, ru: 'Восточный двор #2', en: 'East Yard #2' },
+    slot_across_fuel: { id: 'slot_across_fuel', sectorId: null, slotType: 'across_road', x: 18.0, z: 41.5, yaw: Math.PI, ru: 'Участок АЗС через дорогу', en: 'Across-Highway Fuel Forecourt' }
   }),
 
   PLOT_OPS: Object.freeze({
@@ -697,29 +698,29 @@ export const CONFIG = Object.freeze({
     },
     roadside_fuel: {
       id: 'roadside_fuel',
-      placement: 'roadside',
+      placement: 'across_road',
       startLevel: 0,
       maxLevel: 3,
-      ru: 'Клиентская АЗС и EV-трасса',
-      en: 'Highway Public Fuel & EV',
-      descRu: 'Заправляет чужие машины с шоссе из твоего склада! Приносит живую наценку, но расходует топливо/EV до заданного лимита резерва.',
-      descEn: 'Sells your warehouse fuel & EV power to highway drivers above your reserve limit.',
+      ru: 'Большой комплекс АЗС через дорогу',
+      en: 'Grand Highway Fuel & EV Plaza',
+      descRu: 'Крупная придорожная АЗС с магазином на противоположной стороне трассы! Машины с шоссе заезжают на заправку и приносят высокую прибыль из вашего склада.',
+      descEn: 'Large across-highway fuel & EV plaza with convenience store! Passing highway cars pull in to refuel.',
       levelVisualRu: [
-        'Придорожный участок',
-        '2 внешние колонки самообслуживания с ценовым табло у шоссе',
-        'Широкий торговый павильон с 4 колонками и операторской кассой',
-        'Флагманский придорожный комплекс с навесом-крылом и 2 EV-суперчарджерами'
+        'Большой участок через дорогу от таксопарка',
+        'Просторный комплекс с высоким навесом, 2 островками ТРК, ценовой стелой и павильоном АЗС',
+        'Расширенная АЗС на 3 полосы с маркетом «Кафе 24», неоновым фризом и 4 ТРК',
+        'Флагманский трассовый энерго-хаб с крылом навеса, EV-суперчарджерами и двухэтажным маркетом'
       ],
       levelVisualEn: [
-        'Roadside plot',
-        '2 self-service highway dispensers & price sign',
-        'Glazed store pavilion with 4 pumps & cashier counter',
-        'Winged highway forecourt with 2 public EV superchargers'
+        'Large forecourt plot across the highway',
+        'Spacious forecourt with high canopy, 2 pump islands, price totem & shop pavilion',
+        'Expanded 3-lane station with 24/7 market, LED fascia & 4 dispensers',
+        'Flagship highway energy plaza with winged canopy, EV superchargers & 2-story store'
       ],
       costs: [78000, 148000, 265000],
       buildSec: [18, 26, 34],
-      clientsPerHour: [0, 3.2, 5.5, 8.2],
-      markupMult: [1.0, 1.42, 1.52, 1.65]
+      clientsPerHour: [0, 4.2, 7.0, 10.5],
+      markupMult: [1.0, 1.48, 1.60, 1.75]
     },
     roadside_market: {
       id: 'roadside_market',
@@ -910,12 +911,13 @@ export const CONFIG = Object.freeze({
     park_hq: {
       id: 'park_hq',
       placement: 'courtyard',
+      staffRole: 'lawyer',
       startLevel: 0,
       maxLevel: 3,
       ru: 'Офис УК и Юротдел',
       en: 'HQ & Legal Dept',
-      descRu: 'Снижает пени по штрафам (−30%/−50%/−70%), на Ур.2+ даёт +1 день отсрочки штрафов и снижает суточное содержание авто (−8..−20%).',
-      descEn: 'Cuts fine penalties (−30%/−50%/−70%), grants +1 grace day at Lvl 2+ & lowers fleet upkeep (−8..−20%).',
+      descRu: 'Открывает найм Юриста (−60% штрафов и автооплата части протоколов), снижает пени (−30%/−50%/−70%) и содержание авто (−8..−20%).',
+      descEn: 'Unlocks Lawyer (−60% fines & partial auto-settlement), cuts fine penalties & fleet upkeep.',
       levelVisualRu: [
         'Дворовый слот',
         'Строгий деловой павильон юристов и бухгалтерии с колоннадой',
@@ -985,6 +987,144 @@ export const CONFIG = Object.freeze({
       buildSec: [18, 26, 34],
       deliverySpeedMult: [1.0, 0.85, 0.72, 0.60],
       breakdownPenaltyMult: [1.0, 0.78, 0.60, 0.45]
+    },
+
+    // --- 5 УНИКАЛЬНЫХ ЗДАНИЙ ГОРОДОВ (по одному эксклюзивному для каждой локации) ---
+    tractor_garage: {
+      id: 'tractor_garage',
+      cityOnly: 'rural_plain',
+      placement: 'courtyard',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Сельская мехмастерская и Агро-база',
+      en: 'Rural Agro-Mech Barn',
+      descRu: 'Уникальная постройка Сельской равнины! Усиливает подвеску для грунтовок (−20%/−32%/−45% износ ходовой) и приносит доход от подвоза фермеров.',
+      descEn: 'Unique to Rural Plains! Reinforces suspension (−20%/−32%/−45% wear) and earns steady farm-shuttle income.',
+      levelVisualRu: [
+        'Дворовый слот (Эксклюзив равнины)',
+        'Деревянно-шиферный ангар с лебёдкой, бочкой солярки и запчастями',
+        'Укреплённая кирпичная мехбаза с кран-балкой и крытым навесом',
+        'Крупный агро-техкомплекс с двумя боксами и собственной мини-дизельной'
+      ],
+      levelVisualEn: [
+        'Courtyard slot (Rural Exclusive)',
+        'Timber & slate barn with winch, fuel drum & spare axles',
+        'Reinforced brick mech-barn with hoist & covered bay',
+        'Expanded agro-service complex with twin bays & generator'
+      ],
+      costs: [54000, 105000, 185000],
+      buildSec: [16, 22, 30],
+      suspWearMult: [1.0, 0.80, 0.68, 0.55],
+      hourlyPassiveIncome: [0, 420, 780, 1250]
+    },
+    farmers_bazaar: {
+      id: 'farmers_bazaar',
+      cityOnly: 'village_town',
+      placement: 'roadside',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Фермерская пекарня и Ярмарка',
+      en: 'Village Bakery & Farm Market',
+      descRu: 'Уникальный магазин Большой деревни с парковкой! Водители с трассы заходят за выпечкой, принося высокую выручку и +15..35% бодрости экипажам.',
+      descEn: 'Unique to Big Village! Roadside bakery with parking where shoppers buy food, boosting revenue & crew stamina.',
+      levelVisualRu: [
+        'Придорожный слот (Эксклюзив ПГТ)',
+        'Кирпичная лавка-пекарня с полосатым навесом, лотками и парковкой',
+        'Деревенский торговый ряд с печью, верандой и 2 парковочными местами',
+        'Большой ярмарочный терем-гастроном с мансардой и оживлённой стоянкой'
+      ],
+      levelVisualEn: [
+        'Roadside slot (Village Exclusive)',
+        'Brick bakery shop with striped awning, crates & parking',
+        'Village bazaar hall with bakery chimney, porch & parking bays',
+        'Two-story timber-brick market pavilion with bustling parking'
+      ],
+      costs: [68000, 132000, 235000],
+      buildSec: [18, 24, 32],
+      clientsPerHour: [0, 5.2, 8.6, 12.8],
+      markupMult: [1.0, 2.05, 2.30, 2.60],
+      staminaBonus: [0, 0.12, 0.22, 0.34]
+    },
+    station_kiosk: {
+      id: 'station_kiosk',
+      cityOnly: 'provincial_city',
+      placement: 'roadside',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Привокзальный павильон с часами',
+      en: 'Station Clock Taxi Pavilion',
+      descRu: 'Уникальная постройка Провинциального города! Перехватывает пассажиров поездов и автобусов (+22%/+38%/+55% поток заказов и +20с к жизни заказа).',
+      descEn: 'Unique to Provincial Town! Captures rail & bus commuters (+22%/+38%/+55% order demand & +20s order TTL).',
+      levelVisualRu: [
+        'Придорожный слот (Эксклюзив города)',
+        'Каменный диспетчерский павильон с башенными часами и перроном посадки',
+        'Двухсекционный вокзальный терминал такси с электронным табло рейсов',
+        'Монументальный городской трансфер-холл с часовой башней и крытой галереей'
+      ],
+      levelVisualEn: [
+        'Roadside slot (Town Exclusive)',
+        'Stone dispatch pavilion with clock tower & pickup curb',
+        'Twin-wing station taxi terminal with arrival board',
+        'Grand municipal transfer hall with clock spire & covered colonnade'
+      ],
+      costs: [86000, 168000, 295000],
+      buildSec: [20, 28, 36],
+      demandBonus: [0, 0.22, 0.38, 0.55],
+      ttlBonusSec: [0, 15, 25, 40]
+    },
+    business_lounge: {
+      id: 'business_lounge',
+      cityOnly: 'regional_center',
+      placement: 'courtyard',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Деловой Конгресс-холл и Детейлинг',
+      en: 'Executive Congress & Valet Lounge',
+      descRu: 'Уникальное здание Областного центра! Повышает выплату заказов Комфорт/Бизнес (+12%/+22%/+34%) и защищает кузова воском (−25% грязи).',
+      descEn: 'Unique to Regional Center! Boosts Comfort/Business payouts (+12%/+22%/+34%) and cuts dirt buildup (−25%).',
+      levelVisualRu: [
+        'Дворовый слот (Эксклюзив облцентра)',
+        'Стеклянный атриум бизнес-класса с бронзовыми ламелями и зоной подачи',
+        'Двухэтажный конгресс-лаунж с панорамной галереей и сухим детейлингом',
+        'Представительский бизнес-центр с подсветкой фасада и VIP-галереей'
+      ],
+      levelVisualEn: [
+        'Courtyard slot (Regional Exclusive)',
+        'Glazed executive atrium with bronze fins & valet canopy',
+        'Two-story congress lounge with sky-gallery & detailing bay',
+        'Prestigious executive tower wing with architectural lighting'
+      ],
+      costs: [118000, 225000, 390000],
+      buildSec: [22, 30, 40],
+      fareBonusHighClass: [0, 0.12, 0.22, 0.34],
+      dirtMult: [1.0, 0.82, 0.74, 0.65]
+    },
+    heli_vip_pad: {
+      id: 'heli_vip_pad',
+      cityOnly: 'capital_metro',
+      placement: 'courtyard',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Вертолётный VIP-терминал и Аэро-такси',
+      en: 'VIP Helipad & Sky-Transfer Hub',
+      descRu: 'Эксклюзив Столичного мегаполиса! Принимает бизнес-рейсы с вертолётной площадки (+20%/+36%/+55% шанс VIP и высокий пассивный доход от трансферов).',
+      descEn: 'Unique to Capital Metropolis! Sky-transfer helipad (+20%/+36%/+55% VIP chance & high hourly transfer income).',
+      levelVisualRu: [
+        'Дворовый слот (Эксклюзив столицы)',
+        'Поднятая платформа с разметкой «H», сигнальными огнями и VIP-лифтом',
+        'Двухэтажный аэро-терминал с дежурным бизнес-вертолётом на крыше',
+        'Флагманский скай-порт столицы с вертолётом, неоновым кольцом и лаунджем'
+      ],
+      levelVisualEn: [
+        'Courtyard slot (Metropolis Exclusive)',
+        'Elevated H-pad deck with perimeter lights & VIP elevator',
+        'Two-story sky terminal with executive helicopter on roof pad',
+        'Flagship metropolitan skyport with helicopter, LED halo & VIP lounge'
+      ],
+      costs: [195000, 360000, 620000],
+      buildSec: [26, 36, 46],
+      vipBonus: [0, 0.20, 0.36, 0.55],
+      hourlyPassiveIncome: [0, 2600, 5200, 9400]
     }
   }),
 
@@ -1046,6 +1186,19 @@ export const CONFIG = Object.freeze({
       dispatchIntervalSec: [2.0, 1.5, 1.1, 0.8, 0.55, 0.35],
       ttlBonusSec: [0, 15, 25, 35, 45, 60],
       fareBonus: [0, 0.04, 0.08, 0.12, 0.16, 0.20]
+    },
+    lawyer: {
+      id: 'lawyer',
+      zoneId: 'park_hq',
+      ru: 'Штатный юрист',
+      en: 'Corporate Lawyer',
+      descRu: 'При работе в смену приходит на 60% меньше штрафов! Сам оплачивает часть штрафов со скидкой (не все — сложные требуют вашей подписи).',
+      descEn: 'Cuts incoming fines by −60% on shift and auto-settles minor/medium fines (complex ones still require your signature).',
+      costs: [32000, 58000, 98000, 165000, 260000],
+      hourlyWage: 280,
+      fineChanceMult: 0.40,
+      autoSettleChanceByLevel: [0, 0.45, 0.55, 0.65, 0.72, 0.80],
+      fineDiscountByLevel: [0, 0.05, 0.10, 0.15, 0.20, 0.25]
     }
   }),
 
@@ -1135,6 +1288,13 @@ export const CONFIG = Object.freeze({
     LOW_STAMINA_THRESHOLD_RATIO: 0.2,
     SKILL_WEAR_REDUCTION_PER_STAR: 0.08,
     SPEED_DURATION_BONUS_PER_STAR: 0.07,
+    BREAK_MIN_GAP_SEC: 65,
+    BREAK_MAX_GAP_SEC: 120,
+    BREAKS: Object.freeze({
+      lunch: { id: 'lunch', ru: 'Обед', en: 'Lunch break', minSec: 26, maxSec: 36 },
+      smoke: { id: 'smoke', ru: 'Перекур', en: 'Smoke break', minSec: 15, maxSec: 22 },
+      restroom: { id: 'restroom', ru: 'В туалет', en: 'Restroom break', minSec: 12, maxSec: 18 }
+    }),
     FIRST_NAMES_RU: Object.freeze(['Алексей', 'Дмитрий', 'Сергей', 'Руслан', 'Андрей', 'Максим', 'Тимур', 'Павел', 'Виктор', 'Николай', 'Артём', 'Ильдар', 'Михаил', 'Денис', 'Роман', 'Марат']),
     LAST_NAMES_RU: Object.freeze(['Иванов', 'Петров', 'Смирнов', 'Кузнецов', 'Соколов', 'Морозов', 'Волков', 'Ахметов', 'Новиков', 'Фёдоров', 'Орлов', 'Тарасов', 'Белов', 'Комаров', 'Макаров', 'Калинин']),
     FIRST_NAMES_EN: Object.freeze(['Alex', 'Daniel', 'Marcus', 'Victor', 'Ryan', 'Kevin', 'Lucas', 'Nathan', 'Oscar', 'Sam', 'Leo', 'Max']),
@@ -1336,10 +1496,15 @@ export const CONFIG = Object.freeze({
       id: 'rural_plain',
       tier: 1,
       biome: 'rural',
+      archStyle: 'rural_shed',
+      uniqueZoneId: 'tractor_garage',
       ru: 'Сельская равнина',
       en: 'Rural Plains',
-      descRu: 'Тихая окраина среди полей: скромные чеки (×1.0), низкие цены, потрёпанная стартовая база.',
-      descEn: 'Quiet countryside plains: starter fares (×1.0), low prices, weathered starter base.',
+      terrainRu: 'Поля, пойма р. Светлой · 118 м',
+      terrainEn: 'Lowland fields & river · 118 m',
+      highwayCode: 'Р-132',
+      descRu: 'Тихая окраина среди полей: скромные чеки (×1.0), низкие цены, потрёпанный шиферный двор и своя Сельская мехмастерская.',
+      descEn: 'Countryside plains: starter fares (×1.0), low prices, weathered slate motor-yard & unique Agro-Mech Barn.',
       defaultNameRu: 'Равнина-Такси',
       defaultNameEn: 'Plains Taxi',
       fareScale: 1.0,
@@ -1347,19 +1512,21 @@ export const CONFIG = Object.freeze({
       unlockCost: 0,
       minCars: 0,
       minRating: 0,
-      mapPos: { x: 14, y: 74 },
+      mapPos: { x: 15, y: 77 },
       starterCarKey: 'econ_sedan_old',
       layout: Object.freeze({
-        laneZ: 6.2,
+        laneZ: 7.2,
         entryX: -8.5,
-        exitX: 10.5,
-        kpp: { x: -4.2, z: 14.8 },
-        barrierX: -6.0,
+        exitX: 9.5,
+        kpp: { x: -3.5, z: 13.6 },
+        barrierX: -5.8,
+        acrossFuelX: 18.0,
+        slotShift: { ncX: 0, wiZ: 0, eiZ: 0 },
         core: Object.freeze({
-          parking_canopy: { x: 0.0, z: -0.3 },
-          fuel_station: { x: -19.5, z: -6.0 },
-          car_wash: { x: 19.5, z: 1.0 },
-          workshop: { x: 18.5, z: -10.5 }
+          parking_canopy: { x: -1.5, z: -1.0 },
+          fuel_station: { x: -21.8, z: -8.5 },
+          car_wash: { x: 21.5, z: 2.2 },
+          workshop: { x: 21.2, z: -11.8 }
         })
       })
     },
@@ -1367,10 +1534,15 @@ export const CONFIG = Object.freeze({
       id: 'village_town',
       tier: 2,
       biome: 'village',
+      archStyle: 'village_brick',
+      uniqueZoneId: 'farmers_bazaar',
       ru: 'Большая деревня / ПГТ',
       en: 'Big Village Settlement',
-      descRu: 'Коттеджи и трасса рядом: чеки и цены ×1.45, зеркальная компоновка с заправкой справа.',
-      descEn: 'Village & cottages: ×1.45 fares & costs, mirrored layout with right-wing fuel hub.',
+      terrainRu: 'Заречные холмы и сосновый бор · 154 м',
+      terrainEn: 'Pine hills & riverside · 154 m',
+      highwayCode: 'А-108',
+      descRu: 'Коттеджи и трасса: чеки и цены ×1.45, кирпично-черепичная архитектура, восточный въезд и уникальная Фермерская пекарня.',
+      descEn: 'Brick & timber township: ×1.45 fares & costs, eastern gate layout & unique Roadside Farm Bakery.',
       defaultNameRu: 'Заречье-Такси',
       defaultNameEn: 'Village Taxi',
       fareScale: 1.45,
@@ -1378,19 +1550,21 @@ export const CONFIG = Object.freeze({
       unlockCost: 220000,
       minCars: 2,
       minRating: 4.0,
-      mapPos: { x: 32, y: 54 },
+      mapPos: { x: 34, y: 55 },
       starterCarKey: 'econ_polo',
       layout: Object.freeze({
-        laneZ: 6.2,
-        entryX: 8.5,
-        exitX: -10.5,
-        kpp: { x: 4.2, z: 14.8 },
-        barrierX: 6.0,
+        laneZ: 6.8,
+        entryX: 9.0,
+        exitX: -8.5,
+        kpp: { x: 4.0, z: 13.6 },
+        barrierX: 6.2,
+        acrossFuelX: -19.5,
+        slotShift: { ncX: 2.2, wiZ: 1.5, eiZ: -1.5 },
         core: Object.freeze({
-          parking_canopy: { x: 1.5, z: -0.3 },
-          fuel_station: { x: 19.5, z: -6.0 },
-          car_wash: { x: -19.5, z: 1.0 },
-          workshop: { x: -18.5, z: -10.5 }
+          parking_canopy: { x: 1.5, z: -8.2 },
+          fuel_station: { x: 21.8, z: -6.5 },
+          car_wash: { x: -21.5, z: 2.0 },
+          workshop: { x: -21.2, z: -11.5 }
         })
       })
     },
@@ -1398,10 +1572,15 @@ export const CONFIG = Object.freeze({
       id: 'provincial_city',
       tier: 3,
       biome: 'town',
+      archStyle: 'soviet_panel',
+      uniqueZoneId: 'station_kiosk',
       ru: 'Провинциальный город',
       en: 'Provincial Town',
-      descRu: 'Жилые кварталы и 5-этажки: чеки и цены ×2.10, северный терминал в глубине двора.',
-      descEn: 'Town blocks & avenues: ×2.10 fares & costs, deep north terminal layout.',
+      terrainRu: 'Железнодорожный узел и плато · 178 м',
+      terrainEn: 'Rail junction & plateau · 178 m',
+      highwayCode: 'М-5',
+      descRu: 'Панельные кварталы и ЖД-вокзал: чеки и цены ×2.10, осевой бульвар автокомбината и Привокзальный павильон с часами.',
+      descEn: 'Concrete avenues & rail hub: ×2.10 fares & costs, central axial depot & unique Station Clock Pavilion.',
       defaultNameRu: 'Город-Экспресс',
       defaultNameEn: 'Town Express',
       fareScale: 2.1,
@@ -1409,19 +1588,21 @@ export const CONFIG = Object.freeze({
       unlockCost: 680000,
       minCars: 4,
       minRating: 4.2,
-      mapPos: { x: 52, y: 66 },
+      mapPos: { x: 55, y: 66 },
       starterCarKey: 'comf_octavia',
       layout: Object.freeze({
-        laneZ: 7.5,
-        entryX: -8.5,
-        exitX: 10.5,
-        kpp: { x: -4.2, z: 14.8 },
-        barrierX: -6.0,
+        laneZ: 8.0,
+        entryX: -6.5,
+        exitX: 6.5,
+        kpp: { x: 0.0, z: 13.6 },
+        barrierX: -4.2,
+        acrossFuelX: 18.5,
+        slotShift: { ncX: -2.0, wiZ: -1.2, eiZ: 1.2 },
         core: Object.freeze({
-          parking_canopy: { x: 0.0, z: -7.8 },
-          fuel_station: { x: -19.5, z: 0.5 },
-          car_wash: { x: 19.5, z: 1.0 },
-          workshop: { x: 18.5, z: -10.5 }
+          parking_canopy: { x: 0.0, z: -9.0 },
+          fuel_station: { x: -21.8, z: -1.5 },
+          car_wash: { x: 21.8, z: -12.0 },
+          workshop: { x: 21.5, z: 1.5 }
         })
       })
     },
@@ -1429,10 +1610,15 @@ export const CONFIG = Object.freeze({
       id: 'regional_center',
       tier: 4,
       biome: 'city',
+      archStyle: 'business_steel',
+      uniqueZoneId: 'business_lounge',
       ru: 'Областной центр',
       en: 'Regional Center',
-      descRu: 'Высотные проспекты и деловые кварталы: чеки и цены ×3.10, западный сервис-кластер и СТО напротив.',
-      descEn: 'High-rise avenues: ×3.10 fares & costs, west fuel-wash wing and east workshop.',
+      terrainRu: 'Водохранилище и деловой берег · 196 м',
+      terrainEn: 'Reservoir & business district · 196 m',
+      highwayCode: 'М-7',
+      descRu: 'Высотные проспекты у водохранилища: чеки и цены ×3.10, сталь и бронзовое остекление, Деловой Конгресс-холл.',
+      descEn: 'High-rise waterfront avenues: ×3.10 fares & costs, bronze-steel cluster & unique Executive Congress Lounge.',
       defaultNameRu: 'Центр-Драйв',
       defaultNameEn: 'Regional Drive',
       fareScale: 3.1,
@@ -1440,19 +1626,21 @@ export const CONFIG = Object.freeze({
       unlockCost: 1900000,
       minCars: 7,
       minRating: 4.4,
-      mapPos: { x: 70, y: 40 },
+      mapPos: { x: 72, y: 40 },
       starterCarKey: 'comf_jolion',
       layout: Object.freeze({
-        laneZ: 7.2,
-        entryX: 8.5,
+        laneZ: 7.4,
+        entryX: 10.5,
         exitX: -10.5,
-        kpp: { x: 4.2, z: 14.8 },
-        barrierX: 6.0,
+        kpp: { x: 5.2, z: 13.6 },
+        barrierX: 7.6,
+        acrossFuelX: -18.5,
+        slotShift: { ncX: 1.8, wiZ: 1.0, eiZ: -1.0 },
         core: Object.freeze({
-          parking_canopy: { x: 2.0, z: -2.0 },
-          fuel_station: { x: -19.5, z: -10.0 },
-          car_wash: { x: -19.5, z: 1.8 },
-          workshop: { x: 19.5, z: -3.5 }
+          parking_canopy: { x: 1.8, z: -2.2 },
+          fuel_station: { x: -21.8, z: -11.0 },
+          car_wash: { x: -21.5, z: 2.5 },
+          workshop: { x: 21.8, z: -9.5 }
         })
       })
     },
@@ -1460,10 +1648,15 @@ export const CONFIG = Object.freeze({
       id: 'capital_metro',
       tier: 5,
       biome: 'metro',
+      archStyle: 'metro_hitech',
+      uniqueZoneId: 'heli_vip_pad',
       ru: 'Столичный мегаполис',
       en: 'Capital Metropolis',
-      descRu: 'Небоскрёбы и LED-проспекты: чеки и цены ×4.60, флагманский фасад АЗС/мойки и VIP-клиенты.',
-      descEn: 'Skyscrapers & neon avenues: ×4.60 fares & costs, flagship front boulevard layout.',
+      terrainRu: 'Кольцевая магистраль и Сити · 224 м',
+      terrainEn: 'Ring motorway & Metro Core · 224 m',
+      highwayCode: 'М-11 / ЦКАД',
+      descRu: 'Небоскрёбы и неоновые эстакады: чеки и цены ×4.60, белоснежный хай-тек кампус и эксклюзивный Вертолётный VIP-терминал.',
+      descEn: 'Skyscrapers & ringways: ×4.60 fares & costs, white-chrome hi-tech campus & unique VIP Helipad Hub.',
       defaultNameRu: 'Мегаполис-VIP',
       defaultNameEn: 'Capital VIP',
       fareScale: 4.6,
@@ -1471,19 +1664,21 @@ export const CONFIG = Object.freeze({
       unlockCost: 5200000,
       minCars: 11,
       minRating: 4.6,
-      mapPos: { x: 86, y: 22 },
+      mapPos: { x: 85, y: 21 },
       starterCarKey: 'ev_byd_song',
       layout: Object.freeze({
-        laneZ: 7.6,
-        entryX: -8.5,
-        exitX: 10.5,
-        kpp: { x: -4.2, z: 14.8 },
-        barrierX: -6.0,
+        laneZ: 8.2,
+        entryX: -9.5,
+        exitX: 9.5,
+        kpp: { x: 0.0, z: 13.6 },
+        barrierX: -6.8,
+        acrossFuelX: 18.5,
+        slotShift: { ncX: 0, wiZ: 0, eiZ: 0 },
         core: Object.freeze({
-          parking_canopy: { x: 0.0, z: -3.2 },
-          fuel_station: { x: -20.0, z: 1.2 },
-          car_wash: { x: 20.0, z: 1.2 },
-          workshop: { x: -19.0, z: -10.5 }
+          parking_canopy: { x: 0.0, z: -3.5 },
+          fuel_station: { x: -22.0, z: 0.8 },
+          car_wash: { x: 22.0, z: 0.8 },
+          workshop: { x: -21.5, z: -12.5 }
         })
       })
     }
@@ -1499,7 +1694,8 @@ export const CONFIG = Object.freeze({
 
   ECONOMY: Object.freeze({
     UNPAID_UPKEEP_RATING_PENALTY: 0.06,
-    ZONE_VALUATION_FACTOR: 0.85
+    ZONE_VALUATION_FACTOR: 0.85,
+    DEMOLISH_REFUND_RATIO: 0.50
   }),
 
   IAP_PRODUCTS: Object.freeze([
@@ -1542,7 +1738,8 @@ export const CONFIG = Object.freeze({
       CASH_PER_CAR: 1200,
       CASH_VALUATION_RATE: 0.005,
       CASH_MIN: 5000,
-      CASH_MAX: 45000
+      CASH_MAX: 45000,
+      EMERGENCY_ZERO_MONEY_REWARD: 50000
     }),
     PRESTIGE: Object.freeze({
       MIN_PARK_VALUATION: 5000000,

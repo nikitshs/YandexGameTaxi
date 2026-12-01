@@ -11,6 +11,7 @@ import {
   getDriverById,
   getOwnerDisplayName,
   getCityPriceScale,
+  isBackgroundSim,
   addDriver,
   removeDriver,
   updateDriver,
@@ -23,7 +24,7 @@ import {
 } from './state.js';
 import { L, getLang, formatNumber } from './i18n.js';
 import { getTotalGameHoursElapsed } from './time.js';
-import { getCafeBonuses, getMedStationBonuses, getAcademyBonuses } from './buildings.js';
+import { getCafeBonuses, getMedStationBonuses, getAcademyBonuses, getCityUniqueBonuses } from './buildings.js';
 import { checkCarReadyForTrip } from './cars.js';
 import { playSfx } from './audio.js';
 
@@ -108,11 +109,12 @@ export function hireDriverCandidate(candidateId) {
   if (!check.ok) return check;
   const { cand } = check;
   const med = getMedStationBonuses();
+  const uniq = getCityUniqueBonuses();
 
   adjustMoney(-cand.hireCost, 'driver_salaries', { reason: 'hire_driver', candidateId });
   removeDriverCandidate(cand.id);
 
-  const effectiveStaminaMax = Math.round(cand.staminaMax * (1 + med.staminaBonus) * 10) / 10;
+  const effectiveStaminaMax = Math.round(cand.staminaMax * (1 + med.staminaBonus + uniq.staminaBonus) * 10) / 10;
   const driver = {
     id: generateId('drv'),
     name: cand.name,
@@ -127,6 +129,12 @@ export function hireDriverCandidate(candidateId) {
     staminaMax: effectiveStaminaMax,
     currentStamina: effectiveStaminaMax,
     restRemainingHours: 0,
+    breakKind: null,
+    breakRemainingSec: 0,
+    breakTotalSec: 0,
+    pendingBreakKind: null,
+    nextBreakInSec: randomInt(CONFIG.DRIVERS.BREAK_MIN_GAP_SEC || 65, CONFIG.DRIVERS.BREAK_MAX_GAP_SEC || 120),
+    lunchTakenToday: false,
     baseSalaryPerHour: cand.baseSalaryPerHour,
     salaryPerHour: calculateDriverEffectiveSalary(cand.baseSalaryPerHour),
     salaryFractionAcc: 0,
@@ -348,19 +356,94 @@ export function getDriverSpeedFactor(driverObj) {
   return 1 + (speedStars - 1) * CONFIG.DRIVERS.SPEED_DURATION_BONUS_PER_STAR;
 }
 
+export function isDriverOnActiveBreak(driverObj) {
+  if (!driverObj || driverObj.isPlayer) return false;
+  return Boolean(driverObj.breakKind && (driverObj.breakRemainingSec || 0) > 0);
+}
+
+export function isDriverAvailableForDispatch(driverObj) {
+  if (!driverObj) return false;
+  if (driverObj.isPlayer) return true;
+  if (driverObj.status !== 'working') return false;
+  if (isDriverOnActiveBreak(driverObj) || driverObj.pendingBreakKind) return false;
+  return true;
+}
+
+export function getDriverBreakLabel(driverObj) {
+  if (!driverObj || driverObj.isPlayer) return '';
+  if (driverObj.status === 'resting') return L('Отдых', 'Resting');
+  if (isDriverOnActiveBreak(driverObj)) {
+    const bCfg = CONFIG.DRIVERS.BREAKS?.[driverObj.breakKind] || CONFIG.STAFF_SHIFTS.BREAKS?.[driverObj.breakKind];
+    const title = bCfg ? L(bCfg.ru, bCfg.en) : L('Перерыв', 'Break');
+    return `${title} (${Math.ceil(driverObj.breakRemainingSec)}с)`;
+  }
+  if (driverObj.pendingBreakKind) {
+    return L('Едет на парковку', 'Returning to park');
+  }
+  return '';
+}
+
+function isDriverCarStoppedAtParkingSpot(drv, state) {
+  if (!drv.assignedCarId) return true;
+  if (state.activeTrips.some((t) => t.driverId === drv.id || t.carId === drv.assignedCarId)) {
+    return false;
+  }
+  const car = getCarById(drv.assignedCarId);
+  if (!car) return true;
+  return Boolean(car.status === 'idle' && !car.inCity && car.parkedAtHomeBay);
+}
+
+export function getMaxConcurrentDriverBreaks(totalDrivers = getState().drivers.length) {
+  if (totalDrivers <= 0) return 0;
+  if (totalDrivers === 1) return 1;
+  return Math.max(1, Math.min(totalDrivers - 1, Math.floor(totalDrivers * 0.35)));
+}
+
+function countOtherDriversOnOrPendingBreak(state, excludeDriverId = null) {
+  let count = 0;
+  for (const d of state.drivers) {
+    if (d.id === excludeDriverId) continue;
+    if (d.status === 'resting' || isDriverOnActiveBreak(d) || d.pendingBreakKind) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function canDriverTakeBreakSlot(state, driverId) {
+  const maxAllowed = getMaxConcurrentDriverBreaks(state.drivers.length);
+  return countOtherDriversOnOrPendingBreak(state, driverId) < maxAllowed;
+}
+
 export function sendDriverToRestNow(driverId) {
   const state = getState();
   const drv = getDriverById(driverId);
   if (!drv) return { ok: false, reason: L('Водитель не найден', 'Driver not found') };
-  if (drv.status === 'resting') return { ok: false, reason: L('Уже отдыхает', 'Already resting') };
-  if (state.activeTrips.some((t) => t.driverId === driverId)) {
-    return { ok: false, reason: L('Водитель сейчас в рейсе', 'Driver is on a trip') };
+  if (drv.status === 'resting' || drv.pendingBreakKind === 'resting') {
+    return { ok: false, reason: L('Уже отдыхает (или паркуется)', 'Already resting or parking') };
+  }
+  if (!canDriverTakeBreakSlot(state, driverId)) {
+    return { ok: false, reason: L('Другие водители уже на перерыве — дождитесь смены', 'Other drivers are on break — wait for return') };
   }
 
-  updateDriver(driverId, (d) => {
-    d.status = 'resting';
-    d.restRemainingHours = CONFIG.DRIVERS.MANDATORY_REST_HOURS;
-  });
+  if (isDriverCarStoppedAtParkingSpot(drv, state)) {
+    updateDriver(driverId, (d) => {
+      d.breakKind = null;
+      d.breakRemainingSec = 0;
+      d.pendingBreakKind = null;
+      d.status = 'resting';
+      d.restRemainingHours = CONFIG.DRIVERS.MANDATORY_REST_HOURS;
+    });
+  } else {
+    const car = drv.assignedCarId ? getCarById(drv.assignedCarId) : null;
+    if (car && car.status === 'idle' && car.inCity) {
+      car.inCity = false;
+      car.parkedAtHomeBay = false;
+    }
+    updateDriver(driverId, (d) => {
+      d.pendingBreakKind = 'resting';
+    });
+  }
   playSfx('click');
   return { ok: true };
 }
@@ -368,15 +451,38 @@ export function sendDriverToRestNow(driverId) {
 export function tickDrivers(dtSec, dtGameHours) {
   ensureDriverCandidatesPopulated();
   const state = getState();
+  const isBg = isBackgroundSim();
+  const breakGapMult = isBg ? 1 / CONFIG.NETWORK_SIM.BG_BREAK_MULT : 1.0;
   const cafe = getCafeBonuses();
   const med = getMedStationBonuses();
+  const uniq = getCityUniqueBonuses();
+  const hourFloat = (state.gameTime.minuteOfDay / 60) % 24;
+  const inLunchWindow = (hourFloat >= 12.5 && hourFloat <= 15.0) || (hourFloat >= 0.5 && hourFloat <= 3.0);
+
+  // В свёрнутом городе машины доезжают до парковочного места по таймеру
+  if (isBg) {
+    for (const c of state.cars) {
+      if (c.status === 'idle' && !c.inCity && !c.parkedAtHomeBay) {
+        c.bgParkArriveSec = (c.bgParkArriveSec ?? 2.2) - dtSec;
+        if (c.bgParkArriveSec <= 0) {
+          c.bgParkArriveSec = 0;
+          c.parkedAtHomeBay = true;
+        }
+      }
+    }
+  }
 
   for (const drv of state.drivers) {
     if (!drv.baseStaminaMax) drv.baseStaminaMax = drv.staminaMax || 10;
-    drv.staminaMax = Math.round(drv.baseStaminaMax * (1 + med.staminaBonus) * 10) / 10;
+    drv.staminaMax = Math.round(drv.baseStaminaMax * (1 + med.staminaBonus + uniq.staminaBonus) * 10) / 10;
     drv.salaryPerHour = calculateDriverEffectiveSalary(drv.baseSalaryPerHour);
     const inActiveTrip = state.activeTrips.some((t) => t.driverId === drv.id);
 
+    if (!inLunchWindow && hourFloat >= 6.0 && hourFloat < 11.5) {
+      drv.lunchTakenToday = false;
+    }
+
+    // 1. Полноценный отдых смены (уже на парковочном месте)
     if (drv.status === 'resting') {
       drv.restRemainingHours = Math.max(
         0,
@@ -387,6 +493,7 @@ export function tickDrivers(dtSec, dtGameHours) {
       if (drv.restRemainingHours <= 0) {
         drv.currentStamina = drv.staminaMax;
         drv.restRemainingHours = 0;
+        drv.nextBreakInSec = randomInt(CONFIG.DRIVERS.BREAK_MIN_GAP_SEC || 65, CONFIG.DRIVERS.BREAK_MAX_GAP_SEC || 120) * breakGapMult;
         if (!drv.assignedCarId) {
           const freeCar = state.cars.find(
             (c) => !c.isBroken && !getDriverAssignedToCar(c.id, true)
@@ -394,8 +501,59 @@ export function tickDrivers(dtSec, dtGameHours) {
           if (freeCar) drv.assignedCarId = freeCar.id;
         }
         drv.status = drv.assignedCarId ? 'working' : 'idle';
+        emitEvent('drivers_changed', { action: 'rest_done', driver: drv });
       }
       continue;
+    }
+
+    // 2. Активный короткий перерыв (обед, перекур, туалет) — идёт ТОЛЬКО на парковочном месте
+    if (isDriverOnActiveBreak(drv)) {
+      drv.breakRemainingSec = Math.max(0, drv.breakRemainingSec - dtSec);
+      if (drv.breakKind === 'lunch') {
+        drv.currentStamina = clamp(drv.currentStamina + dtGameHours * 1.4, 0, drv.staminaMax);
+      }
+      if (drv.breakRemainingSec <= 0) {
+        drv.breakKind = null;
+        drv.breakRemainingSec = 0;
+        drv.breakTotalSec = 0;
+        drv.nextBreakInSec = randomInt(CONFIG.DRIVERS.BREAK_MIN_GAP_SEC || 65, CONFIG.DRIVERS.BREAK_MAX_GAP_SEC || 120) * breakGapMult;
+        emitEvent('drivers_changed', { action: 'break_done', driver: drv });
+      }
+      continue;
+    }
+
+    // 3. Ожидание остановки на парковочном месте для начала перерыва/отдыха
+    if (drv.pendingBreakKind) {
+      const assignedCar = drv.assignedCarId ? getCarById(drv.assignedCarId) : null;
+      if (assignedCar && assignedCar.status === 'idle' && assignedCar.inCity && !inActiveTrip) {
+        assignedCar.inCity = false;
+        assignedCar.parkedAtHomeBay = false;
+      }
+      if (isDriverCarStoppedAtParkingSpot(drv, state)) {
+        if (canDriverTakeBreakSlot(state, drv.id)) {
+          const kind = drv.pendingBreakKind;
+          drv.pendingBreakKind = null;
+          if (kind === 'resting') {
+            drv.status = 'resting';
+            drv.restRemainingHours = CONFIG.DRIVERS.MANDATORY_REST_HOURS;
+          } else {
+            const bCfg = CONFIG.DRIVERS.BREAKS?.[kind] || CONFIG.DRIVERS.BREAKS?.smoke || { minSec: 16, maxSec: 24 };
+            const rawDur = randomInt(bCfg.minSec, bCfg.maxSec);
+            const dur = kind === 'lunch' ? Math.max(14, Math.round(rawDur * cafe.lunchMultiplier)) : rawDur;
+            drv.breakKind = kind;
+            drv.breakTotalSec = dur;
+            drv.breakRemainingSec = dur;
+            if (kind === 'lunch') drv.lunchTakenToday = true;
+          }
+          emitEvent('drivers_changed', { action: 'break_started', driver: drv });
+          continue;
+        } else {
+          // Лимит одновременных перерывов занят — откладываем перерыв, водитель продолжает работать
+          drv.pendingBreakKind = null;
+          drv.nextBreakInSec = randomInt(25, 45);
+          if (drv.currentStamina <= 0) drv.currentStamina = 0.45;
+        }
+      }
     }
 
     if (!drv.assignedCarId) {
@@ -429,9 +587,42 @@ export function tickDrivers(dtSec, dtGameHours) {
         }
       }
 
-      if (drv.currentStamina <= 0 && !inActiveTrip) {
-        drv.status = 'resting';
-        drv.restRemainingHours = CONFIG.DRIVERS.MANDATORY_REST_HOURS;
+      // Если устал до 0 — ставим запрос на отдых, который начнётся строго на парковочном месте с учётом очереди
+      if (drv.currentStamina <= 0 && !drv.pendingBreakKind) {
+        if (canDriverTakeBreakSlot(state, drv.id)) {
+          drv.pendingBreakKind = 'resting';
+          if (car && car.status === 'idle' && car.inCity && !inActiveTrip) {
+            car.inCity = false;
+            car.parkedAtHomeBay = false;
+          }
+        } else {
+          drv.currentStamina = 0.4;
+        }
+        continue;
+      }
+
+      // Планирование обеда / перекура / туалета (по очереди, никогда не все разом)
+      if (!drv.pendingBreakKind) {
+        if (inLunchWindow && !drv.lunchTakenToday && canDriverTakeBreakSlot(state, drv.id)) {
+          drv.pendingBreakKind = 'lunch';
+          if (car && car.status === 'idle' && car.inCity && !inActiveTrip) {
+            car.inCity = false;
+            car.parkedAtHomeBay = false;
+          }
+        } else {
+          drv.nextBreakInSec = (drv.nextBreakInSec ?? 85 * breakGapMult) - dtSec;
+          if (drv.nextBreakInSec <= 0) {
+            if (canDriverTakeBreakSlot(state, drv.id)) {
+              drv.pendingBreakKind = Math.random() < 0.55 ? 'smoke' : 'restroom';
+              if (car && car.status === 'idle' && car.inCity && !inActiveTrip) {
+                car.inCity = false;
+                car.parkedAtHomeBay = false;
+              }
+            } else {
+              drv.nextBreakInSec = randomInt(25, 45);
+            }
+          }
+        }
       }
     } else {
       drv.status = 'idle';

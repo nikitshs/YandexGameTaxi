@@ -11,6 +11,7 @@ import {
   resetStateForNewGame,
   adjustMoney,
   pushFloatingFeedback,
+  dismissZeroMoneyOffer,
   forEachUnlockedPark,
   emitEvent,
   subscribe
@@ -48,7 +49,8 @@ function readQuestMetric(metric) {
     case 'supply_orders_placed':
       return state.lifetimeStats.supplyOrdersPlaced || 0;
     case 'marketing_total_levels':
-      return getMarketingBonuses().totalLevels;
+      forEachUnlockedPark(() => { total += getMarketingBonuses().totalLevels; });
+      return total;
     case 'base_staff_count':
       forEachUnlockedPark(() => { total += getBaseStaffHiredCount(); });
       return total;
@@ -65,7 +67,8 @@ function readQuestMetric(metric) {
       forEachUnlockedPark(() => { total += state.cars.filter((c) => isElectricCar(c)).length; });
       return total;
     case 'research_count':
-      return Object.keys(state.research).length;
+      forEachUnlockedPark(() => { total += Object.keys(state.research || {}).length; });
+      return total;
     case 'has_operator':
       forEachUnlockedPark(() => { total = Math.max(total, getStaffLevel('dispatcher', { activeOnly: false }) >= 1 ? 1 : 0); });
       return total;
@@ -260,6 +263,23 @@ export async function activateRewardedCashGrant() {
   pushFloatingFeedback({
     text: `+${formatRubles(amount)}`,
     subtext: L('Субсидия за просмотр рекламы', 'Ad sponsor payout'),
+    color: '#4ade80'
+  });
+  saveGame({ flushCloud: false });
+  return { ok: true, amount };
+}
+
+export async function activateZeroMoneyEmergencyAd() {
+  const amount = CONFIG.PROGRESSION.REWARDED_AD.EMERGENCY_ZERO_MONEY_REWARD || 50000;
+  const res = await showRewardedVideoAd();
+  if (!res.rewarded) return { ok: false, reason: res.reason };
+
+  dismissZeroMoneyOffer();
+  adjustMoney(amount, 'bonus', { reason: 'zero_money_emergency_ad' });
+  playSfx('cash');
+  pushFloatingFeedback({
+    text: `+${formatRubles(amount)}`,
+    subtext: L('Экстренная помощь спонсора', 'Emergency sponsor bailout'),
     color: '#4ade80'
   });
   saveGame({ flushCloud: false });

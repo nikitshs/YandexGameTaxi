@@ -12,7 +12,11 @@ import {
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
 import { playSfx } from './audio.js';
-import { getCompetitorFareMultiplier, getMarketResourceMultiplier } from './market.js';
+import {
+  getCompetitorFareMultiplier,
+  getMarketResourceMultiplier,
+  getActiveEventDemandMultiplier
+} from './market.js';
 
 let branchIncomeAcc = 0;
 
@@ -102,6 +106,74 @@ export function getTariffCompetitivenessSummary(orderClass = null) {
   };
 }
 
+export function computeOptimalMarketOffsetForClass(clsId) {
+  const compMult = getCompetitorFareMultiplier();
+  const fuelMult = getMarketResourceMultiplier('fuel');
+  const energyMult = getMarketResourceMultiplier('energy');
+  const clsDemand = getActiveEventDemandMultiplier(clsId);
+
+  let targetMult = compMult * 0.99;
+  if (clsDemand >= 1.22) {
+    targetMult += Math.min(0.08, (clsDemand - 1.0) * 0.15);
+  } else if (clsDemand <= 0.95) {
+    targetMult = compMult * 0.96;
+  }
+
+  if (clsId === 'electro') {
+    if (energyMult <= 0.82) targetMult = Math.min(targetMult, compMult * 0.96);
+    else if (energyMult >= 1.28) targetMult = Math.max(targetMult, energyMult * 0.90);
+  } else if (fuelMult >= 1.25) {
+    targetMult = Math.max(targetMult, fuelMult * 0.91);
+  }
+
+  targetMult = clamp(targetMult, compMult * 0.90, compMult * 1.14);
+  const rawOffset = Math.round((targetMult - 1.0) * 100);
+  return clamp(rawOffset, CONFIG.MARKET.TARIFF_MIN_OFFSET, CONFIG.MARKET.TARIFF_MAX_OFFSET);
+}
+
+export function autoAdjustTariffsToMarket({ silent = false } = {}) {
+  const state = getState();
+  const classes = ['economy', 'comfort', 'electro', 'business'];
+  for (const clsId of classes) {
+    state.pricing.classOffsets[clsId] = computeOptimalMarketOffsetForClass(clsId);
+  }
+
+  const evKind = state.market?.activeEvent?.kind || state.market?.localEvent?.kind || '';
+  const targetComm = evKind === 'boom' ? 24 : evKind === 'dumping' ? 20 : 22;
+  state.pricing.parkCommission = clamp(targetComm, 15, 35);
+
+  if (!silent) {
+    playSfx('service_done');
+    const avgOff = Math.round(
+      classes.reduce((s, c) => s + (state.pricing.classOffsets[c] || 0), 0) / classes.length
+    );
+    pushFloatingFeedback({
+      text: L(`Тарифы подстроены под рынок (${avgOff >= 0 ? `+${avgOff}%` : `${avgOff}%`})`, `Tariffs synced to market (${avgOff >= 0 ? `+${avgOff}%` : `${avgOff}%`})`),
+      subtext: L('Оптимальный баланс маржи и потока заказов', 'Optimal margin & order demand balance'),
+      color: '#4ade80'
+    });
+  }
+  emitEvent('pricing_changed', state.pricing);
+  return { ok: true, offsets: { ...state.pricing.classOffsets }, commission: state.pricing.parkCommission };
+}
+
+export function toggleAutoMarketPricing() {
+  const state = getState();
+  state.pricing.autoAdjustMarket = !state.pricing.autoAdjustMarket;
+  if (state.pricing.autoAdjustMarket) {
+    autoAdjustTariffsToMarket({ silent: true });
+  }
+  playSfx('click');
+  pushFloatingFeedback({
+    text: state.pricing.autoAdjustMarket
+      ? L('Авторегулировка цен по рынку: ВКЛ', 'Auto market pricing: ON')
+      : L('Авторегулировка цен по рынку: ВЫКЛ', 'Auto market pricing: OFF'),
+    color: state.pricing.autoAdjustMarket ? '#4ade80' : '#94a3b8'
+  });
+  emitEvent('pricing_changed', state.pricing);
+  return state.pricing.autoAdjustMarket;
+}
+
 // --- 2. РАЗВИТИЕ (ДЕРЕВО ТЕХНОЛОГИЙ) ---
 
 export function hasResearch(researchId) {
@@ -179,6 +251,8 @@ export function getMarketingBonuses() {
 
   const promoLvl = state.zones.promo_plaza?.level || 0;
   demandBonus += CONFIG.ZONES.promo_plaza.demandBonus[promoLvl] || 0;
+  const kioskLvl = state.zones.station_kiosk?.level || 0;
+  demandBonus += CONFIG.ZONES.station_kiosk?.demandBonus?.[kioskLvl] || 0;
 
   return {
     demandMultiplier: 1 + demandBonus,

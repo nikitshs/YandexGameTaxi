@@ -43,8 +43,20 @@ import {
   applyTripStepWearToCar,
   doesCarNeedBaseService
 } from './cars.js';
-import { getDriverAssignedToCar, isDriverTired, getDriverSpeedFactor } from './drivers.js';
-import { getZoneLevel, getActiveShiftStatus, getMedStationBonuses, getTowingDepotBonuses } from './buildings.js';
+import {
+  getDriverAssignedToCar,
+  isDriverTired,
+  getDriverSpeedFactor,
+  isDriverAvailableForDispatch,
+  getDriverBreakLabel
+} from './drivers.js';
+import {
+  getZoneLevel,
+  getActiveShiftStatus,
+  getMedStationBonuses,
+  getTowingDepotBonuses,
+  getCityUniqueBonuses
+} from './buildings.js';
 import { getResourceQualityScore } from './warehouse.js';
 import {
   getClassFarePriceMultiplier,
@@ -190,7 +202,7 @@ export function findEligibleCrewForOrder(order, { allowPlayer = true } = {}) {
 
     const driver = getDriverAssignedToCar(car.id, allowPlayer);
     if (!driver) continue;
-    if (!driver.isPlayer && driver.status !== 'working') continue;
+    if (!driver.isPlayer && !isDriverAvailableForDispatch(driver)) continue;
     if (!driver.isPlayer && isDriverSuspendedByFines(driver.id)) continue;
 
     candidates.push({ car, driver });
@@ -231,8 +243,9 @@ export function checkOrderAcceptability(order) {
     if (!ready.ready) return { ok: false, reason: `${getCarDisplayName(car)}: ${ready.reason}` };
     const drv = getDriverAssignedToCar(car.id, true);
     if (!drv) return { ok: false, reason: L('Нет водителя на смене (выйдите на линию)', 'No driver on shift (go online)') };
-    if (!drv.isPlayer && drv.status === 'resting') {
-      return { ok: false, reason: L(`${drv.name} отдыхает`, `${drv.name} is resting`) };
+    if (!drv.isPlayer && !isDriverAvailableForDispatch(drv)) {
+      const brLbl = getDriverBreakLabel(drv) || L('отдыхает', 'is resting');
+      return { ok: false, reason: `${drv.name}: ${brLbl}` };
     }
     if (!drv.isPlayer && isDriverSuspendedByFines(drv.id)) {
       return { ok: false, reason: L(`${drv.name} отстранён (неоплаченные штрафы ГИБДД)`, `${drv.name} suspended (unpaid fines)`) };
@@ -314,7 +327,8 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const period = getCurrentPeriodConfig();
   const mkt = getMarketingBonuses();
   const hubLvl = getZoneLevel('dispatch_hub');
-  const hubVipBonus = CONFIG.ZONES.dispatch_hub.vipBonus[hubLvl] || 0;
+  const uniq = getCityUniqueBonuses();
+  const hubVipBonus = (CONFIG.ZONES.dispatch_hub.vipBonus[hubLvl] || 0) + (uniq.vipBonus || 0);
   const contractVipBonus = hasResearch('vip_contracts') ? 0.1 : 0;
 
   const distanceKm = Math.max(2.0, Math.round(randomRange(clsCfg.minKm, clsCfg.maxKm) * season.distanceMultiplier * 10) / 10);
@@ -326,13 +340,15 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const dispShift = getActiveShiftStatus('dispatcher');
   const dispLvl = dispShift.isAvailable ? dispShift.level : 0;
   const dispBonus = 1 + (CONFIG.STAFF_ROLES.dispatcher.fareBonus[dispLvl] || 0);
+  const highClsBonus =
+    ['comfort', 'comfort_plus', 'business'].includes(orderClass) ? 1 + (uniq.fareBonusHighClass || 0) : 1.0;
   const tariffMult = getClassFarePriceMultiplier(orderClass);
   const timeMult = getTimeFareMultiplier();
   const ratingMult = getParkRatingFareMultiplier();
   const vipMult = isVip ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0;
 
   const rawFare = ((clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm) * getCityFareScale();
-  const baseFare = Math.round(rawFare * tariffMult * dispBonus * timeMult * ratingMult * vipMult);
+  const baseFare = Math.round(rawFare * tariffMult * dispBonus * highClsBonus * timeMult * ratingMult * vipMult);
 
   const fromArr = getLang() === 'en' ? CONFIG.ORDERS.STREETS_FROM_EN : CONFIG.ORDERS.STREETS_FROM_RU;
   const toArr = getLang() === 'en' ? CONFIG.ORDERS.STREETS_TO_EN : CONFIG.ORDERS.STREETS_TO_RU;
@@ -343,7 +359,10 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const isNightUnpleasant =
     isNightPeriod() && Math.random() < CONFIG.ORDERS.BASE_UNPLEASANT_CHANCE * period.unpleasantChanceMultiplier;
 
-  const ttlSec = CONFIG.ORDERS.ORDER_TTL_SEC + (CONFIG.STAFF_ROLES.dispatcher.ttlBonusSec?.[dispLvl] || 0);
+  const ttlSec =
+    CONFIG.ORDERS.ORDER_TTL_SEC +
+    (CONFIG.STAFF_ROLES.dispatcher.ttlBonusSec?.[dispLvl] || 0) +
+    (uniq.ttlBonusSec || 0);
 
   const order = {
     id: generateId('ord'),
@@ -386,6 +405,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
 
   updateCar(car.id, (c) => {
     c.status = 'on_trip';
+    c.parkedAtHomeBay = false;
     if (isManualRide) c.inCity = false;
   });
 
@@ -600,9 +620,14 @@ function finalizeTrip(trip) {
     !state.upkeepHalted &&
     !state.director?.aggregatorFrozen &&
     !doesCarNeedBaseService(car) &&
-    Boolean(liveDriver && liveDriver.assignedCarId === car.id && liveDriver.status === 'working' && liveDriver.currentStamina > 0.25);
+    Boolean(
+      liveDriver &&
+      liveDriver.assignedCarId === car.id &&
+      isDriverAvailableForDispatch(liveDriver) &&
+      liveDriver.currentStamina > 0.25
+    );
 
-  updateCar(car.id, { status: 'idle', inCity: stayInCityWithOperator });
+  updateCar(car.id, { status: 'idle', inCity: stayInCityWithOperator, parkedAtHomeBay: false });
 
   const totalMult = getTotalRevenueMultiplier();
   const parkTake = getParkTakeRateForTrip(trip.driverSnapshot.isPlayer);

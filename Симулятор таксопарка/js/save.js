@@ -133,7 +133,9 @@ export function migrateSaveData(raw) {
         zones: migrated.zones || {},
         warehouse: migrated.warehouse || {},
         staff: migrated.staff || {},
-        pricing: migrated.pricing || { classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 }, parkCommission: 22 },
+        pricing: migrated.pricing || { classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 }, parkCommission: 22, autoAdjustMarket: false },
+        research: migrated.research || {},
+        marketing: migrated.marketing || {},
         orders: Array.isArray(migrated.orders) ? migrated.orders : [],
         activeTrips: Array.isArray(migrated.activeTrips) ? migrated.activeTrips : [],
         fines: Array.isArray(migrated.fines) ? migrated.fines : [],
@@ -235,7 +237,7 @@ export async function saveGame({ flushCloud = false } = {}) {
 }
 
 export async function syncProgressAfterYandexAuth() {
-  const currentSnapshot = serializeState();
+  const currentSnapshot = buildRawSaveObject();
   const cloudMigrated = migrateSaveData(await fetchCloudSaveObject());
   const { chosen, source } = chooseBestSave(currentSnapshot, cloudMigrated);
 

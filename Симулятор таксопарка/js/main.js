@@ -27,7 +27,7 @@ import { initYandexSdk, notifyLoadingReady } from './sdk.js';
 import { loadInitialGameSave, saveGame } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
 import { initMiniGames, tickMiniGames } from './minigames.js';
-import { initFinesOverlay } from './fines.js';
+import { initFinesOverlay, tickLawyerAutoPay } from './fines.js';
 import { initUi, tickUi, showToast } from './ui.js';
 
 let lastFrameTimestamp = 0;
@@ -96,6 +96,7 @@ function stepFixedSimulation(dtSec, realStepSec) {
     tickWarehouse(dtSec, dtGameHours);
     tickCars(dtSec, realStepSec);
     tickDrivers(dtSec, dtGameHours);
+    tickLawyerAutoPay(dtSec);
     tickRaiseDemands(realStepSec);
     tickOrdersAndTrips(dtSec, dtGameHours);
   });

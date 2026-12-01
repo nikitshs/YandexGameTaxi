@@ -14,13 +14,14 @@ import {
   pushFloatingFeedback,
   generateLicensePlate,
   getCityPriceScale,
+  getParkRt,
   isBackgroundSim
 } from './state.js';
 import { L, getLang } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { formatClock } from './time.js';
 import { formatRubles } from './economy.js';
-import { getAcademyBonuses, getParkHqBonuses } from './buildings.js';
+import { getAcademyBonuses, getParkHqBonuses, getActiveShiftStatus, getZoneLevel } from './buildings.js';
 import { playSfx } from './audio.js';
 
 let overlayEl = null;
@@ -40,6 +41,19 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+export function getLawyerStatus() {
+  const sh = getActiveShiftStatus('lawyer');
+  const cfg = CONFIG.STAFF_ROLES.lawyer;
+  const effLvl = Math.max(1, sh.level || 1);
+  return {
+    ...sh,
+    hqBuilt: getZoneLevel('park_hq') >= 1,
+    isActive: Boolean(sh.isAvailable),
+    autoSettleChance: cfg?.autoSettleChanceByLevel?.[effLvl] ?? 0.45,
+    discount: cfg?.fineDiscountByLevel?.[effLvl] ?? 0.10
+  };
+}
+
 export function calculateDriverFineChance(driverRating, wasTired = false) {
   const f = CONFIG.FINES;
   const r = clamp(Number(driverRating) || 3.5, 1.5, 5.0);
@@ -50,12 +64,18 @@ export function calculateDriverFineChance(driverRating, wasTired = false) {
   const acad = getAcademyBonuses();
   base *= 1 - acad.fineReduction;
 
+  // При нанятом активном Юристе приходит на 60% меньше штрафов
+  const lawyerSt = getLawyerStatus();
+  if (lawyerSt.isAvailable) {
+    base *= CONFIG.STAFF_ROLES.lawyer?.fineChanceMult ?? 0.40;
+  }
+
   const disc = getState().director?.discipline ?? 1.0;
   if (disc < 0.95) {
     base *= 1 + (1 - disc) * 0.5;
   }
 
-  return clamp(base, 0.03, f.MAX_CAPPED_CHANCE);
+  return clamp(base, 0.015, f.MAX_CAPPED_CHANCE);
 }
 
 export function calculateDriverTip(driverRating, tripPayout, passengerScore, isNightUnpleasant = false) {
@@ -125,6 +145,9 @@ function buildRandomUin() {
 }
 
 export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }) {
+  const state = getState();
+  // Во время любой мини-игры никаких штрафов не приходит
+  if (state.runtime?.activeMiniGame) return null;
   if (!driver || driver.isPlayer || !car || !order) return null;
   let chance = calculateDriverFineChance(driver.rating, wasTired);
   if (isBackgroundSim()) {
@@ -132,12 +155,17 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
   }
   if (Math.random() >= chance) return null;
 
-  const state = getState();
   const viol = pickWeightedViolation(driver.rating || 3.5);
   const scaledFineAmount = Math.round((viol.amount * getCityPriceScale()) / 100) * 100;
   const seriesLetters = ['ФА', 'АВ', 'МС', 'ЕК', 'СК'];
   const series = seriesLetters[Math.floor(Math.random() * seriesLetters.length)];
   const docNum = String(100000 + Math.floor(Math.random() * 899999));
+
+  const lawyerSt = getLawyerStatus();
+  const lawyerCfg = CONFIG.STAFF_ROLES.lawyer;
+  const settleChance = lawyerCfg?.autoSettleChanceByLevel?.[lawyerSt.level || 1] ?? 0.55;
+  // Грубые нарушения (severity >= 3) и часть обычных протоколов требуют личной подписи директора
+  const requiresDirectorSign = viol.severity >= 3 || Math.random() >= settleChance;
 
   const fine = {
     id: generateId('fine'),
@@ -155,6 +183,8 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
     location: order.to || order.from,
     cameraId: `КФ-${104 + Math.floor(Math.random() * 880)}`,
     violationId: viol.id,
+    severity: viol.severity,
+    requiresDirectorSign,
     articleRu: viol.articleRu,
     articleEn: viol.articleEn,
     descRu: viol.descRu,
@@ -164,6 +194,24 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
     overdueDays: 0,
     amount: scaledFineAmount
   };
+
+  // Если штатный юрист на смене и штраф не требует личной подписи директора — юрист сразу оплачивает его со скидкой
+  if (lawyerSt.isAvailable && !requiresDirectorSign) {
+    const discRatio = lawyerCfg?.fineDiscountByLevel?.[lawyerSt.level] ?? 0.10;
+    const discountedPay = Math.max(100, Math.round((scaledFineAmount * (1 - discRatio)) / 50) * 50);
+    if (state.money >= discountedPay) {
+      adjustMoney(-discountedPay, 'fines', { lawyerAutoPaid: true, driverId: driver.id });
+      state.lifetimeStats.finesPaidCount = (state.lifetimeStats.finesPaidCount || 0) + 1;
+      state.lifetimeStats.finesPaidTotal = (state.lifetimeStats.finesPaidTotal || 0) + discountedPay;
+      driver.finesCount = (driver.finesCount || 0) + 1;
+      pushFloatingFeedback({
+        text: L(`Юрист оплатил штраф: −${formatRubles(discountedPay)}`, `Lawyer settled fine: −${formatRubles(discountedPay)}`),
+        subtext: `${driver.name} • ${L('без вашей подписи', 'auto-settled')}`,
+        color: '#38bdf8'
+      });
+      return null;
+    }
+  }
 
   addFine(fine);
   driver.finesCount = (driver.finesCount || 0) + 1;
@@ -177,6 +225,52 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
     critical: viol.severity >= 3
   });
   return fine;
+}
+
+export function tickLawyerAutoPay(dtSec) {
+  const state = getState();
+  if (state.runtime?.activeMiniGame) return;
+  if (!state.fines || state.fines.length === 0) return;
+
+  const lawyerSt = getLawyerStatus();
+  if (!lawyerSt.isAvailable) return;
+
+  const rt = getParkRt();
+  rt.lawyerAutoPayAcc = (rt.lawyerAutoPayAcc || 0) + dtSec;
+  if (rt.lawyerAutoPayAcc < 5.0) return;
+  rt.lawyerAutoPayAcc = 0;
+
+  const lawyerCfg = CONFIG.STAFF_ROLES.lawyer;
+  const discRatio = lawyerCfg?.fineDiscountByLevel?.[lawyerSt.level] ?? 0.10;
+  const settleChance = lawyerCfg?.autoSettleChanceByLevel?.[lawyerSt.level] ?? 0.55;
+
+  for (let i = 0; i < state.fines.length; i += 1) {
+    const f = state.fines[i];
+    if (f.id === activeFineId) continue;
+    if (typeof f.requiresDirectorSign !== 'boolean') {
+      f.requiresDirectorSign = (f.severity || 1) >= 3 || Math.random() >= settleChance;
+    }
+    if (f.requiresDirectorSign) continue;
+
+    const baseAmt = Math.max(100, Math.round(((f.baseAmount ?? f.amount) * (1 - discRatio)) / 50) * 50);
+    const penAmt = f.penaltyAmount || 0;
+    const totalPay = baseAmt + penAmt;
+    if (state.money < totalPay) continue;
+
+    if (baseAmt > 0) adjustMoney(-baseAmt, 'fines', { lawyerAutoPaid: true, fineId: f.id });
+    if (penAmt > 0) adjustMoney(-penAmt, 'fine_penalties', { lawyerAutoPaid: true, fineId: f.id });
+    removeFine(f.id);
+    state.lifetimeStats.finesPaidCount = (state.lifetimeStats.finesPaidCount || 0) + 1;
+    state.lifetimeStats.finesPaidTotal = (state.lifetimeStats.finesPaidTotal || 0) + baseAmt;
+    state.lifetimeStats.finePenaltiesPaidTotal = (state.lifetimeStats.finePenaltiesPaidTotal || 0) + penAmt;
+
+    pushFloatingFeedback({
+      text: L(`Юрист закрыл постановление: −${formatRubles(totalPay)}`, `Lawyer cleared ticket: −${formatRubles(totalPay)}`),
+      subtext: f.protocolNo,
+      color: '#38bdf8'
+    });
+    break; // По одному протоколу за тик юриста
+  }
 }
 
 // Начисление пеней в 00:00 (+20%/день со скидкой Офиса УК) и взыскание приставами на 4-й день просрочки

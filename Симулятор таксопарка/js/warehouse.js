@@ -195,6 +195,11 @@ export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { sil
 
   adjustMoney(-check.cost, category, { resId, amount: check.amount, tierId: check.tierId });
 
+  const rt = getParkRt();
+  const hasActiveOrDepartingTruck =
+    (rt.truckDepartingSec || 0) > 0 ||
+    state.warehouse.deliveries.some((d) => d.status === 'in_transit' || d.status === 'awaiting_receive');
+
   const delivery = {
     id: generateId('dlv'),
     resourceId: resId,
@@ -204,7 +209,7 @@ export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { sil
     cost: check.cost,
     remainingSec: check.deliverySec,
     totalSec: check.deliverySec,
-    status: 'in_transit' // in_transit | awaiting_receive
+    status: hasActiveOrDepartingTruck ? 'queued' : 'in_transit' // queued | in_transit | awaiting_receive
   };
 
   state.warehouse.deliveries.push(delivery);
@@ -213,8 +218,12 @@ export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { sil
   if (!silent) {
     playSfx('horn');
     pushFloatingFeedback({
-      text: `${L('Выехал снабженец:', 'Supply truck dispatched:')} +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`,
-      subtext: `−${formatNumber(check.cost)} ₽`,
+      text: hasActiveOrDepartingTruck
+        ? `${L('В очереди на доставку:', 'Queued delivery:')} +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`
+        : `${L('Выехал снабженец:', 'Supply truck dispatched:')} +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`,
+      subtext: hasActiveOrDepartingTruck
+        ? L('Приедет после отъезда текущего грузовика', 'Dispatches after current truck departs')
+        : `−${formatNumber(check.cost)} ₽`,
       color: '#38bdf8'
     });
   }
@@ -239,6 +248,9 @@ export function confirmReceiveDelivery(deliveryId) {
 
   const d = state.warehouse.deliveries[idx];
   state.warehouse.deliveries.splice(idx, 1);
+
+  const rt = getParkRt();
+  rt.truckDepartingSec = 7.0; // Следующий грузовик выедет только когда этот покинет территорию
 
   const cap = getResourceCapacity(d.resourceId);
   const prevStock = getResourceStock(d.resourceId);
@@ -385,15 +397,36 @@ export function tickWarehouse(dtSec, dtGameHours) {
     }
   }
 
-  // 3. Движение грузовиков снабжения -> остановка в awaiting_receive до подписи директора
+  // 3. Строгая очередь грузовиков снабжения (по одному: приехал -> разгрузили -> уехал -> поехал следующий)
+  if ((rt.truckDepartingSec || 0) > 0) {
+    rt.truckDepartingSec = Math.max(0, rt.truckDepartingSec - dtSec);
+  }
+
   const deliveries = state.warehouse.deliveries;
-  for (const d of deliveries) {
-    if (d.status === 'awaiting_receive') continue;
-    d.remainingSec -= dtSec;
-    if (d.remainingSec <= 0) {
-      d.remainingSec = 0;
-      d.status = 'awaiting_receive';
-      const cfg = getResourceConfig(d.resourceId);
+  let activeTruck = deliveries.find((d) => d.status === 'awaiting_receive' || d.status === 'in_transit');
+
+  // Если более 1 грузовика оказались in_transit из старого сейва — ставим лишние в очередь
+  if (activeTruck) {
+    for (const d of deliveries) {
+      if (d !== activeTruck && d.status === 'in_transit') {
+        d.status = 'queued';
+      }
+    }
+  } else if ((rt.truckDepartingSec || 0) <= 0) {
+    const nextQueued = deliveries.find((d) => d.status === 'queued');
+    if (nextQueued) {
+      nextQueued.status = 'in_transit';
+      activeTruck = nextQueued;
+      emitEvent('warehouse_changed', state.warehouse);
+    }
+  }
+
+  if (activeTruck && activeTruck.status === 'in_transit') {
+    activeTruck.remainingSec -= dtSec;
+    if (activeTruck.remainingSec <= 0) {
+      activeTruck.remainingSec = 0;
+      activeTruck.status = 'awaiting_receive';
+      const cfg = getResourceConfig(activeTruck.resourceId);
       playSfx('horn');
       pushFloatingFeedback({
         text: `${L('Груз прибыл:', 'Cargo arrived:')} ${L(cfg.ru, cfg.en)}!`,

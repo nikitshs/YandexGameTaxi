@@ -35,6 +35,7 @@ import {
   getRoleServiceDurationSec,
   getActiveShiftStatus,
   getShowroomDiscount,
+  getCityUniqueBonuses,
   hasWorkshopDiagnostic,
   isStationBroken,
   recordStationUseAndMaybeBreak
@@ -243,6 +244,7 @@ export function buyNewCar(catalogKey) {
     hardLockRealSec: 0,
     status: 'idle',
     inCity: false,
+    parkedAtHomeBay: true,
     serviceTask: null,
     purchasePrice: price,
     dailyUpkeep: classCfg.dailyUpkeep
@@ -304,6 +306,7 @@ export function buyUsedCar(offerId) {
     hardLockRealSec: 0,
     status: 'idle',
     inCity: false,
+    parkedAtHomeBay: true,
     serviceTask: null,
     purchasePrice: offer.price,
     dailyUpkeep: classCfg.dailyUpkeep
@@ -447,6 +450,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
       c.hardLockRealSec = lockSec;
       c.status = 'in_repair';
       c.inCity = false;
+      c.parkedAtHomeBay = false;
       c.serviceTask = {
         type: 'tire_penalty_repair',
         zoneId: 'workshop',
@@ -473,6 +477,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
     updateCar(car.id, (c) => {
       c.status = actualType === 'repair' ? 'in_repair' : 'in_service';
       c.inCity = false;
+      c.parkedAtHomeBay = false;
       c.serviceTask = {
         type: actualType,
         zoneId,
@@ -500,6 +505,7 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
     updateCar(car.id, (c) => {
       c.status = 'awaiting_manual';
       c.inCity = false;
+      c.parkedAtHomeBay = false;
       c.serviceTask = {
         type: actualType,
         zoneId,
@@ -736,8 +742,10 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
   const tireFit = evaluateTireSeasonFit(car.tires.type, season.index);
 
   const skillFactor = Math.max(0.55, 1 - (driverSkill - 1) * CONFIG.DRIVERS.SKILL_WEAR_REDUCTION_PER_STAR);
-  const waxFactor = hasResearch('ceramic_wax') ? 0.7 : 1.0;
+  const uniq = getCityUniqueBonuses();
+  const waxFactor = (hasResearch('ceramic_wax') ? 0.7 : 1.0) * (uniq.dirtMult || 1.0);
   const oilFactor = hasResearch('synthetic_oil') ? 0.75 : 1.0;
+  const suspUniqueMult = uniq.suspWearMult || 1.0;
 
   // Учёт качества топлива и масла со склада (Эконом ускоряет износ, Премиум снижает)
   const fuelQ = getResourceQualityScore(isElectricCar(car) ? 'energy' : 'fuel');
@@ -749,7 +757,7 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
   const fuelUsed = deltaKm * classCfg.fuelPerKm * season.fuelMultiplier * fuelQualityMult;
   const dirtAdded = deltaKm * classCfg.dirtPerKm * season.dirtMultiplier * waxFactor;
   const engineWear = deltaKm * classCfg.wearEnginePerKm * skillFactor * oilFactor * qualityWearMult;
-  const suspensionWear = deltaKm * classCfg.wearSuspensionPerKm * skillFactor * oilFactor * qualityWearMult;
+  const suspensionWear = deltaKm * classCfg.wearSuspensionPerKm * skillFactor * oilFactor * qualityWearMult * suspUniqueMult;
   const tireWear = deltaKm * classCfg.wearTiresPerKm * season.tireWearMultiplier * tireFit.wearMultiplier * skillFactor;
 
   let brokeNow = false;
@@ -836,9 +844,16 @@ function autoDispatchIdleCarsToBays() {
         operatorActive &&
         !state.upkeepHalted &&
         !doesCarNeedBaseService(car) &&
-        Boolean(assignedDrv && assignedDrv.status === 'working' && assignedDrv.currentStamina > 0.25);
+        Boolean(
+          assignedDrv &&
+          assignedDrv.status === 'working' &&
+          !assignedDrv.breakKind &&
+          !assignedDrv.pendingBreakKind &&
+          assignedDrv.currentStamina > 0.25
+        );
       if (keepInCity) continue;
       car.inCity = false;
+      car.parkedAtHomeBay = false;
     }
 
     // 1. Поломка (в т.ч. штрафной 5-мин простой из-за шин)

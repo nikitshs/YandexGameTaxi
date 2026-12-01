@@ -13,11 +13,13 @@ import {
   applyDirectRatingPenalty,
   pushFloatingFeedback,
   isBackgroundSim,
+  forEachUnlockedPark,
   getParkRt,
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
 import { getCafeBonuses } from './buildings.js';
+import { autoAdjustTariffsToMarket } from './tycoon.js';
 import { playSfx } from './audio.js';
 
 function randomRange(min, max) {
@@ -225,6 +227,7 @@ export function dismissEconomyBanner() {
 export function tickEconomyBanner(realDtSec) {
   if (realDtSec <= 0) return;
   const state = getState();
+  if (state.runtime?.activeMiniGame) return;
   const banner = state.runtime.eventBanner;
   if (!banner) return;
   if (state.runtime.activeTopNotification !== 'economy') return;
@@ -269,8 +272,11 @@ export function triggerLocalEconomyEvent(eventId = null, { showBanner = true } =
     state.runtime.eventBanner = banner;
     state.runtime.lastEconomyBannerAtMs = Date.now();
     playSfx(chosen.kind === 'crisis' || chosen.kind === 'dumping' ? 'warning' : 'order_new');
-    emitEvent('economy_banner_started', banner);
+  emitEvent('economy_banner_started', banner);
   }
+  forEachUnlockedPark(() => {
+    if (getState().pricing?.autoAdjustMarket) autoAdjustTariffsToMarket({ silent: true });
+  });
   emitEvent('market_changed', state.market);
   return state.market.localEvent;
 }
@@ -313,6 +319,9 @@ export function triggerWorldMarketEvent(eventId = null, { showBanner = true } = 
   }
 
   emitEvent('market_event_started', state.market.activeEvent);
+  forEachUnlockedPark(() => {
+    if (getState().pricing?.autoAdjustMarket) autoAdjustTariffsToMarket({ silent: true });
+  });
   emitEvent('market_changed', state.market);
   return state.market.activeEvent;
 }
@@ -458,6 +467,9 @@ export function tickMarket(dtGameHours) {
   }
 
   if (changed) {
+    forEachUnlockedPark(() => {
+      if (getState().pricing?.autoAdjustMarket) autoAdjustTariffsToMarket({ silent: true });
+    });
     emitEvent('market_changed', m);
   }
 }
@@ -696,6 +708,7 @@ export function unfreezeAggregatorByDirector() {
 
 export function tickDirectorControl(realDtSec, dtGameHours) {
   const state = getState();
+  if (state.runtime?.activeMiniGame) return;
   const dir = state.director;
   if (!dir) return;
 
@@ -847,6 +860,7 @@ export function rejectRaiseDemand(demandId, { timedOut = false } = {}) {
 export function tickRaiseDemands(realDtSec) {
   if (realDtSec <= 0 || isBackgroundSim()) return;
   const state = getState();
+  if (state.runtime?.activeMiniGame) return;
   const rt = getParkRt();
 
   for (let i = state.raiseDemands.length - 1; i >= 0; i -= 1) {

@@ -94,6 +94,7 @@ export function createStarterCar() {
     hardLockRealSec: 0,
     status: 'idle', // idle | awaiting_manual | in_service | in_repair | on_trip
     inCity: false,
+    parkedAtHomeBay: true,
     serviceTask: null,
     purchasePrice: initCar.purchasePrice,
     dailyUpkeep: classCfg.dailyUpkeep
@@ -138,6 +139,7 @@ function createCityStarterCar(cityCfg, seasonIndex = CONFIG.INITIAL.START_SEASON
     hardLockRealSec: 0,
     status: 'idle',
     inCity: false,
+    parkedAtHomeBay: true,
     serviceTask: null,
     purchasePrice: Math.round(tpl.price * (cityCfg.priceScale || 1)),
     dailyUpkeep: classCfg.dailyUpkeep
@@ -150,7 +152,10 @@ function createParkRt() {
     roadsideAcc: 0,
     lastShiftKey: null,
     raiseAcc: 0,
-    lastCriticalToastTs: 0
+    lastCriticalToastTs: 0,
+    truckDepartingSec: 0,
+    lawyerAutoPayAcc: 0,
+    passiveZoneAcc: 0
   };
 }
 
@@ -163,6 +168,8 @@ const PARK_SCOPED_KEYS = [
   'warehouse',
   'staff',
   'pricing',
+  'research',
+  'marketing',
   'orders',
   'activeTrips',
   'fines',
@@ -192,8 +199,11 @@ export function createCityParkState(cityId, customName = null, { unlockedAtDay =
     staff: createInitialStaff(),
     pricing: {
       classOffsets: { economy: 0, comfort: 0, business: 0, electro: 0 },
-      parkCommission: 22
+      parkCommission: 22,
+      autoAdjustMarket: false
     },
+    research: {},
+    marketing: createInitialMarketing(),
     orders: [],
     activeTrips: [],
     fines: [],
@@ -389,8 +399,8 @@ function createInitialStateObject(preserved = {}) {
     warehouse: starterPark.warehouse,
     staff: starterPark.staff,
     pricing: starterPark.pricing,
-    research: {},
-    marketing: createInitialMarketing(),
+    research: starterPark.research,
+    marketing: starterPark.marketing,
     bank: {
       depositBalance: 0
     },
@@ -479,6 +489,8 @@ function createInitialStateObject(preserved = {}) {
       selectedNetworkCityId: starterPark.id,
       namingModalMode: null, // null | 'starter' | 'rename'
       namingTargetCityId: null,
+      pendingZeroMoneyOffer: false,
+      zeroMoneyOfferArmed: true,
       pauseReasons: {
         manual: false,
         hidden: false,
@@ -487,7 +499,8 @@ function createInitialStateObject(preserved = {}) {
         sdkPause: false,
         authDialog: false,
         dayReport: false,
-        naming: false
+        naming: false,
+        zeroMoneyAd: false
       },
       activeModal: null, // null | 'garage' | 'supply' | 'staff' | 'fines' | 'empire' | 'orders' | 'building' | 'slot_build' | 'land_buy'
       modalSubTab: {},
@@ -648,9 +661,25 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     trainingCooldowns: { ...(rawPark.plotOps?.trainingCooldowns || {}) }
   };
 
+  // Перенос клиентской АЗС на большой участок через дорогу при загрузке старых сохранений
+  const rFuelZone = mergedZones.roadside_fuel;
+  if (rFuelZone && (rFuelZone.level >= 1 || rFuelZone.isConstructing)) {
+    const prevSlot = rFuelZone.slotId;
+    if (prevSlot && prevSlot !== 'slot_across_fuel' && mergedBuildSlots[prevSlot]?.buildingId === 'roadside_fuel') {
+      mergedBuildSlots[prevSlot].buildingId = null;
+    }
+    rFuelZone.slotId = 'slot_across_fuel';
+    if (mergedBuildSlots.slot_across_fuel) {
+      mergedBuildSlots.slot_across_fuel.buildingId = 'roadside_fuel';
+    }
+  }
+
   const cars = Array.isArray(rawPark.cars) && rawPark.cars.length > 0 ? [...rawPark.cars] : basePark.cars;
   for (const c of cars) {
     c.inCity = Boolean(c.inCity);
+    if (typeof c.parkedAtHomeBay !== 'boolean') {
+      c.parkedAtHomeBay = Boolean(c.status === 'idle' && !c.inCity);
+    }
     if (!c.plate) c.plate = generateLicensePlate();
     if (c.tires && c.tires.type !== 'winter' && c.tires.type !== 'summer') {
       c.tires.type = seasonIndex >= 2 ? 'winter' : 'summer';
@@ -673,6 +702,12 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     d.tripsCompleted = d.tripsCompleted || 0;
     d.finesCount = d.finesCount || 0;
     d.tipsEarned = d.tipsEarned || 0;
+    d.breakKind = d.breakKind || null;
+    d.breakRemainingSec = Math.max(0, Number(d.breakRemainingSec) || 0);
+    d.breakTotalSec = Math.max(0, Number(d.breakTotalSec) || 0);
+    d.pendingBreakKind = d.pendingBreakKind || null;
+    d.nextBreakInSec = Number.isFinite(Number(d.nextBreakInSec)) ? Number(d.nextBreakInSec) : 70 + Math.random() * 55;
+    d.lunchTakenToday = Boolean(d.lunchTakenToday);
   }
 
   const activeTrips = [];
@@ -703,8 +738,11 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     pricing: {
       ...basePark.pricing,
       ...(rawPark.pricing || {}),
+      autoAdjustMarket: Boolean(rawPark.pricing?.autoAdjustMarket),
       classOffsets: { ...basePark.pricing.classOffsets, ...(rawPark.pricing?.classOffsets || {}) }
     },
+    research: { ...(rawPark.research || {}) },
+    marketing: { ...basePark.marketing, ...(rawPark.marketing || {}) },
     fines: Array.isArray(rawPark.fines) ? rawPark.fines : [],
     plotOps: mergedPlotOps,
     playerDriver: { ...basePark.playerDriver, ...(rawPark.playerDriver || {}) },
@@ -921,6 +959,15 @@ export function hydrateStateFromSave(loadedData) {
   }
   if (!parks[CONFIG.CITIES[0].id]) {
     parks[CONFIG.CITIES[0].id] = normalizeParkState(loadedData, CONFIG.CITIES[0].id, seasonIdx);
+  } else {
+    const starter = parks[CONFIG.CITIES[0].id];
+    if (Object.keys(starter.research || {}).length === 0 && loadedData.research) {
+      starter.research = { ...loadedData.research };
+    }
+    const hasSavedMkt = Object.values(starter.marketing || {}).some((v) => v > 0);
+    if (!hasSavedMkt && loadedData.marketing) {
+      starter.marketing = { ...starter.marketing, ...loadedData.marketing };
+    }
   }
 
   const activeCityId = loadedData.activeCityId && parks[loadedData.activeCityId]
@@ -975,6 +1022,8 @@ export function hydrateStateFromSave(loadedData) {
       simCityId: activeCityId,
       isBackgroundSim: false,
       selectedNetworkCityId: activeCityId,
+      pendingZeroMoneyOffer: Number(loadedData.money ?? base.money) <= 0,
+      zeroMoneyOfferArmed: Number(loadedData.money ?? base.money) > 0,
       auth: { ...state.runtime.auth }
     }
   };
@@ -990,10 +1039,27 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
   const roundedDelta = Math.round(delta);
   if (roundedDelta === 0) return state.money;
 
+  const prevMoney = state.money;
   if (state.runtime?.infiniteMoney) {
     state.money = CONFIG.DEV_CHEATS.INFINITE_BALANCE;
   } else {
     state.money = Math.max(0, state.money + roundedDelta);
+  }
+  if (!state.runtime?.infiniteMoney) {
+    if (state.money > 0) {
+      state.runtime.zeroMoneyOfferArmed = true;
+      if (state.runtime.pendingZeroMoneyOffer) {
+        state.runtime.pendingZeroMoneyOffer = false;
+        setPauseReason('zeroMoneyAd', false);
+        emitEvent('zero_money_offer_changed', false);
+      }
+    } else if (state.money <= 0 && (prevMoney > 0 || state.runtime.zeroMoneyOfferArmed)) {
+      state.runtime.zeroMoneyOfferArmed = false;
+      state.runtime.pendingZeroMoneyOffer = true;
+      if (!state.runtime.activeMiniGame) {
+        emitEvent('zero_money_offer_changed', true);
+      }
+    }
   }
   if (!state.runtime?.infiniteMoney && state.money > state.lifetimeStats.maxMoneyReached) {
     state.lifetimeStats.maxMoneyReached = state.money;
@@ -1429,7 +1495,19 @@ export function recordDirectorActivity() {
 
 export function setActiveMiniGame(miniGameOrNull) {
   state.runtime.activeMiniGame = miniGameOrNull;
+  if (miniGameOrNull) {
+    state.runtime.floatingFeedbacks.length = 0;
+  }
   emitEvent('minigame_changed', miniGameOrNull);
+  if (!miniGameOrNull && state.runtime.pendingZeroMoneyOffer) {
+    emitEvent('zero_money_offer_changed', true);
+  }
+}
+
+export function dismissZeroMoneyOffer() {
+  state.runtime.pendingZeroMoneyOffer = false;
+  setPauseReason('zeroMoneyAd', false);
+  emitEvent('zero_money_offer_changed', false);
 }
 
 export function setLastInterstitialTimestamp(ts) {
@@ -1442,6 +1520,7 @@ export function setAuthRuntimeState(patch) {
 }
 
 export function pushFloatingFeedback({ text, subtext = '', color = '#fbbf24', worldPos = null, priceBadge = null, critical = false }) {
+  if (state.runtime?.activeMiniGame) return;
   let finalText = text;
   let finalWorldPos = worldPos;
   let finalBadge = priceBadge;

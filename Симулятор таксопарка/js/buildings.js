@@ -9,6 +9,8 @@ import {
   adjustMoney,
   pushFloatingFeedback,
   setActiveMiniGame,
+  getCurrentCityId,
+  getCurrentCityConfig,
   getCityPriceScale,
   getCityFareScale,
   isBackgroundSim,
@@ -36,7 +38,32 @@ function randomRange(min, max) {
 // --- ЗЕМЕЛЬНЫЕ СЕКТОРА И СЛОТЫ ПОД ЗАСТРОЙКУ ---
 
 export function isLandSectorOwned(sectorId) {
+  if (!sectorId) return true;
   return Boolean(getState().landSectors?.[sectorId]);
+}
+
+export function getSectorBounds(sectorCfg, cityCfg = getCurrentCityConfig()) {
+  if (!sectorCfg) return { cx: 0, cz: 0, w: 10, d: 10 };
+  const shift = cityCfg?.layout?.slotShift || {};
+  let { cx, cz, w, d } = sectorCfg.bounds;
+  if (sectorCfg.id === 'north_courtyard') cx += shift.ncX || 0;
+  else if (sectorCfg.id === 'west_industrial') cz += shift.wiZ || 0;
+  else if (sectorCfg.id === 'east_industrial') cz += shift.eiZ || 0;
+  return { cx, cz, w, d };
+}
+
+export function getParkFenceLevel(state = getState()) {
+  let zoneScore = 0;
+  for (const z of Object.values(state.zones || {})) {
+    zoneScore += Number(z.level) || 0;
+  }
+  const landOwned = Object.values(state.landSectors || {}).filter(Boolean).length;
+  const totalScore = zoneScore + landOwned * 2;
+  if (totalScore >= 21) return 5;
+  if (totalScore >= 15) return 4;
+  if (totalScore >= 10) return 3;
+  if (totalScore >= 6) return 2;
+  return 1;
 }
 
 export function getOwnedLandSectorsCount() {
@@ -75,8 +102,27 @@ export function buyLandSector(sectorId) {
   return { ok: true, sectorId };
 }
 
-export function getSlotConfig(slotId) {
-  return CONFIG.BUILD_SLOTS[slotId] || null;
+export function getSlotConfig(slotId, cityCfg = getCurrentCityConfig()) {
+  const base = CONFIG.BUILD_SLOTS[slotId];
+  if (!base) return null;
+  const lay = cityCfg?.layout;
+  if (slotId === 'slot_across_fuel') {
+    return {
+      ...base,
+      x: lay?.acrossFuelX ?? base.x
+    };
+  }
+  const shift = lay?.slotShift || {};
+  if (base.sectorId === 'north_courtyard' && shift.ncX) {
+    return { ...base, x: base.x + shift.ncX };
+  }
+  if (base.sectorId === 'west_industrial' && shift.wiZ) {
+    return { ...base, z: base.z + shift.wiZ };
+  }
+  if (base.sectorId === 'east_industrial' && shift.eiZ) {
+    return { ...base, z: base.z + shift.eiZ };
+  }
+  return base;
 }
 
 export function getSlotState(slotId) {
@@ -87,8 +133,10 @@ export function getAvailableBuildingsForSlot(slotId) {
   const slotCfg = getSlotConfig(slotId);
   if (!slotCfg) return [];
   const state = getState();
+  const cityId = getCurrentCityId();
   return Object.values(CONFIG.ZONES).filter((zCfg) => {
     if (zCfg.placement !== slotCfg.slotType) return false;
+    if (zCfg.cityOnly && zCfg.cityOnly !== cityId) return false;
     const zState = state.zones[zCfg.id];
     return zState && zState.level === 0 && !zState.isConstructing && !zState.slotId;
   });
@@ -102,7 +150,7 @@ export function canBuildInSlot(slotId, zoneId) {
   const z = getZoneState(zoneId);
 
   if (!slotCfg || !slotSt) return { ok: false, reason: L('Слот не найден', 'Slot not found') };
-  if (!isLandSectorOwned(slotCfg.sectorId)) {
+  if (slotCfg.sectorId && !isLandSectorOwned(slotCfg.sectorId)) {
     return { ok: false, reason: L('Сначала выкупите этот участок земли', 'Buy this land sector first') };
   }
   if (slotSt.buildingId) {
@@ -110,6 +158,9 @@ export function canBuildInSlot(slotId, zoneId) {
   }
   if (!zCfg || !z || zCfg.placement !== slotCfg.slotType) {
     return { ok: false, reason: L('Здание не подходит для этого участка', 'Building does not match slot type') };
+  }
+  if (zCfg.cityOnly && zCfg.cityOnly !== getCurrentCityId()) {
+    return { ok: false, reason: L('Эта уникальная постройка доступна в другом городе', 'Unique building belongs to another city') };
   }
   if (z.level > 0 || z.isConstructing) {
     return { ok: false, reason: L('Это здание уже построено на базе', 'Building already built on base') };
@@ -285,6 +336,151 @@ export function getTowingDepotBonuses() {
   };
 }
 
+export function getCityUniqueBonuses() {
+  const tractorLvl = getZoneLevel('tractor_garage');
+  const bazaarLvl = getZoneLevel('farmers_bazaar');
+  const kioskLvl = getZoneLevel('station_kiosk');
+  const loungeLvl = getZoneLevel('business_lounge');
+  const heliLvl = getZoneLevel('heli_vip_pad');
+
+  return {
+    suspWearMult: CONFIG.ZONES.tractor_garage?.suspWearMult?.[tractorLvl] ?? 1.0,
+    staminaBonus: CONFIG.ZONES.farmers_bazaar?.staminaBonus?.[bazaarLvl] ?? 0,
+    demandBonus: CONFIG.ZONES.station_kiosk?.demandBonus?.[kioskLvl] ?? 0,
+    ttlBonusSec: CONFIG.ZONES.station_kiosk?.ttlBonusSec?.[kioskLvl] ?? 0,
+    fareBonusHighClass: CONFIG.ZONES.business_lounge?.fareBonusHighClass?.[loungeLvl] ?? 0,
+    dirtMult: CONFIG.ZONES.business_lounge?.dirtMult?.[loungeLvl] ?? 1.0,
+    vipBonus: CONFIG.ZONES.heli_vip_pad?.vipBonus?.[heliLvl] ?? 0,
+    hourlyPassiveIncome:
+      (CONFIG.ZONES.tractor_garage?.hourlyPassiveIncome?.[tractorLvl] ?? 0) +
+      (CONFIG.ZONES.heli_vip_pad?.hourlyPassiveIncome?.[heliLvl] ?? 0)
+  };
+}
+
+export function canDemolishZone(zoneId) {
+  const state = getState();
+  const cfg = getZoneConfig(zoneId);
+  const z = getZoneState(zoneId);
+  if (!cfg || !z) return { ok: false, refund: 0, reason: L('Здание не найдено', 'Building not found') };
+
+  const refundRatio = CONFIG.ECONOMY.DEMOLISH_REFUND_RATIO ?? 0.5;
+
+  if (cfg.placement === 'core') {
+    if (!z.isConstructing && (z.level || 1) <= 1) {
+      return {
+        ok: false,
+        refund: 0,
+        isCoreDowngrade: true,
+        reason: L('Базовый 1-й уровень поста снести нельзя', 'Base Level 1 core station cannot be removed')
+      };
+    }
+    if (!z.isConstructing && zoneId === 'parking_canopy') {
+      const prevCap = cfg.baysByLevel[z.level - 1] || 3;
+      if (state.cars.length > prevCap) {
+        return {
+          ok: false,
+          refund: 0,
+          isCoreDowngrade: true,
+          reason: L(`Сначала продайте лишние авто (останется ${prevCap} мест)`, `Sell extra cars first (${prevCap} bays at Lvl ${z.level - 1})`)
+        };
+      }
+    }
+    const lastStepCost = roundCityCost(cfg.costs[z.isConstructing ? z.level : z.level - 1] || 0);
+    const refund = Math.max(0, Math.round(lastStepCost * refundRatio));
+    return { ok: true, refund, isCoreDowngrade: true, isFullDemolish: false, reason: '' };
+  }
+
+  if ((z.level || 0) <= 0 && !z.isConstructing) {
+    return { ok: false, refund: 0, isCoreDowngrade: false, isFullDemolish: false, reason: L('Здание ещё не построено', 'Building not built') };
+  }
+
+  let estInvested = z.investedCost || 0;
+  if (estInvested <= 0) {
+    const upto = z.isConstructing ? z.targetLevel : z.level;
+    for (let i = 0; i < upto; i += 1) {
+      estInvested += roundCityCost(cfg.costs[i] || 0);
+    }
+  }
+  const refund = Math.max(0, Math.round(estInvested * refundRatio));
+  return { ok: true, refund, isCoreDowngrade: false, isFullDemolish: true, reason: '' };
+}
+
+export function demolishZone(zoneId) {
+  const check = canDemolishZone(zoneId);
+  if (!check.ok) return check;
+
+  const state = getState();
+  const cfg = getZoneConfig(zoneId);
+  const z = getZoneState(zoneId);
+
+  if (cfg.placement === 'core') {
+    const stepCost = roundCityCost(cfg.costs[z.isConstructing ? z.level : z.level - 1] || 0);
+    if (z.isConstructing) {
+      z.isConstructing = false;
+      z.buildRemainingSec = 0;
+      z.buildTotalSec = 0;
+      z.targetLevel = z.level;
+    } else {
+      z.level = Math.max(1, z.level - 1);
+      z.targetLevel = z.level;
+    }
+    z.investedCost = Math.max(0, (z.investedCost || 0) - stepCost);
+    if (check.refund > 0) {
+      adjustMoney(check.refund, 'bonus', { reason: 'demolish_refund', zoneId });
+    }
+    playSfx('warning');
+    pushFloatingFeedback({
+      text: `${L('Демонтаж уровня:', 'Downgraded:')} ${L(cfg.ru, cfg.en)}`,
+      subtext: check.refund > 0 ? `+${formatNumber(check.refund)} ₽ (${L('возврат 50%', '50% refund')})` : '',
+      color: '#fbbf24'
+    });
+    emitEvent('zones_changed', { zoneId, demolished: true });
+    return { ok: true, refund: check.refund, completelyRemoved: false, fullDemolish: false };
+  }
+
+  // Возвращаем машины из сносимого Шиномонтажа на парковку
+  for (const car of state.cars) {
+    if (car.serviceTask?.zoneId === zoneId) {
+      car.status = 'idle';
+      car.serviceTask = null;
+      if (state.runtime.activeMiniGame?.carId === car.id) {
+        setActiveMiniGame(null);
+      }
+    }
+  }
+  if (state.runtime.activeMiniGame?.kind === 'station_repair' && state.runtime.activeMiniGame?.zoneId === zoneId) {
+    setActiveMiniGame(null);
+  }
+
+  const prevSlotId = z.slotId;
+  if (prevSlotId && state.buildSlots?.[prevSlotId]) {
+    state.buildSlots[prevSlotId].buildingId = null;
+  }
+  z.slotId = null;
+  z.level = 0;
+  z.targetLevel = 0;
+  z.isConstructing = false;
+  z.buildRemainingSec = 0;
+  z.buildTotalSec = 0;
+  z.investedCost = 0;
+  z.isBroken = false;
+  z.usesSinceBreakdown = 0;
+
+  if (check.refund > 0) {
+    adjustMoney(check.refund, 'bonus', { reason: 'demolish_refund', zoneId });
+  }
+
+  playSfx('warning');
+  pushFloatingFeedback({
+    text: `${L('Здание снесено:', 'Building demolished:')} ${L(cfg.ru, cfg.en)}`,
+    subtext: check.refund > 0 ? `+${formatNumber(check.refund)} ₽ (${L('возврат 50%', '50% refund')})` : '',
+    color: '#fbbf24'
+  });
+  emitEvent('zones_changed', { zoneId, slotId: prevSlotId, demolished: true });
+  emitEvent('staff_changed', { zoneId, demolished: true });
+  return { ok: true, refund: check.refund, completelyRemoved: true, fullDemolish: true };
+}
+
 export function isStationBroken(zoneId) {
   return Boolean(getState().zones?.[zoneId]?.isBroken);
 }
@@ -454,9 +650,11 @@ export function getShiftWorker(roleId, shiftKey = getCurrentShiftKey()) {
 }
 
 export function getActiveShiftStatus(roleId) {
+  const cfg = CONFIG.STAFF_ROLES[roleId];
+  const zoneBuilt = !cfg?.zoneId || getZoneLevel(cfg.zoneId) >= 1;
   const shiftKey = getCurrentShiftKey();
   const worker = getShiftWorker(roleId, shiftKey);
-  const level = worker?.level || 0;
+  const level = zoneBuilt ? (worker?.level || 0) : 0;
   const isHired = level >= 1;
   const breakKind = isHired ? worker.breakKind || null : null;
   const breakRemainingSec = isHired && breakKind ? Math.max(0, worker.breakRemainingSec || 0) : 0;
@@ -608,6 +806,22 @@ export function calculateZonesValuation() {
   return total;
 }
 
+function canStationWorkerStartBreak(state, currentShiftKey) {
+  let hiredCount = 0;
+  let onBreakCount = 0;
+  for (const [roleId, roleObj] of Object.entries(state.staff || {})) {
+    const rCfg = CONFIG.STAFF_ROLES[roleId];
+    if (rCfg?.zoneId && getZoneLevel(rCfg.zoneId) < 1) continue;
+    const slot = roleObj.shifts?.[currentShiftKey];
+    if (!slot || (slot.level || 0) <= 0) continue;
+    hiredCount += 1;
+    if (slot.breakKind && (slot.breakRemainingSec || 0) > 0) onBreakCount += 1;
+  }
+  if (hiredCount <= 1) return onBreakCount === 0;
+  const maxAllowed = Math.max(1, Math.min(hiredCount - 1, Math.floor(hiredCount * 0.4)));
+  return onBreakCount < maxAllowed;
+}
+
 function triggerWorkerBreak(roleId, shiftSlot, breakKind, durationSec) {
   shiftSlot.breakKind = breakKind;
   shiftSlot.breakRemainingSec = durationSec;
@@ -670,33 +884,50 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
     }
   }
 
-  // 2. Придорожный Drive-Thru маркет
-  const rMarket = getZoneState('roadside_market');
-  if (rMarket && rMarket.level >= 1 && !rMarket.isConstructing) {
-    const cfg = CONFIG.ZONES.roadside_market;
-    const expectedClients = (cfg.clientsPerHour[rMarket.level] || 4) * stepHours;
-    if (Math.random() < expectedClients) {
-      const cap = getResourceCapacity('provisions');
-      const stock = getResourceStock('provisions');
-      const minKeep = cap * reserveRatio;
-      const qty = 2;
-      if (stock - qty >= minKeep) {
-        const res = tryConsumeWarehouseResource('provisions', qty);
-        if (res.consumed >= 1) {
-          const baseUnit = getMarketResourceUnitCost('provisions');
-          const revenue = Math.round(res.consumed * baseUnit * (cfg.markupMult[rMarket.level] || 1.9) * fareScale);
-          adjustMoney(revenue, 'roadside_income', { zoneId: 'roadside_market' });
-          rMarket.totalServed = (rMarket.totalServed || 0) + 1;
-          rMarket.todayRevenue = (rMarket.todayRevenue || 0) + revenue;
-          state.plotOps.roadsideClientsToday = (state.plotOps.roadsideClientsToday || 0) + 1;
-          const slotCfg = rMarket.slotId ? getSlotConfig(rMarket.slotId) : null;
-          pushFloatingFeedback({
-            text: `+${formatNumber(revenue)} ₽ (${L('Drive-Thru', 'Drive-Thru')})`,
-            color: '#fbbf24',
-            worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
-          });
+  // 2. Придорожный Drive-Thru маркет и уникальная Фермерская пекарня
+  for (const shopZoneId of ['roadside_market', 'farmers_bazaar']) {
+    const rMarket = getZoneState(shopZoneId);
+    if (rMarket && rMarket.level >= 1 && !rMarket.isConstructing) {
+      const cfg = CONFIG.ZONES[shopZoneId];
+      const expectedClients = (cfg.clientsPerHour[rMarket.level] || 4) * stepHours;
+      if (Math.random() < expectedClients) {
+        const cap = getResourceCapacity('provisions');
+        const stock = getResourceStock('provisions');
+        const minKeep = cap * reserveRatio;
+        const qty = 2;
+        if (stock - qty >= minKeep) {
+          const res = tryConsumeWarehouseResource('provisions', qty);
+          if (res.consumed >= 1) {
+            const baseUnit = getMarketResourceUnitCost('provisions');
+            const revenue = Math.round(res.consumed * baseUnit * (cfg.markupMult[rMarket.level] || 1.9) * fareScale);
+            adjustMoney(revenue, 'roadside_income', { zoneId: shopZoneId });
+            rMarket.totalServed = (rMarket.totalServed || 0) + 1;
+            rMarket.todayRevenue = (rMarket.todayRevenue || 0) + revenue;
+            state.plotOps.roadsideClientsToday = (state.plotOps.roadsideClientsToday || 0) + 1;
+            const slotCfg = rMarket.slotId ? getSlotConfig(rMarket.slotId) : null;
+            pushFloatingFeedback({
+              text: `+${formatNumber(revenue)} ₽ (${shopZoneId === 'farmers_bazaar' ? L('Пекарня', 'Bakery') : 'Drive-Thru'})`,
+              color: '#fbbf24',
+              worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
+            });
+          }
         }
       }
+    }
+  }
+
+  // 3. Пассивный доход уникальных городских объектов (Агро-база / Вертолётный VIP-терминал)
+  const uniq = getCityUniqueBonuses();
+  if (uniq.hourlyPassiveIncome > 0) {
+    rt.passiveZoneAcc = (rt.passiveZoneAcc || 0) + uniq.hourlyPassiveIncome * fareScale * stepHours;
+    if (rt.passiveZoneAcc >= 200) {
+      const payout = Math.floor(rt.passiveZoneAcc);
+      rt.passiveZoneAcc -= payout;
+      adjustMoney(payout, 'roadside_income', { reason: 'unique_city_zone' });
+      const heli = getZoneState('heli_vip_pad');
+      const trac = getZoneState('tractor_garage');
+      if (heli && heli.level >= 1) heli.todayRevenue = (heli.todayRevenue || 0) + payout;
+      else if (trac && trac.level >= 1) trac.todayRevenue = (trac.todayRevenue || 0) + payout;
     }
   }
 }
@@ -746,6 +977,8 @@ export function tickBuildings(dtSec, dtGameHours) {
       otherSlot.lunchTakenToday = false;
     }
     if (!activeSlot || activeSlot.level <= 0) continue;
+    const rCfg = CONFIG.STAFF_ROLES[roleId];
+    if (rCfg?.zoneId && getZoneLevel(rCfg.zoneId) < 1) continue;
 
     if (shiftJustChanged) {
       activeSlot.lunchTakenToday = false;
@@ -764,26 +997,31 @@ export function tickBuildings(dtSec, dtGameHours) {
       continue;
     }
 
-    // Проверка на обед в середине смены (день ~13:00-14:30, ночь ~01:00-02:30; в свёрнутом парке реже)
+    // Проверка на обед в середине смены (работники уходят по очереди, никогда не все разом)
     const inLunchWindow =
-      currentShiftKey === 'day' ? hourFloat >= 13.0 && hourFloat <= 14.5 : hourFloat >= 1.0 && hourFloat <= 2.5;
+      currentShiftKey === 'day' ? hourFloat >= 13.0 && hourFloat <= 15.2 : hourFloat >= 1.0 && hourFloat <= 3.2;
     if (inLunchWindow && !activeSlot.lunchTakenToday) {
-      activeSlot.lunchTakenToday = true;
-      if (!isBg || Math.random() < CONFIG.NETWORK_SIM.BG_BREAK_MULT) {
-        const bCfg = CONFIG.STAFF_SHIFTS.BREAKS.lunch;
-        const baseDur = randomRange(bCfg.minSec, bCfg.maxSec);
-        triggerWorkerBreak(roleId, activeSlot, 'lunch', Math.max(20, Math.round(baseDur * cafeBonuses.lunchMultiplier)));
-        continue;
+      if (canStationWorkerStartBreak(state, currentShiftKey)) {
+        activeSlot.lunchTakenToday = true;
+        if (!isBg || Math.random() < CONFIG.NETWORK_SIM.BG_BREAK_MULT) {
+          const bCfg = CONFIG.STAFF_SHIFTS.BREAKS.lunch;
+          const baseDur = randomRange(bCfg.minSec, bCfg.maxSec);
+          triggerWorkerBreak(roleId, activeSlot, 'lunch', Math.max(20, Math.round(baseDur * cafeBonuses.lunchMultiplier)));
+          continue;
+        }
       }
     }
 
-    // Регулярные короткие отлучки (перекур / туалет) — на 60% реже в свёрнутом городе
+    // Регулярные короткие отлучки (перекур / туалет) — по очереди и на 60% реже в свёрнутом городе
     activeSlot.nextBreakInSec = (activeSlot.nextBreakInSec ?? 55 * breakGapMult) - dtSec;
     if (activeSlot.nextBreakInSec <= 0) {
-      const kind = Math.random() < 0.55 ? 'smoke' : 'restroom';
-      const bCfg = CONFIG.STAFF_SHIFTS.BREAKS[kind];
-      triggerWorkerBreak(roleId, activeSlot, kind, Math.round(randomRange(bCfg.minSec, bCfg.maxSec)));
-      continue;
+      if (canStationWorkerStartBreak(state, currentShiftKey)) {
+        const kind = Math.random() < 0.55 ? 'smoke' : 'restroom';
+        const bCfg = CONFIG.STAFF_SHIFTS.BREAKS[kind];
+        triggerWorkerBreak(roleId, activeSlot, kind, Math.round(randomRange(bCfg.minSec, bCfg.maxSec)));
+        continue;
+      }
+      activeSlot.nextBreakInSec = randomRange(18, 34);
     }
 
     // Начисление почасовой ЗП активному работнику на посту

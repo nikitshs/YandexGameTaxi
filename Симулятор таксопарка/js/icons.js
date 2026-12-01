@@ -52,7 +52,9 @@ const PATHS = Object.freeze({
   showroom: '<path d="M3 20h18"/><path d="M5 20V8l7-4 7 4v12"/><rect x="8" y="12" width="8" height="5" rx="1"/>',
   land: '<polygon points="3 7 9 4 15 7 21 4 21 17 15 20 9 17 3 20 3 7"/><path d="M9 4v13M15 7v13"/>',
   clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
-  box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>'
+  box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+  map: '<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>'
 });
 
 export function svgIcon(name, size = 18, extraClass = '') {
@@ -99,6 +101,11 @@ export function zoneSvg(zoneId, size = 18) {
     case 'park_hq': return svgIcon('legal', size);
     case 'med_station': return svgIcon('med', size);
     case 'towing_depot': return svgIcon('tow', size);
+    case 'tractor_garage': return svgIcon('wrench', size);
+    case 'farmers_bazaar': return svgIcon('coffee', size);
+    case 'station_kiosk': return svgIcon('clock', size);
+    case 'business_lounge': return svgIcon('diamond', size);
+    case 'heli_vip_pad': return svgIcon('radar', size);
     default: return svgIcon('building', size);
   }
 }
