@@ -2632,6 +2632,32 @@ input:focus-visible {
   gap: 12px;
 }
 
+.settings-card {
+  width: min(460px, 100%);
+  border-color: var(--amber-primary);
+}
+.settings-body {
+  gap: 10px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+.settings-row > div:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.loan-promo-card {
+  border-color: rgba(16, 185, 129, 0.48);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(18, 19, 22, 0.92));
+}
+
 
 
 /* --- ГОРОДА, КАРТА СЕТИ, 40-СЕК ПЛАШКА ЭКОНОМИКИ, ПЛАШКИ ЦЕН И НАЗВАНИЕ ПАРКОВ --- */
@@ -3631,6 +3657,20 @@ body.low-gfx .mg-leak-valve.leaking {
 @media (max-width: 560px) {
   .cards-grid-2 {
     grid-template-columns: 1fr;
+  }
+  .tire-alert-card {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .tire-alert-actions {
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .settings-row {
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .state-node-circle {
     width: 28px;

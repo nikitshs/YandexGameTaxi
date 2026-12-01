@@ -49,6 +49,7 @@ export function createEmptyDailyStats(day = 1) {
     upkeep: 0,
     fines: 0,
     finePenalties: 0,
+    loanRepayments: 0,
     construction: 0,
     landPurchases: 0,
     carPurchases: 0,
@@ -156,7 +157,7 @@ function createParkRt() {
     truckDepartingSec: 0,
     lawyerAutoPayAcc: 0,
     passiveZoneAcc: 0,
-    buildingEventAcc: 35
+    buildingEventAcc: CONFIG.BUILDING_EVENTS?.INITIAL_DELAY_REAL_SEC ?? 180
   };
 }
 
@@ -268,6 +269,8 @@ function createInitialZones() {
       isConstructing: false,
       buildRemainingSec: 0,
       buildTotalSec: 0,
+      buildAdsRequired: 1,
+      buildAdsWatched: 0,
       investedCost: 0,
       isBroken: false,
       usesSinceBreakdown: 0,
@@ -411,7 +414,9 @@ function createInitialStateObject(preserved = {}) {
     research: starterPark.research,
     marketing: starterPark.marketing,
     bank: {
-      depositBalance: 0
+      depositBalance: 0,
+      starterAutoLoanUsed: false,
+      autoLoan: null
     },
     branches: createInitialBranches(),
     fines: starterPark.fines,
@@ -502,6 +507,7 @@ function createInitialStateObject(preserved = {}) {
       tutorialOpen: false,
       tutorialStep: 0,
       stateMapOpen: false,
+      settingsOpen: false,
       pendingZeroMoneyOffer: false,
       zeroMoneyOfferArmed: true,
       pauseReasons: {
@@ -618,16 +624,25 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
   }
 
   const mergedZones = createInitialZones();
+  const skipCfg = CONFIG.CONSTRUCTION_AD_SKIP || { SHORT_MAX_SEC: 180, MEDIUM_MAX_SEC: 600, MAX_ADS: 3 };
   if (src.zones && typeof src.zones === 'object') {
     for (const key of Object.keys(mergedZones)) {
       if (src.zones[key]) {
+        const rawZ = src.zones[key];
+        const totalSec = Math.max(0, Number(rawZ.buildTotalSec) || 0);
+        const computedReq = totalSec <= skipCfg.SHORT_MAX_SEC ? 1 : totalSec <= skipCfg.MEDIUM_MAX_SEC ? 2 : skipCfg.MAX_ADS;
+        const reqAds = Number.isFinite(Number(rawZ.buildAdsRequired)) && Number(rawZ.buildAdsRequired) >= 1
+          ? clamp(Math.round(Number(rawZ.buildAdsRequired)), 1, skipCfg.MAX_ADS)
+          : (rawZ.isConstructing ? computedReq : 1);
         mergedZones[key] = {
           ...mergedZones[key],
-          ...src.zones[key],
-          isBroken: Boolean(src.zones[key].isBroken),
-          usesSinceBreakdown: Number(src.zones[key].usesSinceBreakdown) || 0,
-          totalServed: Number(src.zones[key].totalServed) || 0,
-          todayRevenue: Number(src.zones[key].todayRevenue) || 0
+          ...rawZ,
+          buildAdsRequired: reqAds,
+          buildAdsWatched: clamp(Math.round(Number(rawZ.buildAdsWatched) || 0), 0, reqAds),
+          isBroken: Boolean(rawZ.isBroken),
+          usesSinceBreakdown: Number(rawZ.usesSinceBreakdown) || 0,
+          totalServed: Number(rawZ.totalServed) || 0,
+          todayRevenue: Number(rawZ.todayRevenue) || 0
         };
       }
     }
@@ -702,6 +717,9 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     c.inCity = Boolean(c.inCity);
     c.parkedAtHomeBay = Boolean(c.parkedAtHomeBay && c.status === 'idle' && !c.inCity);
     if (!c.plate) c.plate = generateLicensePlate();
+    if (CONFIG.CARS.CLASSES[c.class]?.dailyUpkeep) {
+      c.dailyUpkeep = CONFIG.CARS.CLASSES[c.class].dailyUpkeep;
+    }
     if (c.tires && c.tires.type !== 'winter' && c.tires.type !== 'summer') {
       c.tires.type = seasonIndex >= 2 ? 'winter' : 'summer';
     }
@@ -1071,7 +1089,25 @@ export function hydrateStateFromSave(loadedData) {
     hasNamedStarterPark: typeof loadedData.hasNamedStarterPark === 'boolean' ? loadedData.hasNamedStarterPark : true,
     tutorialCompleted: tutDone,
     parks,
-    bank: { depositBalance: Math.max(0, Number(loadedData.bank?.depositBalance) || 0) },
+    bank: (() => {
+      const rawLoan = loadedData.bank?.autoLoan;
+      const loanRem = Math.max(0, Number(rawLoan?.remaining) || 0);
+      const hasActiveLoan = Boolean(rawLoan && rawLoan.active && loanRem > 0);
+      return {
+        depositBalance: Math.max(0, Number(loadedData.bank?.depositBalance) || 0),
+        starterAutoLoanUsed: Boolean(loadedData.bank?.starterAutoLoanUsed || rawLoan),
+        autoLoan: hasActiveLoan
+          ? {
+              ...rawLoan,
+              active: true,
+              principal: Math.max(0, Number(rawLoan.principal) || 0),
+              totalToRepay: Math.max(loanRem, Number(rawLoan.totalToRepay) || loanRem),
+              remaining: loanRem,
+              repaid: Math.max(0, Number(rawLoan.repaid) || 0)
+            }
+          : null
+      };
+    })(),
     branches: { ...base.branches, ...(loadedData.branches || {}) },
     market: mergedMarket,
     director: mergedDirector,
@@ -1193,6 +1229,9 @@ export function adjustMoney(delta, category = 'other', meta = {}) {
         break;
       case 'fine_penalties':
         state.dailyStats.finePenalties = (state.dailyStats.finePenalties || 0) + absAmount;
+        break;
+      case 'loan_repayment':
+        state.dailyStats.loanRepayments = (state.dailyStats.loanRepayments || 0) + absAmount;
         break;
       case 'land_purchase':
         state.dailyStats.landPurchases = (state.dailyStats.landPurchases || 0) + absAmount;
@@ -1631,6 +1670,14 @@ export function setStateMapOpen(open, selectedCityId = null) {
     state.runtime.selectedNetworkCityId = selectedCityId;
   }
   emitEvent('state_map_changed', { open: next, selectedCityId: state.runtime.selectedNetworkCityId });
+}
+
+export function setSettingsOpen(open) {
+  const next = Boolean(open);
+  if (state.runtime.settingsOpen === next) return next;
+  state.runtime.settingsOpen = next;
+  emitEvent('settings_modal_changed', { open: next });
+  return next;
 }
 
 export function setLastInterstitialTimestamp(ts) {

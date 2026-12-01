@@ -114,6 +114,7 @@ function startSessionFromState(mg) {
       carId: car.id,
       carName: getCarDisplayName(car),
       serviceType: mg.serviceType,
+      targetTireType: mg.targetTireType || 'winter',
       boltsDone: 0,
       totalBolts,
       misses: 0,
@@ -380,6 +381,9 @@ function tickWashMiniGame(dtSec) {
 function renderRepairMiniGameShell() {
   if (!rootEl || !session) return;
   const isTire = session.serviceType === 'tire_change';
+  const tireTargetLbl = session.targetTireType === 'winter'
+    ? L('Зимние шипы', 'Winter Studded')
+    : L('Летние', 'Summer Tires');
   const nodeNames = isTire
     ? [
         L('Болт 1/4: Переднее левое колесо', 'Bolt 1/4: Front Left Wheel'),
@@ -399,8 +403,8 @@ function renderRepairMiniGameShell() {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('РУЧНОЙ ПОСТ / ПОДМЕНА РАБОТНИКА', 'MANUAL BAY / COVERING WORKER')}</div>
-          <h3>${svgIcon(isTire ? 'tire' : 'wrench', 18)} <span>${isTire ? L('Шиномонтаж', 'Tire Change') : L('Техцентр таксопарка', 'Fleet Tech Bay')} — ${session.carName}</span></h3>
+          <div class="mg-kicker">${isTire ? L('ШИНОМОНТАЖ • РУЧНАЯ ПЕРЕОБУВКА', 'TIRE BAY • MANUAL SWAP') : L('РУЧНОЙ ПОСТ / ПОДМЕНА РАБОТНИКА', 'MANUAL BAY / COVERING WORKER')}</div>
+          <h3>${svgIcon(isTire ? 'tire' : 'wrench', 18)} <span>${isTire ? `${L('Переобувка:', 'Tire Swap:')} ${tireTargetLbl}` : L('Техцентр таксопарка', 'Fleet Tech Bay')} — ${session.carName}</span></h3>
         </div>
         <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
       </div>
@@ -418,7 +422,7 @@ function renderRepairMiniGameShell() {
 
       <div class="mg-hint">${L('Нажмите «ЗАТЯНУТЬ» (или ПРОБЕЛ), когда стрелка динамометра в зелёном секторе', 'Press TIGHTEN (or SPACE) while the torque needle is inside the green sector')}</div>
 
-      <button class="mg-hold-btn" id="mg-wrench-btn">${svgIcon('wrench', 18)} <span>${L('ЗАТЯНУТЬ МОМЕНТ', 'TIGHTEN TORQUE')}</span></button>
+      <button class="mg-hold-btn" id="mg-wrench-btn">${svgIcon(isTire ? 'tire' : 'wrench', 18)} <span>${isTire ? L('ЗАТЯНУТЬ ГАЙКУ', 'TORQUE LUG NUT') : L('ЗАТЯНУТЬ МОМЕНТ', 'TIGHTEN TORQUE')}</span></button>
     </div>
   `;
 

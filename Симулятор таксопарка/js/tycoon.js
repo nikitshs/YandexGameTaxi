@@ -272,7 +272,59 @@ export function getMarketingBonuses() {
   };
 }
 
-// --- 4. БАНК (ДЕПОЗИТЫ БЕЗ КРЕДИТОВ) ---
+// --- 4. БАНК (ДЕПОЗИТЫ И СТАРТОВЫЙ АВТОКРЕДИТ) ---
+
+export function applyTripAutoLoanDeduction(grossPayout) {
+  const state = getState();
+  const loan = state.bank?.autoLoan;
+  if (!loan || !loan.active || (loan.remaining || 0) <= 0 || grossPayout <= 0) {
+    return { deducted: 0, paidOff: false };
+  }
+  const rate = CONFIG.BANK?.STARTER_AUTO_LOAN?.TRIP_REPAY_RATE ?? 0.20;
+  const deducted = Math.min(loan.remaining, Math.max(1, Math.round(grossPayout * rate)));
+  loan.remaining = Math.max(0, loan.remaining - deducted);
+  loan.repaid = (loan.repaid || 0) + deducted;
+  const paidOff = loan.remaining <= 0;
+  if (paidOff) {
+    loan.active = false;
+    playSfx('achievement');
+    pushFloatingFeedback({
+      text: L('Автокредит полностью погашен!', 'Auto loan fully repaid!'),
+      color: '#4ade80'
+    });
+  }
+  emitEvent('bank_changed', state.bank);
+  return { deducted, paidOff };
+}
+
+export function repayAutoLoanEarly(amount = 'all') {
+  const state = getState();
+  const loan = state.bank?.autoLoan;
+  if (!loan || !loan.active || (loan.remaining || 0) <= 0) {
+    return { ok: false, reason: L('Активный кредит не найден', 'No active auto loan') };
+  }
+  const maxPay = Math.min(state.money, loan.remaining);
+  const pay = amount === 'all' ? maxPay : Math.min(maxPay, Math.floor(Number(amount) || 0));
+  if (pay <= 0) {
+    return { ok: false, reason: L('Недостаточно средств на счёте', 'Not enough cash to repay') };
+  }
+  adjustMoney(-pay, 'loan_repayment', { early: true, carId: loan.carId });
+  loan.remaining = Math.max(0, loan.remaining - pay);
+  loan.repaid = (loan.repaid || 0) + pay;
+  const paidOff = loan.remaining <= 0;
+  if (paidOff) {
+    loan.active = false;
+    playSfx('achievement');
+    pushFloatingFeedback({
+      text: L('Автокредит погашен досрочно!', 'Auto loan paid off early!'),
+      color: '#4ade80'
+    });
+  } else {
+    playSfx('cash');
+  }
+  emitEvent('bank_changed', state.bank);
+  return { ok: true, paid: pay, paidOff };
+}
 
 export function depositToBank(amount) {
   const state = getState();

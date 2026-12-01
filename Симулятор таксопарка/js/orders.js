@@ -70,7 +70,8 @@ import {
   getParkTakeRateForTrip,
   getPricingRatingDelta,
   getMarketingBonuses,
-  hasResearch
+  hasResearch,
+  applyTripAutoLoanDeduction
 } from './tycoon.js';
 import { checkAllAchievements } from './tasks.js';
 import { playSfx } from './audio.js';
@@ -744,6 +745,10 @@ function finalizeTrip(trip) {
   const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult * bgMult));
 
   adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });
+  const loanRes = applyTripAutoLoanDeduction(payout);
+  if (loanRes.deducted > 0) {
+    adjustMoney(-loanRes.deducted, 'loan_repayment', { orderId: trip.order.id, carId: car.id });
+  }
 
   let tipAmount = 0;
   if (!trip.driverSnapshot.isPlayer && liveDriver) {
@@ -772,9 +777,10 @@ function finalizeTrip(trip) {
   playSfx('cash');
   const bonusLabel = trip.isManualRide ? ` (×${manualMult.toFixed(1)})` : '';
   const tipLabel = tipAmount > 0 ? ` (+${formatRubles(tipAmount)} ${L('чаевые', 'tip')})` : '';
+  const loanLabel = loanRes.deducted > 0 ? ` · −${formatRubles(loanRes.deducted)} ${L('кредит', 'loan')}` : '';
   const priceBadge = !isBackgroundSim() ? evaluatePostOrderPriceVerdict(trip.order.orderClass) : null;
   pushFloatingFeedback({
-    text: `+${formatRubles(payout)}${bonusLabel}${tipLabel} • ${score.toFixed(1)}★`,
+    text: `+${formatRubles(payout)}${bonusLabel}${tipLabel}${loanLabel} • ${score.toFixed(1)}★`,
     subtext: reasons.length > 0 ? reasons[0] : getCarDisplayName(car),
     color: score >= 4.5 ? '#4ade80' : score >= 3.5 ? '#fbbf24' : '#f87171',
     priceBadge,

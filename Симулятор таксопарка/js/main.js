@@ -108,7 +108,7 @@ function stepFixedSimulation(dtSec, realStepSec) {
   // Живая одновременная симуляция всех открытых таксопарков в сети
   forEachUnlockedPark(() => {
     tickPlotOps(dtGameHours);
-    tickBuildings(dtSec, dtGameHours);
+    tickBuildings(dtSec, dtGameHours, realStepSec);
     tickWarehouse(dtSec, dtGameHours);
     tickCars(dtSec, realStepSec);
     tickDrivers(dtSec, dtGameHours);

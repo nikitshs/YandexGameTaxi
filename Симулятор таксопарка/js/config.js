@@ -32,7 +32,7 @@ export const CONFIG = Object.freeze({
   }),
 
   INITIAL: Object.freeze({
-    MONEY: 18000,
+    MONEY: 22000,
     PARK_RATING: 5.0,
     NOVICE_TRIPS_COUNT: 6,
     RATING_WINDOW_SIZE: 40,
@@ -71,7 +71,7 @@ export const CONFIG = Object.freeze({
     HOURS_PER_DAY: 24,
     MINUTES_PER_DAY: 1440,
     GAME_MINUTES_PER_REAL_SEC: 3,
-    DAYS_PER_SEASON: 2,
+    DAYS_PER_SEASON: 5,
     PERIODS: Object.freeze([
       { id: 'night', ru: 'Ночь', en: 'Night', startHour: 0, endHour: 6, demandMultiplier: 0.45, fareMultiplier: 1.35, unpleasantChanceMultiplier: 1.8 },
       { id: 'morning_peak', ru: 'Утренний пик', en: 'Morning Rush', startHour: 7, endHour: 9, demandMultiplier: 1.9, fareMultiplier: 1.15, unpleasantChanceMultiplier: 1.0 },
@@ -99,13 +99,13 @@ export const CONFIG = Object.freeze({
   // 7 расходников базы с плавным расходом и 3 уровнями качества поставщика
   WAREHOUSE: Object.freeze({
     RESOURCES: Object.freeze({
-      fuel: { id: 'fuel', ru: 'Бензин АИ-95', en: 'Fuel AI-95', unitRu: 'л', unitEn: 'L', baseCap: 600, start: 180, unitCost: 48, color: '#22c55e', tankLitersPerCar: 65 },
-      energy: { id: 'energy', ru: 'Заряд EV / Сеть', en: 'EV & Grid Power', unitRu: 'кВт·ч', unitEn: 'kWh', baseCap: 350, start: 115, unitCost: 14, color: '#a855f7', kwhPerCar: 85 },
-      chem: { id: 'chem', ru: 'Автохимия', en: 'Wash Foam', unitRu: 'л', unitEn: 'L', baseCap: 60, start: 14, unitCost: 110, color: '#0ea5e9', perWash: 4.2 },
-      parts: { id: 'parts', ru: 'Запчасти', en: 'Spare Parts', unitRu: 'шт', unitEn: 'pcs', baseCap: 36, start: 10, unitCost: 850, color: '#f59e0b', perMaint: 3, perRepair: 7 },
-      oil: { id: 'oil', ru: 'Масло и фильтры', en: 'Oil & Filters', unitRu: 'л', unitEn: 'L', baseCap: 45, start: 12, unitCost: 340, color: '#eab308', perMaint: 4.0, perRepair: 6.0 },
-      tires: { id: 'tires', ru: 'Сезонные шины', en: 'Season Tires', unitRu: 'кмп', unitEn: 'sets', baseCap: 16, start: 4, unitCost: 4600, color: '#64748b', perChange: 1 },
-      provisions: { id: 'provisions', ru: 'Кофе и продукты', en: 'Coffee & Food', unitRu: 'порц', unitEn: 'pcs', baseCap: 120, start: 26, unitCost: 95, color: '#fb7185', perSale: 1.8 }
+      fuel: { id: 'fuel', ru: 'Бензин АИ-95', en: 'Fuel AI-95', unitRu: 'л', unitEn: 'L', baseCap: 600, start: 220, unitCost: 36, color: '#22c55e', tankLitersPerCar: 65 },
+      energy: { id: 'energy', ru: 'Заряд EV / Сеть', en: 'EV & Grid Power', unitRu: 'кВт·ч', unitEn: 'kWh', baseCap: 350, start: 140, unitCost: 11, color: '#a855f7', kwhPerCar: 85 },
+      chem: { id: 'chem', ru: 'Автохимия', en: 'Wash Foam', unitRu: 'л', unitEn: 'L', baseCap: 60, start: 18, unitCost: 85, color: '#0ea5e9', perWash: 4.2 },
+      parts: { id: 'parts', ru: 'Запчасти', en: 'Spare Parts', unitRu: 'шт', unitEn: 'pcs', baseCap: 36, start: 12, unitCost: 620, color: '#f59e0b', perMaint: 3, perRepair: 7 },
+      oil: { id: 'oil', ru: 'Масло и фильтры', en: 'Oil & Filters', unitRu: 'л', unitEn: 'L', baseCap: 45, start: 15, unitCost: 250, color: '#eab308', perMaint: 4.0, perRepair: 6.0 },
+      tires: { id: 'tires', ru: 'Сезонные шины', en: 'Season Tires', unitRu: 'кмп', unitEn: 'sets', baseCap: 16, start: 5, unitCost: 3200, color: '#64748b', perChange: 1 },
+      provisions: { id: 'provisions', ru: 'Кофе и продукты', en: 'Coffee & Food', unitRu: 'порц', unitEn: 'pcs', baseCap: 120, start: 30, unitCost: 75, color: '#fb7185', perSale: 1.8 }
     }),
     BATCHES: Object.freeze([
       { id: 'small', ru: 'Малая (25%)', en: 'Small (25%)', fillRatio: 0.25, discount: 0.0, deliverySec: 16 },
@@ -118,9 +118,9 @@ export const CONFIG = Object.freeze({
       premium: { id: 'premium', ru: 'Премиум (+ресурс)', en: 'Premium', costMult: 1.28, deliveryMult: 0.85, wearMult: 0.85, ratingBonus: 0.12, qualityScore: 1.25, descRu: '+28% к цене, быстрее доставка, −15% износ и +0.12★', descEn: '+28% price, faster delivery, −15% wear & +0.12★' }
     }),
     BUILDING_HOURLY_DRAIN: Object.freeze({
-      energyPerActiveBuilding: 1.85,
-      provisionsPerCafeHour: 3.6,
-      oilPerWorkshopHour: 0.45
+      energyPerActiveBuilding: 1.25,
+      provisionsPerCafeHour: 2.5,
+      oilPerWorkshopHour: 0.30
     }),
     STORAGE_UPGRADES: Object.freeze({
       MAX_LEVEL: 5,
@@ -445,11 +445,24 @@ export const CONFIG = Object.freeze({
   }),
 
   STATION_BREAKDOWN: Object.freeze({
-    MIN_TOTAL_SERVICES: 4,
-    MIN_USES_BEFORE_BREAK: 10,
-    MAX_USES_GUARANTEED: 15,
-    BASE_CHANCE_AT_MIN: 0.18,
-    STEP_CHANCE: 0.16
+    MIN_TOTAL_SERVICES: 15,
+    MIN_USES_BEFORE_BREAK: 35,
+    MAX_USES_GUARANTEED: 50,
+    BASE_CHANCE_AT_MIN: 0.08,
+    STEP_CHANCE: 0.06
+  }),
+
+  BUILDING_EVENTS: Object.freeze({
+    MAX_ACTIVE: 1,
+    INITIAL_DELAY_REAL_SEC: 180,
+    MIN_GAP_REAL_SEC: 240,
+    MAX_GAP_REAL_SEC: 360
+  }),
+
+  CONSTRUCTION_AD_SKIP: Object.freeze({
+    SHORT_MAX_SEC: 180,
+    MEDIUM_MAX_SEC: 600,
+    MAX_ADS: 3
   }),
 
   // 5 выкупаемых секторов земли вокруг просторного комплекса и вдоль шоссе (Z = 28)
@@ -1240,8 +1253,8 @@ export const CONFIG = Object.freeze({
       en: 'Fuel Attendant',
       descRu: 'Заправляет и заряжает такси в свою смену. На 1★ — 30 сек, на 5★ — 15 сек.',
       descEn: 'Refuels & charges taxis on shift. Lvl 1: 30s, Lvl 5: 15s.',
-      costs: [14000, 24000, 42000, 72000, 120000],
-      hourlyWage: 190,
+      costs: [11000, 20000, 36000, 62000, 105000],
+      hourlyWage: 110,
       serviceSecByLevel: [0, 30, 26, 22, 18, 15]
     },
     washer: {
@@ -1251,8 +1264,8 @@ export const CONFIG = Object.freeze({
       en: 'Car Washer',
       descRu: 'Моет машины в свою смену. На 1★ — 40 сек, на 5★ — 20 сек.',
       descEn: 'Washes dirty cars on shift. Lvl 1: 40s, Lvl 5: 20s.',
-      costs: [12500, 22000, 38000, 64000, 105000],
-      hourlyWage: 175,
+      costs: [10000, 18000, 32000, 56000, 92000],
+      hourlyWage: 100,
       serviceSecByLevel: [0, 40, 35, 30, 25, 20]
     },
     mechanic: {
@@ -1262,8 +1275,8 @@ export const CONFIG = Object.freeze({
       en: 'Workshop Mechanic',
       descRu: 'Проводит ТО и чинит поломки в свою смену. На 1★ — 60 сек (1 мин), на 5★ — 30 сек.',
       descEn: 'Repairs & services cars on shift. Lvl 1: 60s (1 min), Lvl 5: 30s.',
-      costs: [20000, 35000, 60000, 98000, 160000],
-      hourlyWage: 260,
+      costs: [16000, 29000, 52000, 86000, 140000],
+      hourlyWage: 150,
       serviceSecByLevel: [0, 60, 52, 45, 37, 30]
     },
     tire_master: {
@@ -1273,8 +1286,8 @@ export const CONFIG = Object.freeze({
       en: 'Tire Technician',
       descRu: 'Переобувает резину в отдельном боксе Шиномонтажа. На 1★ — 35 сек, на 5★ — 15 сек.',
       descEn: 'Swaps seasonal tires in the Tire Center. Lvl 1: 35s, Lvl 5: 15s.',
-      costs: [15000, 26000, 45000, 75000, 125000],
-      hourlyWage: 220,
+      costs: [12000, 22000, 38000, 65000, 110000],
+      hourlyWage: 125,
       serviceSecByLevel: [0, 35, 30, 25, 20, 15]
     },
     dispatcher: {
@@ -1284,8 +1297,8 @@ export const CONFIG = Object.freeze({
       en: 'Radio Operator',
       descRu: 'В свою смену автоматически раздаёт заказы водителям и повышает средний чек (+4..+20%).',
       descEn: 'Auto-dispatches orders on shift and boosts trip fares (+4..+20%).',
-      costs: [45000, 82000, 140000, 230000, 360000],
-      hourlyWage: 320,
+      costs: [38000, 70000, 120000, 200000, 320000],
+      hourlyWage: 185,
       dispatchIntervalSec: [2.0, 1.5, 1.1, 0.8, 0.55, 0.35],
       ttlBonusSec: [0, 15, 25, 35, 45, 60],
       fareBonus: [0, 0.04, 0.08, 0.12, 0.16, 0.20]
@@ -1297,8 +1310,8 @@ export const CONFIG = Object.freeze({
       en: 'Corporate Lawyer',
       descRu: 'При работе в смену приходит на 60% меньше штрафов! Сам оплачивает часть штрафов со скидкой (не все — сложные требуют вашей подписи).',
       descEn: 'Cuts incoming fines by −60% on shift and auto-settles minor/medium fines (complex ones still require your signature).',
-      costs: [32000, 58000, 98000, 165000, 260000],
-      hourlyWage: 280,
+      costs: [26000, 48000, 84000, 145000, 230000],
+      hourlyWage: 165,
       fineChanceMult: 0.40,
       autoSettleChanceByLevel: [0, 0.45, 0.55, 0.65, 0.72, 0.80],
       fineDiscountByLevel: [0, 0.05, 0.10, 0.15, 0.20, 0.25]
@@ -1318,11 +1331,11 @@ export const CONFIG = Object.freeze({
 
   CARS: Object.freeze({
     CLASSES: Object.freeze({
-      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', isEv: false, basePrice: 175000, dailyUpkeep: 550, fuelPerKm: 0.58, wearEnginePerKm: 0.22, wearSuspensionPerKm: 0.26, wearTiresPerKm: 0.22, dirtPerKm: 0.72, color: '#f59e0b' },
-      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', isEv: false, basePrice: 390000, dailyUpkeep: 1050, fuelPerKm: 0.62, wearEnginePerKm: 0.19, wearSuspensionPerKm: 0.22, wearTiresPerKm: 0.19, dirtPerKm: 0.62, color: '#f8fafc' },
-      business: { id: 'business', ru: 'Бизнес', en: 'Business', isEv: false, basePrice: 920000, dailyUpkeep: 1950, fuelPerKm: 0.68, wearEnginePerKm: 0.16, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.18, dirtPerKm: 0.52, color: '#1e293b' },
-      electro: { id: 'electro', ru: 'Электро EV', en: 'Electro EV', isEv: true, basePrice: 540000, dailyUpkeep: 820, fuelPerKm: 0.62, wearEnginePerKm: 0.10, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.21, dirtPerKm: 0.58, color: '#10b981' },
-      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', isEv: false, isHeli: true, basePrice: 2400000, dailyUpkeep: 5200, fuelPerKm: 1.35, wearEnginePerKm: 0.14, wearSuspensionPerKm: 0.04, wearTiresPerKm: 0, dirtPerKm: 0.16, color: '#06b6d4' }
+      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', isEv: false, basePrice: 175000, dailyUpkeep: 350, fuelPerKm: 0.58, wearEnginePerKm: 0.22, wearSuspensionPerKm: 0.26, wearTiresPerKm: 0.22, dirtPerKm: 0.72, color: '#f59e0b' },
+      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', isEv: false, basePrice: 390000, dailyUpkeep: 700, fuelPerKm: 0.62, wearEnginePerKm: 0.19, wearSuspensionPerKm: 0.22, wearTiresPerKm: 0.19, dirtPerKm: 0.62, color: '#f8fafc' },
+      business: { id: 'business', ru: 'Бизнес', en: 'Business', isEv: false, basePrice: 920000, dailyUpkeep: 1350, fuelPerKm: 0.68, wearEnginePerKm: 0.16, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.18, dirtPerKm: 0.52, color: '#1e293b' },
+      electro: { id: 'electro', ru: 'Электро EV', en: 'Electro EV', isEv: true, basePrice: 540000, dailyUpkeep: 550, fuelPerKm: 0.62, wearEnginePerKm: 0.10, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.21, dirtPerKm: 0.58, color: '#10b981' },
+      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', isEv: false, isHeli: true, basePrice: 2400000, dailyUpkeep: 4200, fuelPerKm: 1.35, wearEnginePerKm: 0.14, wearSuspensionPerKm: 0.04, wearTiresPerKm: 0, dirtPerKm: 0.16, color: '#06b6d4' }
     }),
     CATALOG: Object.freeze([
       { key: 'econ_logan', ru: 'Рено Логан', en: 'Renault Logan', carClass: 'economy', price: 155000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
@@ -1369,7 +1382,7 @@ export const CONFIG = Object.freeze({
       WRONG_SEASON_TIRE_BREAKDOWN_PER_HOUR: 0.65,
       WRONG_SEASON_TIRE_WEAR_MULTIPLIER: 2.2,
       TIRE_PENALTY_REAL_SEC: 300, // жёсткие 5 минут реального времени на СТО
-      TIRE_SEASON_GRACE_HOURS: 6,
+      TIRE_SEASON_GRACE_HOURS: 24,
       COMFORT_PLUS_MIN_CONDITION: 65,
       COMFORT_PLUS_MIN_CLEANLINESS: 60
     }),
@@ -1380,16 +1393,16 @@ export const CONFIG = Object.freeze({
     DEPRECIATION_FACTOR_FOR_VALUATION: 0.78
   }),
 
-  // Высокие зарплаты водителям: минимум ~3 000+ ₽/день
+  // Сбалансированные зарплаты водителям: ~2 400 ₽/день на старте
   DRIVERS: Object.freeze({
     CANDIDATES_POOL_SIZE: 4,
     CANDIDATES_REFRESH_HOURS: 24,
-    CANDIDATES_MANUAL_REFRESH_COST: 5000,
+    CANDIDATES_MANUAL_REFRESH_COST: 3500,
     PILOT_COOLDOWN_HOURS: 48,
-    HIRE_COST_PER_SKILL: 2600,
-    BASE_HOURLY_SALARY: 145,
-    SALARY_PER_STAT_POINT: 18,
-    MIN_EFFECTIVE_HOURLY: 175,
+    HIRE_COST_PER_SKILL: 1800,
+    BASE_HOURLY_SALARY: 88,
+    SALARY_PER_STAT_POINT: 11,
+    MIN_EFFECTIVE_HOURLY: 100,
     STAMINA_HOURS_MIN: 9,
     STAMINA_HOURS_MAX: 13,
     MANDATORY_REST_HOURS: 4,
@@ -1411,10 +1424,10 @@ export const CONFIG = Object.freeze({
 
   // Штрафы с пенями +20%/сутки и приставами на 4-й день
   FINES: Object.freeze({
-    MIN_CHANCE: 0.06,
-    MAX_CHANCE: 0.50,
-    TIRED_EXTRA_CHANCE: 0.12,
-    MAX_CAPPED_CHANCE: 0.65,
+    MIN_CHANCE: 0.03,
+    MAX_CHANCE: 0.24,
+    TIRED_EXTRA_CHANCE: 0.06,
+    MAX_CAPPED_CHANCE: 0.32,
     DRIVER_SUSPEND_UNPAID_COUNT: 3,
     GRACE_DAYS: 1,
     DAILY_PENALTY_RATE: 0.20,
@@ -1424,27 +1437,27 @@ export const CONFIG = Object.freeze({
     OVERDUE_RATING_PENALTY: 0.08,
     MIN_SIGNATURE_LENGTH_PX: 25,
     VIOLATIONS: Object.freeze([
-      { id: 'speed_20_40', severity: 1, amount: 900, articleRu: 'ч. 2 ст. 12.9 КоАП РФ', articleEn: 'Art. 12.9(2) Admin Code', descRu: 'Превышение установленной скорости на 20–40 км/ч под камерой.', descEn: 'Exceeding speed limit by 20–40 km/h on traffic camera.' },
-      { id: 'stop_line', severity: 1, amount: 1000, articleRu: 'ч. 2 ст. 12.12 КоАП РФ', articleEn: 'Art. 12.12(2) Admin Code', descRu: 'Выезд за стоп-линию на запрещающий сигнал светофора.', descEn: 'Stopping past stop line on a red traffic light.' },
-      { id: 'marking_cross', severity: 1, amount: 1200, articleRu: 'ч. 1 ст. 12.16 КоАП РФ', articleEn: 'Art. 12.16(1) Admin Code', descRu: 'Пересечение сплошной линии разметки при перестроении.', descEn: 'Crossing a solid lane line during an abrupt lane change.' },
-      { id: 'bus_lane', severity: 1, amount: 1800, articleRu: 'ч. 1.1 ст. 12.17 КоАП РФ', articleEn: 'Art. 12.17(1.1) Admin Code', descRu: 'Остановка на выделенной полосе в зоне временного запрета.', descEn: 'Stopping in a restricted bus lane.' },
-      { id: 'no_seatbelt', severity: 1, amount: 1800, articleRu: 'ст. 12.6 КоАП РФ', articleEn: 'Art. 12.6 Admin Code', descRu: 'Перевозка пассажира с непристёгнутым ремнём безопасности.', descEn: 'Driving with an unfastened seat belt.' },
-      { id: 'wrong_parking', severity: 2, amount: 2600, articleRu: 'ч. 4 ст. 12.16 КоАП РФ', articleEn: 'Art. 12.16(4) Admin Code', descRu: 'Посадка/высадка в зоне знака 3.27 «Остановка запрещена».', descEn: 'Pickup/drop-off inside a no-stopping zone.' },
-      { id: 'red_light', severity: 2, amount: 3000, articleRu: 'ч. 1 ст. 12.12 КоАП РФ', articleEn: 'Art. 12.12(1) Admin Code', descRu: 'Проезд перекрёстка на запрещающий красный свет.', descEn: 'Running a red light at a controlled intersection.' },
-      { id: 'pedestrian_yield', severity: 2, amount: 3000, articleRu: 'ст. 12.18 КоАП РФ', articleEn: 'Art. 12.18 Admin Code', descRu: 'Непредоставление преимущества пешеходу на переходе.', descEn: 'Failing to yield to a pedestrian at a crosswalk.' },
-      { id: 'speed_40_60', severity: 2, amount: 3800, articleRu: 'ч. 3 ст. 12.9 КоАП РФ', articleEn: 'Art. 12.9(3) Admin Code', descRu: 'Грубое превышение скорости на 40–60 км/ч по пути на заказ.', descEn: 'Severe speeding (40–60 km/h over) en route to pickup.' },
-      { id: 'dangerous_overtake', severity: 3, amount: 5800, articleRu: 'ч. 4 ст. 12.15 КоАП РФ', articleEn: 'Art. 12.15(4) Admin Code', descRu: 'Опасный выезд на встречную полосу перед перекрёстком.', descEn: 'Hazardous oncoming-lane overtake before intersection.' }
+      { id: 'speed_20_40', severity: 1, amount: 500, articleRu: 'ч. 2 ст. 12.9 КоАП РФ', articleEn: 'Art. 12.9(2) Admin Code', descRu: 'Превышение установленной скорости на 20–40 км/ч под камерой.', descEn: 'Exceeding speed limit by 20–40 km/h on traffic camera.' },
+      { id: 'stop_line', severity: 1, amount: 600, articleRu: 'ч. 2 ст. 12.12 КоАП РФ', articleEn: 'Art. 12.12(2) Admin Code', descRu: 'Выезд за стоп-линию на запрещающий сигнал светофора.', descEn: 'Stopping past stop line on a red traffic light.' },
+      { id: 'marking_cross', severity: 1, amount: 750, articleRu: 'ч. 1 ст. 12.16 КоАП РФ', articleEn: 'Art. 12.16(1) Admin Code', descRu: 'Пересечение сплошной линии разметки при перестроении.', descEn: 'Crossing a solid lane line during an abrupt lane change.' },
+      { id: 'bus_lane', severity: 1, amount: 1050, articleRu: 'ч. 1.1 ст. 12.17 КоАП РФ', articleEn: 'Art. 12.17(1.1) Admin Code', descRu: 'Остановка на выделенной полосе в зоне временного запрета.', descEn: 'Stopping in a restricted bus lane.' },
+      { id: 'no_seatbelt', severity: 1, amount: 1050, articleRu: 'ст. 12.6 КоАП РФ', articleEn: 'Art. 12.6 Admin Code', descRu: 'Перевозка пассажира с непристёгнутым ремнём безопасности.', descEn: 'Driving with an unfastened seat belt.' },
+      { id: 'wrong_parking', severity: 2, amount: 1500, articleRu: 'ч. 4 ст. 12.16 КоАП РФ', articleEn: 'Art. 12.16(4) Admin Code', descRu: 'Посадка/высадка в зоне знака 3.27 «Остановка запрещена».', descEn: 'Pickup/drop-off inside a no-stopping zone.' },
+      { id: 'red_light', severity: 2, amount: 1750, articleRu: 'ч. 1 ст. 12.12 КоАП РФ', articleEn: 'Art. 12.12(1) Admin Code', descRu: 'Проезд перекрёстка на запрещающий красный свет.', descEn: 'Running a red light at a controlled intersection.' },
+      { id: 'pedestrian_yield', severity: 2, amount: 1750, articleRu: 'ст. 12.18 КоАП РФ', articleEn: 'Art. 12.18 Admin Code', descRu: 'Непредоставление преимущества пешеходу на переходе.', descEn: 'Failing to yield to a pedestrian at a crosswalk.' },
+      { id: 'speed_40_60', severity: 2, amount: 2200, articleRu: 'ч. 3 ст. 12.9 КоАП РФ', articleEn: 'Art. 12.9(3) Admin Code', descRu: 'Грубое превышение скорости на 40–60 км/ч по пути на заказ.', descEn: 'Severe speeding (40–60 km/h over) en route to pickup.' },
+      { id: 'dangerous_overtake', severity: 3, amount: 3200, articleRu: 'ч. 4 ст. 12.15 КоАП РФ', articleEn: 'Art. 12.15(4) Admin Code', descRu: 'Опасный выезд на встречную полосу перед перекрёстком.', descEn: 'Hazardous oncoming-lane overtake before intersection.' }
     ])
   }),
 
   // ДТП: зависит от рейтинга и класса водителя, снимает рейтинг и отправляет авто на долгий ремонт СТО
   ACCIDENTS: Object.freeze({
-    MIN_CHANCE: 0.012,
-    MAX_CHANCE: 0.24,
-    CHEAP_DRIVER_BONUS: 0.05,
-    TIRED_EXTRA_CHANCE: 0.06,
-    WRONG_TIRE_EXTRA_CHANCE: 0.06,
-    MAX_CAPPED_CHANCE: 0.34,
+    MIN_CHANCE: 0.008,
+    MAX_CHANCE: 0.14,
+    CHEAP_DRIVER_BONUS: 0.03,
+    TIRED_EXTRA_CHANCE: 0.04,
+    WRONG_TIRE_EXTRA_CHANCE: 0.05,
+    MAX_CAPPED_CHANCE: 0.20,
     PARK_RATING_PENALTY: 0.14,
     DRIVER_RATING_PENALTY: 0.28,
     REPAIR_SEC_BY_WORKSHOP_LVL: Object.freeze([180, 180, 150, 120]),
@@ -1550,12 +1563,12 @@ export const CONFIG = Object.freeze({
     REAL_SEC_PER_KM: 2.6,
     BASE_UNPLEASANT_CHANCE: 0.05,
     CLASSES: Object.freeze({
-      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', boardingFare: 520, baseFarePerKm: 165, minKm: 3, maxKm: 9, weight: 0.44 },
-      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', boardingFare: 820, baseFarePerKm: 255, minKm: 5, maxKm: 14, weight: 0.24 },
-      comfort_plus: { id: 'comfort_plus', ru: 'Комфорт+', en: 'Comfort+', boardingFare: 990, baseFarePerKm: 305, minKm: 6, maxKm: 16, weight: 0.11 },
-      electro: { id: 'electro', ru: 'Эко EV', en: 'Green EV', boardingFare: 940, baseFarePerKm: 295, minKm: 5, maxKm: 15, weight: 0.10 },
-      business: { id: 'business', ru: 'Бизнес', en: 'Business', boardingFare: 1650, baseFarePerKm: 440, minKm: 8, maxKm: 22, weight: 0.11 },
-      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', boardingFare: 7200, baseFarePerKm: 1350, minKm: 12, maxKm: 32, weight: 0.16, isHeli: true }
+      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', boardingFare: 680, baseFarePerKm: 220, minKm: 3, maxKm: 9, weight: 0.44 },
+      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', boardingFare: 1080, baseFarePerKm: 340, minKm: 5, maxKm: 14, weight: 0.24 },
+      comfort_plus: { id: 'comfort_plus', ru: 'Комфорт+', en: 'Comfort+', boardingFare: 1320, baseFarePerKm: 405, minKm: 6, maxKm: 16, weight: 0.11 },
+      electro: { id: 'electro', ru: 'Эко EV', en: 'Green EV', boardingFare: 1250, baseFarePerKm: 390, minKm: 5, maxKm: 15, weight: 0.10 },
+      business: { id: 'business', ru: 'Бизнес', en: 'Business', boardingFare: 2180, baseFarePerKm: 585, minKm: 8, maxKm: 22, weight: 0.11 },
+      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', boardingFare: 9400, baseFarePerKm: 1750, minKm: 12, maxKm: 32, weight: 0.16, isHeli: true }
     }),
     HELI_POINTS_RU: Object.freeze(['Вертолётная площадка «Сити»', 'VIP-терминал Аэропорта', 'Яхт-клуб «Лагуна»', 'Бизнес-башня «Олимп»', 'Гольф-клуб «Север»']),
     HELI_POINTS_EN: Object.freeze(['City Skyport Pad', 'Airport VIP Terminal', 'Lagoon Yacht Club', 'Olympus Tower Pad', 'North Golf Club']),
@@ -1614,7 +1627,12 @@ export const CONFIG = Object.freeze({
   ]),
 
   BANK: Object.freeze({
-    DEPOSIT_DAILY_RATE: 0.035
+    DEPOSIT_DAILY_RATE: 0.035,
+    STARTER_AUTO_LOAN: Object.freeze({
+      MARKUP_RATE: 0.15,
+      TRIP_REPAY_RATE: 0.20,
+      ELIGIBLE_CLASS: 'economy'
+    })
   }),
 
   CITIES: Object.freeze([

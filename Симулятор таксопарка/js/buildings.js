@@ -307,6 +307,32 @@ function formatBuildTimeShort(sec) {
   return s > 0 ? `${m}${L('м', 'm')} ${s}${L('с', 's')}` : `${m}${L('м', 'm')}`;
 }
 
+export function getRequiredAdsForBuildDuration(totalSec) {
+  const cfg = CONFIG.CONSTRUCTION_AD_SKIP || { SHORT_MAX_SEC: 180, MEDIUM_MAX_SEC: 600, MAX_ADS: 3 };
+  const sec = Math.max(0, Number(totalSec) || 0);
+  if (sec <= cfg.SHORT_MAX_SEC) return 1;
+  if (sec <= cfg.MEDIUM_MAX_SEC) return 2;
+  return cfg.MAX_ADS;
+}
+
+export function getZoneAdSkipInfo(zoneId) {
+  const z = getZoneState(zoneId);
+  if (!z || !z.isConstructing) {
+    return { isConstructing: false, required: 1, watched: 0, remainingAds: 0 };
+  }
+  const required = Math.max(
+    1,
+    z.buildAdsRequired || getRequiredAdsForBuildDuration(z.buildTotalSec || z.buildRemainingSec || 60)
+  );
+  const watched = clamp(z.buildAdsWatched || 0, 0, required);
+  return {
+    isConstructing: true,
+    required,
+    watched,
+    remainingAds: Math.max(0, required - watched)
+  };
+}
+
 export function startBuildInSlot(slotId, zoneId) {
   const check = canBuildInSlot(slotId, zoneId);
   if (!check.ok) return check;
@@ -324,6 +350,8 @@ export function startBuildInSlot(slotId, zoneId) {
   z.isConstructing = true;
   z.buildRemainingSec = durationSec;
   z.buildTotalSec = durationSec;
+  z.buildAdsRequired = getRequiredAdsForBuildDuration(durationSec);
+  z.buildAdsWatched = 0;
   z.investedCost = (z.investedCost || 0) + check.cost;
 
   playSfx('build_work');
@@ -343,6 +371,8 @@ function completeZoneConstruction(z, state = getState()) {
   z.level = z.targetLevel;
   z.isConstructing = false;
   z.buildRemainingSec = 0;
+  z.buildAdsRequired = 1;
+  z.buildAdsWatched = 0;
 
   if (z.id === 'workshop' && z.level >= 2) {
     for (const car of state.cars) {
@@ -617,6 +647,8 @@ export function demolishZone(zoneId) {
       z.isConstructing = false;
       z.buildRemainingSec = 0;
       z.buildTotalSec = 0;
+      z.buildAdsRequired = 1;
+      z.buildAdsWatched = 0;
       z.targetLevel = z.level;
     } else {
       z.level = Math.max(1, z.level - 1);
@@ -639,6 +671,11 @@ export function demolishZone(zoneId) {
   // Возвращаем машины из сносимого Шиномонтажа на парковку
   for (const car of state.cars) {
     if (car.serviceTask?.zoneId === zoneId) {
+      if (car.serviceTask.type === 'tire_change' && car.serviceTask.tiresPreReserved) {
+        const cap = getResourceCapacity('tires');
+        state.warehouse.stock.tires = Math.min(cap, Math.round((getResourceStock('tires') + 1) * 100) / 100);
+        emitEvent('warehouse_changed', state.warehouse);
+      }
       car.status = 'idle';
       car.serviceTask = null;
       if (state.runtime.activeMiniGame?.carId === car.id) {
@@ -660,6 +697,8 @@ export function demolishZone(zoneId) {
   z.isConstructing = false;
   z.buildRemainingSec = 0;
   z.buildTotalSec = 0;
+  z.buildAdsRequired = 1;
+  z.buildAdsWatched = 0;
   z.investedCost = 0;
   z.isBroken = false;
   z.usesSinceBreakdown = 0;
@@ -802,6 +841,8 @@ export function startZoneUpgrade(zoneId) {
   z.isConstructing = true;
   z.buildRemainingSec = durationSec;
   z.buildTotalSec = durationSec;
+  z.buildAdsRequired = getRequiredAdsForBuildDuration(durationSec);
+  z.buildAdsWatched = 0;
   z.investedCost = (z.investedCost || 0) + check.cost;
 
   playSfx('build_work');
@@ -818,22 +859,46 @@ export function hasAnyActiveConstruction() {
   return Object.values(getState().zones).some((z) => z.isConstructing && z.buildRemainingSec > 0);
 }
 
-export function applyAdSpeedupToConstructions() {
+export function applyAdSpeedupToConstructions(zoneId = null) {
   const state = getState();
-  let count = 0;
-  for (const z of Object.values(state.zones)) {
-    if (z.isConstructing) {
+  const targets = zoneId
+    ? [state.zones[zoneId]].filter((z) => z && z.isConstructing)
+    : Object.values(state.zones).filter((z) => z.isConstructing);
+
+  let completedCount = 0;
+  let advancedCount = 0;
+  let lastProgress = null;
+
+  for (const z of targets) {
+    const req = Math.max(1, z.buildAdsRequired || getRequiredAdsForBuildDuration(z.buildTotalSec || z.buildRemainingSec || 60));
+    z.buildAdsRequired = req;
+    z.buildAdsWatched = Math.min(req, (z.buildAdsWatched || 0) + 1);
+    if (z.buildAdsWatched >= req) {
       completeZoneConstruction(z, state);
-      count += 1;
+      completedCount += 1;
+      lastProgress = { zoneId: z.id, watched: req, required: req, completed: true };
+    } else {
+      advancedCount += 1;
+      lastProgress = { zoneId: z.id, watched: z.buildAdsWatched, required: req, completed: false };
     }
   }
-  if (count > 0) {
+
+  if (completedCount > 0) {
     pushFloatingFeedback({
       text: L('Стройка завершена мгновенно!', 'Construction finished instantly!'),
       color: '#4ade80'
     });
+  } else if (advancedCount > 0 && lastProgress) {
+    const rem = lastProgress.required - lastProgress.watched;
+    playSfx('click');
+    pushFloatingFeedback({
+      text: `${L('Реклама засчитана', 'Ad counted')} (${lastProgress.watched}/${lastProgress.required})`,
+      subtext: L(`Осталось просмотров: ${rem}`, `Remaining ads: ${rem}`),
+      color: '#ffb800'
+    });
+    emitEvent('zones_changed', { zoneId: lastProgress.zoneId, adProgress: lastProgress });
   }
-  return count;
+  return { completedCount, advancedCount, zoneProgress: lastProgress };
 }
 
 // --- 2-СМЕННЫЙ ПЕРСОНАЛ (ДЕНЬ 08:00-20:00 / НОЧЬ 20:00-08:00), 5 УРОВНЕЙ И СОБЫТИЯ ОТЛУЧЕК ---
@@ -1173,7 +1238,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
   }
 }
 
-export function tickBuildings(dtSec, dtGameHours) {
+export function tickBuildings(dtSec, dtGameHours, realDtSec = dtSec) {
   const state = getState();
   const rt = getParkRt();
   const isBg = isBackgroundSim();
@@ -1292,7 +1357,13 @@ export function tickBuildings(dtSec, dtGameHours) {
   // 3. Придорожные бизнесы (Клиентская АЗС и Drive-Thru)
   tickRoadsideBusinesses(dtSec, dtGameHours);
 
-  // 4. Периодические интерактивные события зданий (макс. 2 активных, без спама)
+  // 4. Периодические интерактивные события зданий (по реальному времени, макс. 1 активное, без спама)
+  const evCfg = CONFIG.BUILDING_EVENTS || {
+    MAX_ACTIVE: 1,
+    INITIAL_DELAY_REAL_SEC: 180,
+    MIN_GAP_REAL_SEC: 240,
+    MAX_GAP_REAL_SEC: 360
+  };
   if (!isBg && !state.runtime?.activeMiniGame && !state.runtime?.tutorialOpen) {
     state.buildingEvents = state.buildingEvents || {};
     for (const evZoneId of Object.keys(state.buildingEvents)) {
@@ -1302,10 +1373,10 @@ export function tickBuildings(dtSec, dtGameHours) {
       }
     }
     const activeCount = Object.keys(state.buildingEvents).length;
-    if (activeCount < 2) {
-      rt.buildingEventAcc = (rt.buildingEventAcc ?? 35) - dtSec;
+    if (activeCount < evCfg.MAX_ACTIVE) {
+      rt.buildingEventAcc = (rt.buildingEventAcc ?? evCfg.INITIAL_DELAY_REAL_SEC) - realDtSec;
       if (rt.buildingEventAcc <= 0) {
-        rt.buildingEventAcc = randomRange(55, 95);
+        rt.buildingEventAcc = randomRange(evCfg.MIN_GAP_REAL_SEC, evCfg.MAX_GAP_REAL_SEC);
         const candidates = Object.values(state.zones || {}).filter(
           (z) =>
             z &&

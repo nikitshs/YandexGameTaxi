@@ -68,8 +68,9 @@ export function calculateParkValuation() {
 
   const netSum = Math.round(getNetworkSummary().totalInvested * 0.85);
   const deposit = state.bank.depositBalance || 0;
+  const loanDebt = state.bank?.autoLoan?.active ? Math.max(0, state.bank.autoLoan.remaining || 0) : 0;
 
-  return Math.max(0, Math.round(state.money + carsSum + zonesSum + stockSum + netSum + deposit));
+  return Math.max(0, Math.round(state.money + carsSum + zonesSum + stockSum + netSum + deposit - loanDebt));
 }
 
 export function calculateDailyUpkeepTotal() {
@@ -90,6 +91,7 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
   const branchIncome = stats.branchIncome || 0;
   const fines = stats.fines || 0;
   const finePenalties = stats.finePenalties || 0;
+  const loanRepayments = stats.loanRepayments || 0;
   const driverSalaries = stats.driverSalaries || 0;
   const staffSalaries = stats.staffSalaries || 0;
   const salaries = driverSalaries + staffSalaries || stats.salaries || 0;
@@ -104,7 +106,8 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
     stats.repairs +
     stats.upkeep +
     fines +
-    finePenalties;
+    finePenalties +
+    loanRepayments;
   const capexExpenses = stats.construction + landPurchases + stats.carPurchases;
   const totalExpenses = operatingExpenses + capexExpenses;
 
@@ -125,6 +128,7 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
     upkeep: stats.upkeep,
     fines,
     finePenalties,
+    loanRepayments,
     construction: stats.construction,
     landPurchases,
     carPurchases: stats.carPurchases,

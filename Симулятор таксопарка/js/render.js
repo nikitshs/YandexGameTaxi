@@ -132,6 +132,7 @@ const ambientTraffic = [];
 const cityStreetTraffic = [];
 const cityPedestrians = [];
 const commercialVisitors = [];
+const visitorPool = [];
 let visitorSpawnAcc = 1.5;
 const spinningBeacons = [];
 const lampBulbs = [];
@@ -160,12 +161,16 @@ let markersForceUpdate = true;
 let lastRenderMs = 0;
 let lastMarkersMs = 0;
 let lastLightingKey = '';
+let lastShadowKey = '';
+let lastStreetLightsState = null;
 let lastWeatherSeason = -1;
 let lastAppliedLowGraphics = null;
 let lastAppliedLang = null;
 
 let cachedParkingBaysCityId = '';
 let cachedParkingBays = [];
+let cachedObstaclesKey = '';
+let cachedObstacles = [];
 
 const activeCarIdsSet = new Set();
 const activeDeliveryIdsSet = new Set();
@@ -741,6 +746,10 @@ export function getRestAreaSlots(state = getState(), cityCfg = getCurrentCityCon
 }
 
 function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfig()) {
+  const obsKey = `${cityCfg?.id || ''}|${zonesSignature}`;
+  if (obsKey === cachedObstaclesKey && cachedObstacles.length > 0) {
+    return cachedObstacles;
+  }
   const list = [];
   const lay = cityCfg.layout;
   const parkZones = state?.zones || {};
@@ -778,6 +787,8 @@ function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfi
     const hd = rotSide ? 2.75 : 2.15;
     list.push({ minX: sc.x - hw, maxX: sc.x + hw, minZ: sc.z - hd, maxZ: sc.z + hd });
   }
+  cachedObstaclesKey = obsKey;
+  cachedObstacles = list;
   return list;
 }
 
@@ -1696,7 +1707,7 @@ function getAmbientRoadsideShopsForCity(cityCfg = getCurrentCityConfig()) {
   };
   const pair = titles[biome] || titles.rural;
   const x1 = fuelRight ? -24.0 : 24.0;
-  const x2 = fuelRight ? 43.0 : -43.0;
+  const x2 = fuelRight ? 38.5 : -38.5;
   return [
     { id: 'amb_shop_1', x: x1, z: 40.6, yaw: Math.PI, ...pair[0] },
     { id: 'amb_shop_2', x: x2, z: 40.6, yaw: Math.PI, ...pair[1] }
@@ -1893,18 +1904,18 @@ export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
   };
   const pal = palettes[biome] || palettes.town;
 
-  // 1. Вдоль южного шоссе (z = 42.2, фасад к тротуару z = 33.4 — гарантированно вне слотов АЗС и магазинов)
-  const hwyXs = [fuelRight ? -38.5 : 38.5, -67.0, 67.0];
+  // 1. Вдоль южного шоссе (z = 41.6, фасад к тротуару z = 33.4 — гарантированно вне проспектов ±48.5, Южного бульвара 51.5 и магазинов)
+  const hwyXs = [fuelRight ? -34.0 : 34.0, -66.0, 66.0];
   for (let i = 0; i < hwyXs.length; i += 1) {
     specs.push({
       ...pal,
       x: hwyXs[i],
-      z: 42.4,
+      z: 41.6,
       w: i === 0 ? 8.2 : 9.4,
-      d: 6.8,
+      d: 6.6,
       h: pal.h + (i % 2) * 1.4,
       yaw: Math.PI,
-      hasParking: true,
+      hasParking: i > 0,
       hasBench: true,
       roadSideZ: 34.4
     });
@@ -1960,18 +1971,18 @@ export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
     });
   }
 
-  // 4. Вдоль Южного бульвара (z = 64.0 — вне пляжа и входов)
+  // 4. Вдоль Южного бульвара (z = 64.0 — вне проспектов ±48.5 и пляжа)
   if (streetsLvl >= 4 && biome !== 'waterfront') {
-    for (const sx of [-62.0, -37.0, -15.0, 15.0, 37.0, 62.0]) {
+    for (const sx of [-66.0, -32.0, -14.0, 14.0, 32.0, 66.0]) {
       specs.push({
         ...pal,
         x: sx,
         z: 64.0,
-        w: 11.2,
+        w: 10.6,
         d: 8.0,
         h: pal.h + (Math.abs(sx) < 25 ? 4.5 : 1.5),
         yaw: Math.PI,
-        hasParking: Math.abs(sx) < 40,
+        hasParking: Math.abs(sx) < 20,
         hasBench: true,
         roadSideZ: 56.0
       });
@@ -2057,7 +2068,7 @@ function buildStreetInfrastructure(parent, cityCfg, seasonIndex) {
   // 1. Южный тротуар вдоль шоссе (z = 33.4) — по нему всегда гуляют горожане
   addSidewalkStrip(0, 33.4, 240, 2.7);
   // Скамейки, урны, фонари и деревья вдоль южного тротуара (вдали от въездов на АЗС и в магазины)
-  const blockedSouthXs = [afX, fuelRight ? -24 : 24, fuelRight ? 43 : -43, stopX];
+  const blockedSouthXs = [afX, fuelRight ? -24 : 24, fuelRight ? 38.5 : -38.5, stopX];
   const isClearSouthX = (px) => blockedSouthXs.every((bx) => Math.abs(px - bx) > 8.6);
   for (let px = -78; px <= 78; px += 16) {
     if (!isClearSouthX(px)) continue;
@@ -2076,9 +2087,14 @@ function buildStreetInfrastructure(parent, cityCfg, seasonIndex) {
   addSidewalkStrip(92, 22.7, 130, 1.8);
 
   // 3. Западный проспект (x = -52.4) и Северная улица (z = -42.2)
+  const isAirportBiome = cityCfg.biome === 'airport';
+  const sideWalkMinZ = isAirportBiome ? -56 : streetsLvl >= 4 ? -110 : -114;
+  const sideWalkMaxZ = streetsLvl >= 4 ? 110 : 26;
+  const sideWalkCz = (sideWalkMinZ + sideWalkMaxZ) * 0.5;
+  const sideWalkLen = sideWalkMaxZ - sideWalkMinZ;
   if (streetsLvl >= 2) {
     addSidewalkStrip(0, -42.2, 240, 2.6);
-    addVerticalSidewalk(-52.4, streetsLvl >= 4 ? 0 : -44, 2.6, streetsLvl >= 4 ? 220 : 140);
+    addVerticalSidewalk(-52.4, sideWalkCz, 2.6, sideWalkLen);
 
     for (const nx of [-74, -52, -31, -6, 6, 31, 52, 74]) {
       addLampPost(parent, nx, -43.2, 0, { warmHex: theme.lampHex, poleHex: theme.poleHex });
@@ -2106,7 +2122,7 @@ function buildStreetInfrastructure(parent, cityCfg, seasonIndex) {
 
   // 4. Восточный проспект (x = +52.4)
   if (streetsLvl >= 3) {
-    addVerticalSidewalk(52.4, streetsLvl >= 4 ? 0 : -44, 2.6, streetsLvl >= 4 ? 220 : 140);
+    addVerticalSidewalk(52.4, sideWalkCz, 2.6, sideWalkLen);
     for (const ez of [-34, -14, 2, 20]) {
       addLampPost(parent, 53.2, ez, -Math.PI / 2, { warmHex: theme.lampHex, poleHex: theme.poleHex });
       if (Math.abs(ez + 24) > 7 && Math.abs(ez - 11) > 7) {
@@ -2176,7 +2192,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
       hay.castShadow = false;
       parent.add(hay);
     }
-    for (const [tx, tz, sc] of [[-64, -36, 1.2], [-34, -56, 1.15], [34, -56, 1.15], [64, -36, 1.2], [-66, 6, 1.1], [66, 8, 1.1]]) {
+    for (const [tx, tz, sc] of [[-64, -32.5, 1.2], [-34, -56, 1.15], [34, -56, 1.15], [64, -32.5, 1.2], [-66, 6, 1.1], [66, 8, 1.1]]) {
       addUrbanTree(parent, tx, tz, sc, seasonIndex);
     }
   } else if (biome === 'forest') {
@@ -2196,17 +2212,17 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     addBox(parent, 3.4, 2.1, 3.2, '#f97316', 76, 0.05, 8, { castShadow: false });
     addBox(parent, 3.4, 2.1, 3.2, '#22c55e', -76, 0.05, 8, { castShadow: false });
     const pineGrid = [
-      [-74, -32], [-74, -18], [-76, -4], [-74, 48], [-44, -56], [-22, -56], [20, -56], [44, -56],
-      [74, -34], [74, -18], [76, -4], [74, 48], [-54, -44], [54, -44], [-12, -55], [12, -55]
+      [-74, -32], [-74, -18], [-76, -4], [-74, 45.5], [-44, -56], [-22, -56], [20, -56], [44, -56],
+      [74, -34], [74, -18], [76, -4], [74, 45.5], [-56.5, -46.5], [56.5, -46.5], [-12, -55], [12, -55]
     ];
     for (const [tx, tz] of pineGrid) {
       addUrbanTree(parent, tx, tz, 1.32, seasonIndex);
     }
   } else if (biome === 'village') {
     const cottages = [
-      [-78, -62, '#8b5e3c', '#7c2d12'], [-44, -64, '#d6ccb8', '#334155'], [42, -64, '#cbd5e1', '#7f1d1d'],
+      [-78, -62, '#8b5e3c', '#7c2d12'], [-35, -64, '#d6ccb8', '#334155'], [35, -64, '#cbd5e1', '#7f1d1d'],
       [78, -62, '#a16207', '#1e293b'], [-78, -12, '#b45309', '#1e293b'], [78, -12, '#d6d3d1', '#7c2d12'],
-      [-38, 58, '#9a6b42', '#334155'], [36, 58, '#cbd5e1', '#7f1d1d']
+      [-35, 62, '#9a6b42', '#334155'], [35, 62, '#cbd5e1', '#7f1d1d']
     ];
     for (const [cx, cz, wall, roof] of cottages) {
       addSurroundingBuilding(parent, 6.4, 3.2, 5.2, wall, roof, cx, cz, 1, 0xfef08a);
@@ -2234,7 +2250,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     addBox(parent, 200, 0.14, 2.8, '#292524', 0, 0.04, -58, { castShadow: false });
     addBox(parent, 200, 0.1, 0.22, '#94a3b8', 0, 0.18, -58.7, { castShadow: false });
     addBox(parent, 200, 0.1, 0.22, '#94a3b8', 0, 0.18, -57.3, { castShadow: false });
-    for (const [wx, col] of [[-58, '#dc2626'], [-42, '#f59e0b'], [42, '#0284c7'], [58, '#16a34a']]) {
+    for (const [wx, col] of [[-60.5, '#dc2626'], [-38.0, '#f59e0b'], [38.0, '#0284c7'], [60.5, '#16a34a']]) {
       addBox(parent, 11.5, 3.0, 2.5, col, wx, 0.35, -58, { castShadow: false });
     }
     for (const [cx, cz, col] of [[-78, -10, '#ef4444'], [-78, -4, '#3b82f6'], [78, -10, '#eab308'], [78, -4, '#10b981']]) {
@@ -2243,13 +2259,13 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
   } else if (biome === 'town') {
     const blocks = [
       [-78, -66, 15, 11, 10, '#64748b', '#334155', 4],
-      [-40, -68, 16, 12, 10, '#7c5342', '#292524', 4],
-      [40, -68, 16, 12, 10, '#6b7280', '#1e293b', 4],
+      [-33, -68, 14, 12, 10, '#7c5342', '#292524', 4],
+      [33, -68, 14, 12, 10, '#6b7280', '#1e293b', 4],
       [78, -66, 15, 11, 10, '#57534e', '#1e293b', 4],
       [-78, -8, 11, 10, 14, '#64748b', '#1e293b', 3],
       [78, -8, 11, 10, 14, '#78716c', '#1e293b', 3],
-      [-42, 60, 16, 10, 9, '#64748b', '#334155', 4],
-      [38, 60, 16, 11, 9, '#7c5342', '#1e293b', 4]
+      [-33, 63, 14, 10, 9, '#64748b', '#334155', 4],
+      [33, 63, 14, 11, 9, '#7c5342', '#1e293b', 4]
     ];
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of blocks) {
       addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0xfde68a);
@@ -2280,8 +2296,8 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     }
     const hotels = [
       [-78, -66, 16, 16, 12, '#f8fafc', '#06b6d4', 6],
-      [-40, -68, 16, 18, 12, '#e2e8f0', '#0284c7', 7],
-      [40, -68, 16, 18, 12, '#f1f5f9', '#06b6d4', 7],
+      [-33, -68, 14, 18, 12, '#e2e8f0', '#0284c7', 7],
+      [33, -68, 14, 18, 12, '#f1f5f9', '#06b6d4', 7],
       [78, -66, 16, 15, 12, '#e2e8f0', '#38bdf8', 6],
       [-78, -8, 11, 14, 16, '#f8fafc', '#0284c7', 5],
       [78, -8, 11, 14, 16, '#f1f5f9', '#06b6d4', 5]
@@ -2292,16 +2308,16 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
   } else if (biome === 'metro_center') {
     const towers = [
       [-78, -68, 15, 28, 13, '#1e293b', '#38bdf8', 10],
-      [-42, -70, 16, 34, 14, '#0f172a', '#ffb800', 12],
+      [-32, -70, 14, 34, 14, '#0f172a', '#ffb800', 12],
       [0, -70, 18, 38, 14, '#111827', '#22d3ee', 13],
-      [42, -70, 16, 32, 14, '#0f172a', '#38bdf8', 11],
+      [32, -70, 14, 32, 14, '#0f172a', '#38bdf8', 11],
       [78, -68, 15, 29, 13, '#1e293b', '#10b981', 10],
       [-80, -12, 12, 24, 16, '#151e30', '#38bdf8', 9],
       [-80, 12, 12, 20, 14, '#1e293b', '#10b981', 7],
       [80, -12, 12, 25, 16, '#151e30', '#ffb800', 9],
       [80, 12, 12, 21, 14, '#1e293b', '#38bdf8', 8],
-      [-42, 76, 18, 22, 12, '#0f172a', '#38bdf8', 8],
-      [38, 76, 20, 24, 12, '#111827', '#ffb800', 9]
+      [-31, 76, 16, 22, 12, '#0f172a', '#38bdf8', 8],
+      [31, 76, 16, 24, 12, '#111827', '#ffb800', 9]
     ];
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of towers) {
       addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0x67e8f9, true);
@@ -2309,10 +2325,10 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     addBox(parent, 200, 1.0, 2.2, '#1e293b', 0, 9.5, -58, { castShadow: false });
     addBox(parent, 200, 0.25, 2.3, '#38bdf8', 0, 10.5, -58, { castShadow: false });
     addBox(parent, 24, 1.7, 1.8, '#f8fafc', 12, 10.8, -58, { castShadow: false });
-    for (let px = -76; px <= 76; px += 25) {
+    for (const px of [-76, -60, -34, 0, 34, 60, 76]) {
       addBox(parent, 1.2, 9.5, 1.2, '#334155', px, 0, -58, { castShadow: false });
     }
-    addSignBoard(parent, L('ДЕЛОВОЙ СИТИ', 'DOWNTOWN CORE'), 6.4, 0.78, '#090d16', '#38bdf8', -42, 13.5, 58.5, 0, { renderer });
+    addSignBoard(parent, L('ДЕЛОВОЙ СИТИ', 'DOWNTOWN CORE'), 6.4, 0.78, '#090d16', '#38bdf8', -31, 13.5, 69.5, 0, { renderer });
   } else {
     addBox(parent, 210, 0.1, 15.0, '#1e2430', 0, 0.02, -70, { castShadow: false });
     for (let rx = -92; rx <= 92; rx += 7.5) {
@@ -2331,8 +2347,8 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
       [-80, 12, 12, 20, 14, '#1e293b', '#10b981', 7],
       [80, -12, 12, 28, 16, '#151e30', '#ffb800', 10],
       [80, 12, 12, 22, 14, '#1e293b', '#38bdf8', 8],
-      [-42, 76, 20, 22, 12, '#0f172a', '#38bdf8', 8],
-      [38, 76, 20, 24, 12, '#111827', '#ffb800', 9]
+      [-31, 76, 16, 22, 12, '#0f172a', '#38bdf8', 8],
+      [31, 76, 16, 24, 12, '#111827', '#ffb800', 9]
     ];
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of sky) {
       addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0x67e8f9, true);
@@ -2507,8 +2523,8 @@ function rebuildStaticEnvironment() {
     for (let rx = -210; rx <= 210; rx += 6.5) {
       addGroundPlane(worldStaticGroup, 2.6, 0.18, stDashHex, rx, 0.088, -38.5);
     }
-    // Западный проспект (x = -48.5) до горизонта
-    const westStartZ = -180;
+    // Западный проспект (x = -48.5) до горизонта (в Аэропорту не пересекает северную ВПП z=-70)
+    const westStartZ = cityCfg.biome === 'airport' ? -56 : -180;
     const westEndZ = streetsLvl >= 4 ? 180 : 32;
     const westLen = westEndZ - westStartZ;
     addBox(worldStaticGroup, 5.8, 0.078, westLen, stRoadHex, -48.5, 0, (westStartZ + westEndZ) * 0.5, { castShadow: false });
@@ -2517,8 +2533,8 @@ function rebuildStaticEnvironment() {
     }
   }
   if (streetsLvl >= 3) {
-    // Восточный проспект (x = 48.5) до горизонта + зебры
-    const eastStartZ = -180;
+    // Восточный проспект (x = 48.5) до горизонта + зебры (в Аэропорту не пересекает северную ВПП z=-70)
+    const eastStartZ = cityCfg.biome === 'airport' ? -56 : -180;
     const eastEndZ = streetsLvl >= 4 ? 180 : 32;
     const eastLen = eastEndZ - eastStartZ;
     addBox(worldStaticGroup, 5.8, 0.078, eastLen, stRoadHex, 48.5, 0, (eastStartZ + eastEndZ) * 0.5, { castShadow: false });
@@ -2563,6 +2579,8 @@ function rebuildStaticEnvironment() {
   for (const glow of staticNightGlowMeshes) glow.visible = isNightInit;
 
   scene.add(worldStaticGroup);
+  lastStreetLightsState = null;
+  lastShadowKey = '';
   shadowNeedsUpdate = true;
   sceneDirty = true;
 }
@@ -2935,6 +2953,8 @@ function rebuildDynamicZones() {
 
   scene.add(dynamicZonesGroup);
   zonesDirty = false;
+  lastStreetLightsState = null;
+  cachedObstaclesKey = '';
   shadowNeedsUpdate = true;
   sceneDirty = true;
   markersForceUpdate = true;
@@ -2942,6 +2962,9 @@ function rebuildDynamicZones() {
 
 function setVehicleLightsVisible(actor, frontOn, rearOn = false, lowGfx = false) {
   if (!actor) return;
+  const sig = `${frontOn ? 1 : 0}${rearOn ? 1 : 0}${lowGfx ? 1 : 0}`;
+  if (actor._lightsSig === sig) return;
+  actor._lightsSig = sig;
   if (actor.headlights) {
     for (let i = 0; i < actor.headlights.length; i += 1) {
       actor.headlights[i].visible = frontOn;
@@ -3123,62 +3146,58 @@ function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
 }
 
 const frameVehicles = [];
+const frameCarById = new Map();
+
+function setFrameVehicleAt(idx, id, x, z, fx, fz, speed, isParked, radius) {
+  let rec = frameVehicles[idx];
+  if (!rec) {
+    rec = { id: '', x: 0, z: 0, fx: 0, fz: 0, speed: 0, isParked: false, radius: 1.5 };
+    frameVehicles[idx] = rec;
+  }
+  rec.id = id;
+  rec.x = x;
+  rec.z = z;
+  rec.fx = fx;
+  rec.fz = fz;
+  rec.speed = speed;
+  rec.isParked = isParked;
+  rec.radius = radius;
+}
 
 function rebuildFrameVehicles(state) {
-  frameVehicles.length = 0;
-  const carById = new Map();
+  frameCarById.clear();
   if (state?.cars) {
-    for (const c of state.cars) carById.set(c.id, c);
+    for (let i = 0; i < state.cars.length; i += 1) {
+      frameCarById.set(state.cars[i].id, state.cars[i]);
+    }
   }
+  let count = 0;
   for (const [id, a] of taxiActors.entries()) {
-    const car = carById.get(id);
+    const car = frameCarById.get(id);
     if (isHelicopter(car) || a.isHeli || a.tripPhase === 'city_wait' || (car?.status === 'idle' && car?.inCity)) continue;
-    const fx = -Math.sin(a.yaw);
-    const fz = -Math.cos(a.yaw);
     const isParked = Boolean((!a.waypoints || a.waypoints.length === 0) && a.speed < 0.08);
-    frameVehicles.push({ id: `taxi:${id}`, x: a.x, z: a.z, fx, fz, speed: a.speed || 0, isParked, radius: 1.55 });
+    setFrameVehicleAt(count++, `taxi:${id}`, a.x, a.z, -Math.sin(a.yaw), -Math.cos(a.yaw), a.speed || 0, isParked, 1.55);
   }
   for (const [id, d] of deliveryActors.entries()) {
     if (!d.group?.visible) continue;
-    const fx = -Math.sin(d.yaw);
-    const fz = -Math.cos(d.yaw);
     const isParked = Boolean((!d.waypoints || d.waypoints.length === 0) && d.speed < 0.08);
-    frameVehicles.push({ id: `deliv:${id}`, x: d.x, z: d.z, fx, fz, speed: d.speed || 0, isParked, radius: 2.05 });
+    setFrameVehicleAt(count++, `deliv:${id}`, d.x, d.z, -Math.sin(d.yaw), -Math.cos(d.yaw), d.speed || 0, isParked, 2.05);
   }
   for (let i = 0; i < commercialVisitors.length; i += 1) {
     const v = commercialVisitors[i];
     if (!v._vid) v._vid = `vis:${Math.random().toString(36).slice(2, 8)}`;
-    const fx = -Math.sin(v.yaw);
-    const fz = -Math.cos(v.yaw);
     const isParked = Boolean(v.phase !== 'arriving' && v.phase !== 'departing');
-    frameVehicles.push({ id: v._vid, x: v.x, z: v.z, fx, fz, speed: v.speed || 0, isParked, radius: 1.55 });
+    setFrameVehicleAt(count++, v._vid, v.x, v.z, -Math.sin(v.yaw), -Math.cos(v.yaw), v.speed || 0, isParked, 1.55);
   }
   for (let i = 0; i < ambientTraffic.length; i += 1) {
     const tv = ambientTraffic[i];
-    frameVehicles.push({
-      id: `amb:${i}`,
-      x: tv.x,
-      z: tv.z + (tv.latOffset || 0),
-      fx: tv.dir > 0 ? 1 : -1,
-      fz: 0,
-      speed: tv.curSpeed ?? tv.speed,
-      isParked: false,
-      radius: 1.6
-    });
+    setFrameVehicleAt(count++, `amb:${i}`, tv.x, tv.z + (tv.latOffset || 0), tv.dir > 0 ? 1 : -1, 0, tv.curSpeed ?? tv.speed, false, 1.6);
   }
   for (let i = 0; i < cityStreetTraffic.length; i += 1) {
     const ct = cityStreetTraffic[i];
-    frameVehicles.push({
-      id: `citycar:${i}`,
-      x: ct.x,
-      z: ct.z,
-      fx: ct.fx,
-      fz: ct.fz,
-      speed: ct.curSpeed ?? ct.speed,
-      isParked: false,
-      radius: 1.5
-    });
+    setFrameVehicleAt(count++, `citycar:${i}`, ct.x, ct.z, ct.fx, ct.fz, ct.curSpeed ?? ct.speed, false, 1.5);
   }
+  frameVehicles.length = count;
 }
 
 function updateFrameVehicleEntry(vehicleId, x, z, yaw, speed, isParked) {
@@ -3984,15 +4003,36 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn, lowGfx = false)
           break;
         }
       }
-      const sp = VISITOR_CAR_SPECS[Math.floor(Math.random() * VISITOR_CAR_SPECS.length)];
-      const built = createDetailedCarMesh(
-        { modelKey: sp.modelKey, class: sp.carClass, isUsed: false, condition: 96, cleanliness: 96 },
-        sp.color,
-        false
-      );
-      const ped = createShopperPedestrian(sp.shirt, sp.bag);
-      scene.add(built.group);
-      scene.add(ped.group);
+      const specIdx = Math.floor(Math.random() * VISITOR_CAR_SPECS.length);
+      let pooled = null;
+      const poolMatchIdx = visitorPool.findIndex((p) => p.specIdx === specIdx);
+      if (poolMatchIdx >= 0) {
+        pooled = visitorPool.splice(poolMatchIdx, 1)[0];
+      } else if (visitorPool.length > 0 && visitorPool.length >= 6) {
+        pooled = visitorPool.pop();
+      }
+
+      let built;
+      let ped;
+      let finalSpecIdx = specIdx;
+      if (pooled) {
+        built = pooled.built;
+        ped = pooled.ped;
+        finalSpecIdx = pooled.specIdx;
+        built.group.visible = true;
+        ped.group.visible = false;
+      } else {
+        const sp = VISITOR_CAR_SPECS[specIdx];
+        built = createDetailedCarMesh(
+          { modelKey: sp.modelKey, class: sp.carClass, isUsed: false, condition: 96, cleanliness: 96 },
+          sp.color,
+          false
+        );
+        ped = createShopperPedestrian(sp.shirt, sp.bag);
+        ped.group.visible = false;
+        scene.add(built.group);
+        scene.add(ped.group);
+      }
 
       const fromLeft = chosen.side === 'across';
       const spawnX = fromLeft ? -HORIZON_X : HORIZON_X;
@@ -4014,6 +4054,8 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn, lowGfx = false)
       built.group.position.set(spawnX, 0.08, laneZ);
       built.group.rotation.y = startYaw;
       commercialVisitors.push({
+        specIdx: finalSpecIdx,
+        built,
         dest: chosen,
         group: built.group,
         wheels: built.wheels,
@@ -4059,10 +4101,16 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn, lowGfx = false)
         }
         sceneDirty = true;
       } else if (v.phase === 'departing' && (Math.abs(v.x) >= HORIZON_X - 4 || v.waypoints.length === 0)) {
-        scene.remove(v.group);
-        disposeObject3D(v.group);
-        scene.remove(v.ped.group);
-        disposeObject3D(v.ped.group);
+        v.group.visible = false;
+        v.ped.group.visible = false;
+        if (visitorPool.length < 8 && v.built) {
+          visitorPool.push({ specIdx: v.specIdx, built: v.built, ped: v.ped });
+        } else {
+          scene.remove(v.group);
+          disposeObject3D(v.group);
+          scene.remove(v.ped.group);
+          disposeObject3D(v.ped.group);
+        }
         commercialVisitors.splice(i, 1);
         sceneDirty = true;
       }
@@ -4190,12 +4238,13 @@ function rebuildCityLifeActors(cityCfg, lowGfx = false) {
 
   // 2. Городской трафик на проспектах мини-города (Северная, Западная, Восточная улицы до горизонта)
   const carCount = streetsLvl < 2 ? 0 : lowGfx ? 2 : streetsLvl === 2 ? 3 : streetsLvl === 3 ? 5 : 6;
+  const nsMinZ = cityCfg?.biome === 'airport' ? -52 : -160;
   const routes = [
     { axis: 'x', z: -37.1, fx: 1, fz: 0, yaw: -Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#38bdf8', modelKey: 'comf_octavia', carClass: 'comfort' },
     { axis: 'x', z: -39.9, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#f8fafc', modelKey: 'econ_rio', carClass: 'economy' },
-    { axis: 'z', x: -49.9, fx: 0, fz: 1, yaw: Math.PI, min: -160, max: streetsLvl >= 4 ? 160 : 28, color: '#a855f7', modelKey: 'ev_zeekr', carClass: 'electro' },
-    { axis: 'z', x: 49.9, fx: 0, fz: -1, yaw: 0, min: -160, max: streetsLvl >= 4 ? 160 : 28, color: '#ef4444', modelKey: 'comf_jolion', carClass: 'comfort' },
-    { axis: 'z', x: 47.1, fx: 0, fz: 1, yaw: Math.PI, min: -160, max: streetsLvl >= 4 ? 160 : 28, color: '#94a3b8', modelKey: 'econ_polo', carClass: 'economy' },
+    { axis: 'z', x: -49.9, fx: 0, fz: 1, yaw: Math.PI, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#a855f7', modelKey: 'ev_zeekr', carClass: 'electro' },
+    { axis: 'z', x: 49.9, fx: 0, fz: -1, yaw: 0, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#ef4444', modelKey: 'comf_jolion', carClass: 'comfort' },
+    { axis: 'z', x: 47.1, fx: 0, fz: 1, yaw: Math.PI, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#94a3b8', modelKey: 'econ_polo', carClass: 'economy' },
     { axis: 'x', z: 50.1, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#1e293b', modelKey: 'biz_camry', carClass: 'business' }
   ];
   for (let i = 0; i < carCount; i += 1) {
@@ -4637,7 +4686,7 @@ function getCarHoverSubtitle(state, car) {
     !car.tirePenaltyBreakdown &&
     !car.accidentBreakdown;
   if (isManualReady) {
-    return getManualBayActionLabel(car.serviceTask?.kind) || L('Ручное обслуживание', 'Manual service');
+    return getManualBayActionLabel(car) || L('Ручное обслуживание', 'Manual service');
   }
   const drv = getDriverAssignedToCar(car.id, state);
   const driverPart = drv ? drv.name : L('Без водителя', 'No driver');
@@ -5051,9 +5100,15 @@ function upsertMarker(key, tag, cls, attrs, rx, ry, contentKey, buildHtml, opaci
     el.className = cls;
   }
 
-  const nextAttrSig = attrs ? Object.entries(attrs).map(([k, v]) => `${k}=${v}`).join('|') : '';
+  let nextAttrSig = '';
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      nextAttrSig += `${k}=${v}|`;
+    }
+  }
   if (entry.attrSig !== nextAttrSig) {
-    for (const prevKey of entry.attrKeys) {
+    for (let i = 0; i < entry.attrKeys.length; i += 1) {
+      const prevKey = entry.attrKeys[i];
       if (!attrs || !(prevKey in attrs)) {
         el.removeAttribute(prevKey);
       }
@@ -5474,6 +5529,8 @@ export function applyGraphicsSettings() {
     }
   }
   lastLightingKey = '';
+  lastShadowKey = '';
+  lastStreetLightsState = null;
   shadowNeedsUpdate = true;
   sceneDirty = true;
   resizeTerritoryCanvas();
@@ -5533,6 +5590,13 @@ function clearSceneActorsAndMarkers() {
     disposeObject3D(v.ped.group);
   }
   commercialVisitors.length = 0;
+  for (const p of visitorPool) {
+    scene?.remove(p.built.group);
+    disposeObject3D(p.built.group);
+    scene?.remove(p.ped.group);
+    disposeObject3D(p.ped.group);
+  }
+  visitorPool.length = 0;
   visitorSpawnAcc = 1.0;
   for (const entry of markerNodes.values()) entry.el.remove();
   markerNodes.clear();
@@ -5706,6 +5770,8 @@ export function initRenderer(canvasElement) {
   subscribe('season_changed', () => {
     if (!isBackgroundSim()) {
       lastLightingKey = '';
+      lastShadowKey = '';
+      lastStreetLightsState = null;
       lastWeatherSeason = -1;
       rebuildStaticEnvironment();
     }
@@ -5719,7 +5785,10 @@ export function initRenderer(canvasElement) {
   const rebuildWholeSceneForState = () => {
     clearSceneActorsAndMarkers();
     cachedParkingBaysCityId = '';
+    cachedObstaclesKey = '';
     lastLightingKey = '';
+    lastShadowKey = '';
+    lastStreetLightsState = null;
     lastWeatherSeason = -1;
     zonesSignature = '';
     rebuildStaticEnvironment();
@@ -5781,8 +5850,9 @@ export function renderTerritoryFrame(realDtSec) {
   }
 
   const lowGfx = Boolean(state.settings?.lowGraphics);
-  const light = getSkyLightingState(state.gameTime.minuteOfDay, state.gameTime.seasonIndex);
-  const lightingKey = `${state.gameTime.seasonIndex}|${Math.round(state.gameTime.minuteOfDay * 2)}|${lowGfx ? 1 : 0}`;
+  const minuteFloat = state.gameTime.minuteOfDay || 0;
+  const light = getSkyLightingState(minuteFloat, state.gameTime.seasonIndex);
+  const lightingKey = `${state.gameTime.seasonIndex}|${Math.floor(minuteFloat / 6)}|${lowGfx ? 1 : 0}`;
   if (lightingKey !== lastLightingKey) {
     lastLightingKey = lightingKey;
     scene.background.set(light.fogColor);
@@ -5792,7 +5862,7 @@ export function renderTerritoryFrame(realDtSec) {
     hemiLight.intensity = light.ambientIntensity;
 
     // Плавная дуга солнца / луны и оттенок света по времени суток
-    const min = state.gameTime.minuteOfDay || 0;
+    const min = minuteFloat;
     const isNight = min < 330 || min > 1230;
     const isGolden = (min >= 330 && min <= 495) || (min >= 1080 && min <= 1230);
     sunLight.color.setHex(isNight ? 0x8ab4f8 : isGolden ? 0xffcb8c : 0xfffbeb);
@@ -5804,14 +5874,21 @@ export function renderTerritoryFrame(realDtSec) {
     if (serviceBayLight) serviceBayLight.intensity = nightLightsActive ? 1.35 : 0;
     if (smokingZoneLight) smokingZoneLight.intensity = nightLightsActive ? 1.1 : 0;
 
-    for (const bulb of lampBulbs) bulb.visible = light.streetLights;
-    for (const glow of staticNightGlowMeshes) glow.visible = light.streetLights;
-    for (const glow of zoneNightGlowMeshes) glow.visible = light.streetLights;
-    for (const wMat of nightWindowMatCache.values()) {
-      wMat.color.setHex(light.streetLights ? (wMat.userData?.litHex || 0xfef08a) : (wMat.userData?.dayHex || 0x334155));
+    if (lastStreetLightsState !== light.streetLights) {
+      lastStreetLightsState = light.streetLights;
+      for (const bulb of lampBulbs) bulb.visible = light.streetLights;
+      for (const glow of staticNightGlowMeshes) glow.visible = light.streetLights;
+      for (const glow of zoneNightGlowMeshes) glow.visible = light.streetLights;
+      for (const wMat of nightWindowMatCache.values()) {
+        wMat.color.setHex(light.streetLights ? (wMat.userData?.litHex || 0xfef08a) : (wMat.userData?.dayHex || 0x334155));
+      }
+      setVehicleShadowOpacity(light.streetLights ? 0.34 : 0.50);
     }
-    setVehicleShadowOpacity(light.streetLights ? 0.34 : 0.50);
-    shadowNeedsUpdate = true;
+    const shadowKey = `${state.gameTime.seasonIndex}|${Math.floor(minuteFloat / 30)}|${lowGfx ? 1 : 0}`;
+    if (shadowKey !== lastShadowKey) {
+      lastShadowKey = shadowKey;
+      shadowNeedsUpdate = true;
+    }
     sceneDirty = true;
   }
 
@@ -5984,7 +6061,8 @@ export function renderTerritoryFrame(realDtSec) {
     sceneDirty = false;
   }
 
-  if (markersForceUpdate || (simDt > 0 && nowMs - lastMarkersMs >= 50)) {
+  const markerIntervalMs = lowGfx ? 130 : 85;
+  if (markersForceUpdate || (simDt > 0 && nowMs - lastMarkersMs >= markerIntervalMs)) {
     renderSceneDomMarkers(state);
     lastMarkersMs = nowMs;
     markersForceUpdate = false;
