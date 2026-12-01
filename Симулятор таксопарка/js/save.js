@@ -15,6 +15,7 @@ import {
 import { L } from './i18n.js';
 import { calculateParkValuation } from './economy.js';
 import {
+  isSdkAvailable,
   isYandexAuthorized,
   getServerTimestamp,
   getSdkDetectedLang,
@@ -268,8 +269,17 @@ export async function loadInitialGameSave() {
   const { chosen, source } = chooseBestSave(localSave, cloudSave);
   if (chosen) {
     hydrateStateFromSave(chosen);
+    if (isSdkAvailable()) {
+      updateSettings({ lang: getSdkDetectedLang() });
+    }
   } else {
     updateSettings({ lang: getSdkDetectedLang() });
+  }
+
+  const st = getState();
+  const starterCfg = CONFIG.CITIES[0];
+  if (!st.hasNamedStarterPark && st.parks?.[starterCfg.id]) {
+    st.parks[starterCfg.id].name = L(starterCfg.defaultNameRu, starterCfg.defaultNameEn);
   }
 
   await reconcilePendingYandexPurchases(grantEntitlementFromProduct);

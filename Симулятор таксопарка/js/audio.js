@@ -9,6 +9,7 @@ let unlocked = false;
 const lastSfxTsByKind = Object.create(null);
 
 function canPlaySound() {
+  if (typeof document !== 'undefined' && document.hidden) return false;
   const state = getState();
   return Boolean(state.settings.soundEnabled && !state.runtime.isPaused && !state.runtime.isBackgroundSim);
 }
@@ -138,6 +139,7 @@ export function playSfx(kind) {
         { freq: 277, duration: 0.15, type: 'sawtooth', volume: 0.18, delay: 0.12 }
       ]);
       break;
+    case 'coin':
     case 'cash':
       playToneSequence([
         { freq: 660, duration: 0.07, type: 'sine', volume: 0.3, delay: 0 },

@@ -21,7 +21,8 @@ let loadingReadySent = false;
 let gameplayRunning = false;
 let lastLeaderboardSubmitTs = 0;
 let authSuccessCallback = null;
-let catalogPriceMap = {};
+let catalogMap = Object.create(null);
+let catalogLoaded = false;
 
 function withTimeout(promise, ms, fallback = null) {
   let timerId = null;
@@ -118,19 +119,53 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
 async function initPaymentsAndCatalog() {
   if (!ysdk || typeof ysdk.getPayments !== 'function') return;
   try {
-    payments = await withTimeout(ysdk.getPayments({ signed: true }), 2500, null);
+    payments = await withTimeout(ysdk.getPayments({ signed: false }), 2500, null);
+    catalogMap = Object.create(null);
+    catalogLoaded = false;
     if (payments && typeof payments.getCatalog === 'function') {
       const catalog = await withTimeout(payments.getCatalog(), 2500, null);
       if (Array.isArray(catalog)) {
         for (const item of catalog) {
-          if (item?.id && item?.price) {
-            catalogPriceMap[item.id] = item.price;
-          }
+          if (!item?.id) continue;
+          let currencyIcon = '';
+          try {
+            currencyIcon = item.getPriceCurrencyImage?.('small') || item.getPriceCurrencyImage?.('svg') || '';
+          } catch {}
+          catalogMap[item.id] = {
+            id: item.id,
+            price: item.price || '',
+            priceValue: item.priceValue ?? '',
+            priceCurrencyCode: item.priceCurrencyCode || '',
+            currencyIcon,
+            title: item.title || '',
+            description: item.description || ''
+          };
         }
+        catalogLoaded = Object.keys(catalogMap).length > 0;
       }
     }
   } catch {
     payments = null;
+    catalogMap = Object.create(null);
+    catalogLoaded = false;
+  }
+}
+
+export function isPaymentsCatalogAvailable() {
+  return Boolean(payments && catalogLoaded);
+}
+
+export function getCatalogProductInfo(productId) {
+  return catalogMap[productId] || null;
+}
+
+export async function consumeYandexPurchase(purchaseToken) {
+  if (!payments || !purchaseToken || typeof payments.consumePurchase !== 'function') return false;
+  try {
+    await payments.consumePurchase(purchaseToken);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -143,10 +178,10 @@ export async function reconcilePendingYandexPurchases(onGrantCallback) {
       const prodCfg = CONFIG.IAP_PRODUCTS.find((x) => x.id === p.productID);
       if (!prodCfg) continue;
       if (prodCfg.consumable) {
-        onGrantCallback?.(p.productID, { grantCashAndConsumables: true });
-        await payments.consumePurchase?.(p.purchaseToken);
+        await Promise.resolve(onGrantCallback?.(p.productID, { grantCashAndConsumables: true }));
+        await consumeYandexPurchase(p.purchaseToken);
       } else {
-        onGrantCallback?.(p.productID, { grantCashAndConsumables: false });
+        await Promise.resolve(onGrantCallback?.(p.productID, { grantCashAndConsumables: false }));
       }
     }
   } catch {
@@ -154,17 +189,17 @@ export async function reconcilePendingYandexPurchases(onGrantCallback) {
   }
 }
 
-export function getProductPriceLabel(productId, fallbackYan) {
-  return catalogPriceMap[productId] || `${fallbackYan} ${L('Ян', 'Yan')}`;
+export function getProductPriceLabel(productId) {
+  return catalogMap[productId]?.price || '';
 }
 
-export async function purchaseYandexProduct(productId, consumable = false) {
+export async function purchaseYandexProduct(productId, consumable = false, { autoConsume = false } = {}) {
   if (!payments || typeof payments.purchase !== 'function') {
     return {
       ok: false,
       reason: L(
-        'Оплата Янами доступна при запуске на платформе Яндекс Игры',
-        'Yan purchases are available when running on Yandex Games'
+        'Внутриигровые покупки доступны на платформе Яндекс Игры',
+        'In-app purchases are available on Yandex Games'
       )
     };
   }
@@ -175,10 +210,11 @@ export async function purchaseYandexProduct(productId, consumable = false) {
 
   try {
     const purchase = await payments.purchase({ id: productId });
-    if (consumable && purchase?.purchaseToken && typeof payments.consumePurchase === 'function') {
-      await payments.consumePurchase(purchase.purchaseToken);
+    const purchaseToken = purchase?.purchaseToken || '';
+    if (autoConsume && consumable && purchaseToken) {
+      await consumeYandexPurchase(purchaseToken);
     }
-    return { ok: true, purchase };
+    return { ok: true, purchase, purchaseToken };
   } catch {
     return {
       ok: false,
@@ -490,12 +526,23 @@ export function showRewardedVideoAd() {
 
 export function tryShowInterstitialAd() {
   const state = getState();
+  const rt = state.runtime || {};
   if (state.purchases?.noAds) return Promise.resolve(false);
   if (!ysdk?.adv?.showFullscreenAdv) return Promise.resolve(false);
   if (state.lifetimeStats.totalTripsCompleted < 2) return Promise.resolve(false);
+  if (
+    rt.activeMiniGame ||
+    rt.namingModalMode ||
+    rt.tutorialOpen ||
+    rt.daySummaryReport ||
+    rt.pendingWaybillId ||
+    rt.pendingZeroMoneyOffer
+  ) {
+    return Promise.resolve(false);
+  }
 
   const now = Date.now();
-  if (now - (state.runtime.lastInterstitialTimestamp || 0) < CONFIG.SIMULATION.INTERSTITIAL_COOLDOWN_MS) {
+  if (now - (rt.lastInterstitialTimestamp || 0) < CONFIG.SIMULATION.INTERSTITIAL_COOLDOWN_MS) {
     return Promise.resolve(false);
   }
 
@@ -532,10 +579,20 @@ export function tryShowInterstitialAd() {
   });
 }
 
+async function isSdkMethodAvailable(methodName) {
+  if (!ysdk || typeof ysdk.isAvailableMethod !== 'function') return true;
+  try {
+    return Boolean(await withTimeout(ysdk.isAvailableMethod(methodName), 1000, true));
+  } catch {
+    return true;
+  }
+}
+
 export async function submitParkValuationLeaderboard(valuationRubles, { force = false } = {}) {
   if (!isYandexAuthorized() || !ysdk?.leaderboards?.setScore) return false;
   const now = Date.now();
   if (!force && now - lastLeaderboardSubmitTs < 15000) return false;
+  if (!(await isSdkMethodAvailable('leaderboards.setScore'))) return false;
 
   try {
     await ysdk.leaderboards.setScore(CONFIG.LEADERBOARD_NAME, Math.max(0, Math.floor(Number(valuationRubles) || 0)));
@@ -548,6 +605,9 @@ export async function submitParkValuationLeaderboard(valuationRubles, { force = 
 
 export async function fetchParkLeaderboardEntries() {
   if (!ysdk?.leaderboards?.getEntries) {
+    return { available: false, entries: [], userRank: null };
+  }
+  if (!(await isSdkMethodAvailable('leaderboards.getEntries'))) {
     return { available: false, entries: [], userRank: null };
   }
   try {

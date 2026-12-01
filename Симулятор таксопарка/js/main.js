@@ -43,10 +43,26 @@ function setupBrowserModerationGuards() {
       e.preventDefault();
     }
   });
+  window.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.code === 'Space' && tag === 'BUTTON') return;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+    }
+  });
 }
 
 function setupLifecycleAndVisibilityHandlers() {
-  const onActivity = () => recordDirectorActivity();
+  const onActivity = () => {
+    recordDirectorActivity();
+    if (typeof document !== 'undefined' && !document.hidden && getState().runtime.pauseReasons.hidden) {
+      lastFrameTimestamp = performance.now();
+      accumulatorMs = 0;
+      setPauseReason('hidden', false);
+      syncAudioMuteState();
+    }
+  };
   window.addEventListener('pointerdown', onActivity, { passive: true });
   window.addEventListener('keydown', onActivity, { passive: true });
 
@@ -227,10 +243,20 @@ async function bootstrapGame() {
       console.error('Initial 3D frame render failed:', err);
     }
 
+    const hideBootLoader = () => {
+      const bootLoader = document.getElementById('boot-loader');
+      if (bootLoader) {
+        bootLoader.classList.add('hidden');
+        bootLoader.style.display = 'none';
+        bootLoader.remove();
+      }
+    };
+
     if (saveRes.loaded) {
       showToast(L('Прогресс загружен', 'Progress loaded'), 'good');
     }
 
+    hideBootLoader();
     notifyLoadingReady();
     lastFrameTimestamp = performance.now();
     window.requestAnimationFrame(gameLoop);
@@ -241,10 +267,13 @@ async function bootstrapGame() {
       const box = bootLoader.querySelector('.boot-box');
       if (box) {
         const msg = String(err?.message || err || 'Unknown error');
+        const title = L('Симулятор таксопарка', 'Taxi Park 3D');
+        const errLbl = L('Ошибка запуска:', 'Startup error:');
+        const reloadLbl = L('Перезагрузить', 'Reload');
         box.innerHTML = `
-          <h1>Симулятор таксопарка</h1>
-          <p style="color:#f87171;">Ошибка запуска: ${msg.replace(/[<>&]/g, '')}</p>
-          <button type="button" onclick="location.reload()" style="margin-top:12px;padding:10px 18px;border-radius:10px;border:none;background:#ffb800;color:#121316;font-weight:800;cursor:pointer;">Перезагрузить</button>
+          <h1>${title}</h1>
+          <p style="color:#f87171;">${errLbl} ${msg.replace(/[<>&]/g, '')}</p>
+          <button type="button" onclick="location.reload()" style="margin-top:12px;padding:10px 18px;border-radius:10px;border:none;background:#ffb800;color:#121316;font-weight:800;cursor:pointer;">${reloadLbl}</button>
         `;
       }
     }

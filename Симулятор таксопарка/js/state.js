@@ -532,7 +532,7 @@ function createInitialStateObject(preserved = {}) {
       auth: {
         sdkAvailable: false,
         isAuthorized: false,
-        playerName: 'Гость',
+        playerName: L('Гость', 'Guest'),
         playerPhoto: '',
         uniqueId: '',
         cloudSyncState: 'local',

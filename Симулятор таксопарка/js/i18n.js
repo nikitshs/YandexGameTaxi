@@ -17,13 +17,18 @@ export function getLang() {
   return currentLang;
 }
 
+export function syncDocumentLangMeta(lang = currentLang) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = lang;
+    document.title = lang === 'en' ? 'Taxi Park Tycoon 3D' : 'Симулятор таксопарка 3D';
+  }
+}
+
 export function setLang(code) {
   const next = code === 'en' ? 'en' : 'ru';
+  syncDocumentLangMeta(next);
   if (currentLang === next) return currentLang;
   currentLang = next;
-  if (typeof document !== 'undefined') {
-    document.documentElement.lang = next;
-  }
   for (const cb of langListeners) {
     cb(next);
   }

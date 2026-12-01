@@ -368,15 +368,13 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const rawFare = ((clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm) * getCityFareScale();
   const baseFare = Math.round(rawFare * tariffMult * dispBonus * highClsBonus * timeMult * ratingMult * vipMult);
 
-  const fromArr = isHeliOrder
-    ? (getLang() === 'en' ? CONFIG.ORDERS.HELI_POINTS_EN : CONFIG.ORDERS.HELI_POINTS_RU)
-    : (getLang() === 'en' ? CONFIG.ORDERS.STREETS_FROM_EN : CONFIG.ORDERS.STREETS_FROM_RU);
-  const toArr = isHeliOrder
-    ? (getLang() === 'en' ? CONFIG.ORDERS.HELI_POINTS_EN : CONFIG.ORDERS.HELI_POINTS_RU)
-    : (getLang() === 'en' ? CONFIG.ORDERS.STREETS_TO_EN : CONFIG.ORDERS.STREETS_TO_RU);
-  const fromIdx = randomInt(0, fromArr.length - 1);
-  let toIdx = randomInt(0, toArr.length - 1);
-  if (fromArr[fromIdx] === toArr[toIdx]) toIdx = (toIdx + 1) % toArr.length;
+  const fromRuArr = isHeliOrder ? CONFIG.ORDERS.HELI_POINTS_RU : CONFIG.ORDERS.STREETS_FROM_RU;
+  const fromEnArr = isHeliOrder ? CONFIG.ORDERS.HELI_POINTS_EN : CONFIG.ORDERS.STREETS_FROM_EN;
+  const toRuArr = isHeliOrder ? CONFIG.ORDERS.HELI_POINTS_RU : CONFIG.ORDERS.STREETS_TO_RU;
+  const toEnArr = isHeliOrder ? CONFIG.ORDERS.HELI_POINTS_EN : CONFIG.ORDERS.STREETS_TO_EN;
+  const fromIdx = randomInt(0, fromRuArr.length - 1);
+  let toIdx = randomInt(0, toRuArr.length - 1);
+  if (fromRuArr[fromIdx] === toRuArr[toIdx]) toIdx = (toIdx + 1) % toRuArr.length;
 
   const isNightUnpleasant =
     isNightPeriod() && Math.random() < CONFIG.ORDERS.BASE_UNPLEASANT_CHANCE * period.unpleasantChanceMultiplier;
@@ -386,13 +384,22 @@ export function spawnSingleOrder({ silent = false } = {}) {
     (CONFIG.STAFF_ROLES.dispatcher.ttlBonusSec?.[dispLvl] || 0) +
     (uniq.ttlBonusSec || 0);
 
+  const fromRu = fromRuArr[fromIdx];
+  const fromEn = fromEnArr[fromIdx % fromEnArr.length];
+  const toRu = toRuArr[toIdx];
+  const toEn = toEnArr[toIdx % toEnArr.length];
+
   const order = {
     id: generateId('ord'),
     orderClass,
     isVip,
     isHeli: isHeliOrder,
-    from: fromArr[fromIdx],
-    to: toArr[toIdx],
+    fromRu,
+    fromEn,
+    toRu,
+    toEn,
+    from: L(fromRu, fromEn),
+    to: L(toRu, toEn),
     distanceKm,
     fare: baseFare,
     ttlSec,

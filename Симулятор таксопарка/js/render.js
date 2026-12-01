@@ -19,7 +19,7 @@ import {
   setHoveredPick,
   subscribe
 } from './state.js';
-import { L } from './i18n.js';
+import { L, onLangChange } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { getSkyLightingState } from './time.js';
 import {
@@ -5290,7 +5290,7 @@ function renderSceneDomMarkers(state = getState()) {
           Math.round(pt.x),
           Math.round(pt.y),
           `prog:${iconName}:${pct}:${rem}`,
-          () => `${svgIcon(iconName, 13)}<span>${pct}% (${rem}с)</span>`
+          () => `${svgIcon(iconName, 13)}<span>${pct}% (${rem}${L('с', 's')})</span>`
         );
       }
     } else if (car.status === 'idle' && !car.isBroken && (isHelicopter(car) || actor.z <= 21.5) && checkCarReadyForTrip(car).ready) {
@@ -5311,8 +5311,8 @@ function renderSceneDomMarkers(state = getState()) {
         );
       } else if (!driver.isPlayer && (isDriverOnActiveBreak(driver) || driver.pendingBreakKind)) {
         const brkLabel = getDriverBreakLabel(driver) || L('ОТДЫХ', 'RESTING');
-        const rem = driver.breakKind && driver.breakArrived !== false && !/\d+с\)/.test(brkLabel)
-          ? ` (${Math.ceil(driver.breakRemainingSec || 0)}с)`
+        const rem = driver.breakKind && driver.breakArrived !== false && !/\d+[сs]\)/.test(brkLabel)
+          ? ` (${Math.ceil(driver.breakRemainingSec || 0)}${L('с', 's')})`
           : '';
         const fullLbl = `${brkLabel.toUpperCase()}${rem}`;
         upsertMarker(
@@ -5743,7 +5743,21 @@ export function initRenderer(canvasElement) {
       zonesDirty = true;
       rebuildDynamicZones();
       zonesSignature = computeZonesSignature(getState());
+      markersForceUpdate = true;
+      sceneDirty = true;
     }
+  });
+
+  onLangChange((nextLang) => {
+    if (nextLang !== lastAppliedLang) {
+      lastAppliedLang = nextLang;
+      rebuildStaticEnvironment();
+      zonesDirty = true;
+      rebuildDynamicZones();
+      zonesSignature = computeZonesSignature(getState());
+    }
+    markersForceUpdate = true;
+    sceneDirty = true;
   });
 }
 

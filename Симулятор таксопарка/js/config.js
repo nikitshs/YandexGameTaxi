@@ -9,7 +9,7 @@ export const CONFIG = Object.freeze({
   LEADERBOARD_NAME: 'park_valuation',
 
   DEV_CHEATS: Object.freeze({
-    ENABLED: true,
+    ENABLED: false,
     INFINITE_BALANCE: 999999999
   }),
 

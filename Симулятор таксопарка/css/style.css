@@ -56,6 +56,12 @@ body {
   touch-action: manipulation;
 }
 
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* Видимый фокус клавиатуры (WCAG 2.2 AA) */
 button:focus-visible,
 select:focus-visible,
@@ -2089,6 +2095,40 @@ input:focus-visible {
     font-size: 11px;
   }
 
+  @media (max-width: 720px) {
+    .telemetry-inner {
+      flex-wrap: wrap;
+      justify-content: space-between;
+      row-gap: 4px;
+      column-gap: 5px;
+      overflow-x: visible;
+      padding: 4px 8px;
+    }
+    .telemetry-inner .meter-block {
+      border-right: none;
+      padding-right: 2px;
+    }
+    .telemetry-inner .meter-clock-top {
+      font-size: 12px;
+    }
+    .telemetry-inner .hud-park-btn span {
+      max-width: 72px;
+    }
+    .telemetry-inner .gearbox-controls {
+      width: 100%;
+      justify-content: space-between;
+      padding-top: 3px;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .telemetry-inner .gear-btn,
+    .telemetry-inner .icon-ctrl-btn {
+      flex: 1;
+      min-width: 0;
+      min-height: 30px;
+      padding: 0 4px;
+    }
+  }
+
   .dispatch-feed {
     top: var(--hud-pod-bottom, 64px);
     right: 6px;
@@ -3075,12 +3115,13 @@ input:focus-visible {
 }
 .park-name-card {
   width: min(420px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
   background: var(--surface-solid);
   border: 1.5px solid var(--amber-primary);
   border-radius: var(--radius-pod);
   box-shadow: var(--shadow-pod);
   padding: 18px 20px 20px;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3097,13 +3138,26 @@ input:focus-visible {
   border: 1.5px solid rgba(255, 184, 0, 0.45);
   background: rgba(15, 23, 42, 0.9);
   color: #f8fafc;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   outline: none;
 }
 .park-name-input:focus {
   border-color: #ffb800;
   box-shadow: 0 0 0 3px rgba(255, 184, 0, 0.18);
+}
+
+.yan-currency-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  vertical-align: -3px;
+  display: inline-block;
+}
+.iap-price-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 @media (max-width: 720px) {
@@ -3681,23 +3735,23 @@ body.touch-device .icon-ctrl-btn {
     transform: translateX(-50%);
   }
   .telemetry-inner {
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 5px;
+    overflow-x: visible;
+    column-gap: 4px;
+    row-gap: 3px;
     padding: 4px 6px;
   }
-  .telemetry-inner::-webkit-scrollbar {
-    display: none;
-  }
   .meter-block {
-    padding-right: 5px;
+    padding-right: 2px;
     gap: 4px;
   }
   .meter-money {
     font-size: 12.5px;
   }
-  .hud-park-btn span {
-    max-width: 72px;
+  .telemetry-inner .meter-clock-top {
+    font-size: 11.5px;
+  }
+  .telemetry-inner .hud-park-btn span {
+    max-width: 64px;
   }
   .dock-hub-btn {
     min-height: 44px;
@@ -3737,8 +3791,22 @@ body.touch-device .icon-ctrl-btn {
     top: 4px;
   }
   .telemetry-inner {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     padding: 3px 8px;
     gap: 6px;
+  }
+  .telemetry-inner .gearbox-controls {
+    width: auto;
+    border-top: none;
+    padding-top: 0;
+  }
+  .telemetry-inner .gear-btn,
+  .telemetry-inner .icon-ctrl-btn {
+    flex: 0 0 auto;
+    min-width: 32px;
+    padding: 0 6px;
   }
   .dispatch-feed {
     top: var(--hud-pod-bottom, 48px);

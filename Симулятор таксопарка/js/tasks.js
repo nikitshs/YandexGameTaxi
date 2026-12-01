@@ -26,6 +26,7 @@ import {
   showRewardedVideoAd,
   tryShowInterstitialAd,
   purchaseYandexProduct,
+  consumeYandexPurchase,
   getServerTimestamp
 } from './sdk.js';
 import { saveGame } from './save.js';
@@ -380,7 +381,7 @@ export async function buyIapProduct(productId) {
     }
   }
 
-  const res = await purchaseYandexProduct(productId, prod.consumable);
+  const res = await purchaseYandexProduct(productId, false);
   if (!res.ok) return res;
 
   grantEntitlementFromProduct(productId, { grantCashAndConsumables: true });
@@ -391,6 +392,9 @@ export async function buyIapProduct(productId) {
     color: '#fbbf24'
   });
   await saveGame({ flushCloud: true });
+  if (prod.consumable && res.purchaseToken) {
+    await consumeYandexPurchase(res.purchaseToken);
+  }
   return { ok: true };
 }
 

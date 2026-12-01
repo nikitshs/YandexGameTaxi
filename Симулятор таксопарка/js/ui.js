@@ -33,6 +33,7 @@ import {
   setDaySummaryReport,
   setPendingWaybill,
   updateSettings,
+  emitEvent,
   resetStateForNewGame
 } from './state.js';
 import { L, getLang, formatNumber, formatDecimal, onLangChange } from './i18n.js';
@@ -213,6 +214,8 @@ import {
 import {
   openYandexAuthDialog,
   fetchParkLeaderboardEntries,
+  isPaymentsCatalogAvailable,
+  getCatalogProductInfo,
   getProductPriceLabel,
   showRewardedVideoAd,
   tryShowInterstitialAd,
@@ -273,6 +276,13 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function formatOrderRoute(ord) {
+  if (!ord) return '';
+  const from = ord.fromRu && ord.fromEn ? L(ord.fromRu, ord.fromEn) : ord.from;
+  const to = ord.toRu && ord.toEn ? L(ord.toRu, ord.toEn) : ord.to;
+  return `${escapeHtml(from)} → ${escapeHtml(to)}`;
+}
+
 function barHtml(pct, cls, leftLabel, rightLabel) {
   const p = Math.max(0, Math.min(100, Math.round(pct)));
   return `
@@ -295,7 +305,7 @@ function formatShortRubles(val) {
   }
   if (n >= 1000) {
     const k = n / 1000;
-    return `₽${Number.isInteger(k) ? k : k.toFixed(0)}К`;
+    return `₽${Number.isInteger(k) ? k : k.toFixed(0)}${L('К', 'K')}`;
   }
   return `₽${n}`;
 }
@@ -322,24 +332,24 @@ function getZonePreviewChips(zCfg, lvl = 1) {
   const res = [];
   if (zCfg.demandBonus?.[lvl]) res.push({ cls: 'good', text: `📈 +${Math.round(zCfg.demandBonus[lvl] * 100)}%` });
   if (zCfg.vipBonus?.[lvl]) res.push({ cls: 'amber', text: `👑 +${Math.round(zCfg.vipBonus[lvl] * 100)}% VIP` });
-  if (zCfg.fareBonusHighClass?.[lvl]) res.push({ cls: 'good', text: `💎 +${Math.round(zCfg.fareBonusHighClass[lvl] * 100)}% чек` });
-  if (zCfg.hourlyPassiveIncome?.[lvl]) res.push({ cls: 'good', text: `💰 +${formatShortRubles(zCfg.hourlyPassiveIncome[lvl])}/ч` });
-  if (zCfg.clientsPerHour?.[lvl]) res.push({ cls: 'good', text: `🛍️ ${zCfg.clientsPerHour[lvl]}/ч` });
-  if (zCfg.trafficBonus?.[lvl]) res.push({ cls: 'good', text: `🎈 +${Math.round(zCfg.trafficBonus[lvl] * 100)}% трафик` });
+  if (zCfg.fareBonusHighClass?.[lvl]) res.push({ cls: 'good', text: `💎 +${Math.round(zCfg.fareBonusHighClass[lvl] * 100)}% ${L('чек', 'fare')}` });
+  if (zCfg.hourlyPassiveIncome?.[lvl]) res.push({ cls: 'good', text: `💰 +${formatShortRubles(zCfg.hourlyPassiveIncome[lvl])}/${L('ч', 'h')}` });
+  if (zCfg.clientsPerHour?.[lvl]) res.push({ cls: 'good', text: `🛍️ ${zCfg.clientsPerHour[lvl]}/${L('ч', 'h')}` });
+  if (zCfg.trafficBonus?.[lvl]) res.push({ cls: 'good', text: `🎈 +${Math.round(zCfg.trafficBonus[lvl] * 100)}% ${L('трафик', 'traffic')}` });
   if (zCfg.cafeBonus?.[lvl]) res.push({ cls: 'good', text: `☕ +${Math.round(zCfg.cafeBonus[lvl] * 100)}%` });
-  if (zCfg.restSpeed?.[lvl]) res.push({ cls: 'good', text: `☕ Отдых ×${zCfg.restSpeed[lvl]}` });
+  if (zCfg.restSpeed?.[lvl]) res.push({ cls: 'good', text: `☕ ${L('Отдых', 'Rest')} ×${zCfg.restSpeed[lvl]}` });
   if (zCfg.discountByLevel?.[lvl]) res.push({ cls: 'good', text: `🏷️ −${Math.round(zCfg.discountByLevel[lvl] * 100)}%` });
   if (zCfg.capMult?.[lvl] && zCfg.capMult[lvl] > 1) res.push({ cls: 'good', text: `📦 ×${zCfg.capMult[lvl]}` });
-  if (zCfg.solarKwhPerHour?.[lvl]) res.push({ cls: 'good', text: `⚡ +${zCfg.solarKwhPerHour[lvl]} кВт/ч` });
-  if (zCfg.fineReduction?.[lvl]) res.push({ cls: 'good', text: `🛡️ −${Math.round(zCfg.fineReduction[lvl] * 100)}% штр.` });
-  if (zCfg.upkeepDiscount?.[lvl]) res.push({ cls: 'good', text: `⚖️ −${Math.round(zCfg.upkeepDiscount[lvl] * 100)}% сод.` });
+  if (zCfg.solarKwhPerHour?.[lvl]) res.push({ cls: 'good', text: `⚡ +${zCfg.solarKwhPerHour[lvl]} ${L('кВт/ч', 'kWh/h')}` });
+  if (zCfg.fineReduction?.[lvl]) res.push({ cls: 'good', text: `🛡️ −${Math.round(zCfg.fineReduction[lvl] * 100)}% ${L('штр.', 'fines')}` });
+  if (zCfg.upkeepDiscount?.[lvl]) res.push({ cls: 'good', text: `⚖️ −${Math.round(zCfg.upkeepDiscount[lvl] * 100)}% ${L('сод.', 'upkeep')}` });
   if (zCfg.staminaBonus?.[lvl]) res.push({ cls: 'good', text: `❤️ +${Math.round(zCfg.staminaBonus[lvl] * 100)}%` });
   if (zCfg.deliverySpeedMult?.[lvl] && zCfg.deliverySpeedMult[lvl] < 1) res.push({ cls: 'good', text: `🚛 −${Math.round((1 - zCfg.deliverySpeedMult[lvl]) * 100)}%` });
   if (zCfg.suspWearMult?.[lvl] && zCfg.suspWearMult[lvl] < 1) res.push({ cls: 'good', text: `🚜 −${Math.round((1 - zCfg.suspWearMult[lvl]) * 100)}%` });
-  if (zCfg.dirtMult?.[lvl] && zCfg.dirtMult[lvl] < 1) res.push({ cls: 'good', text: `✨ −${Math.round((1 - zCfg.dirtMult[lvl]) * 100)}% грязи` });
-  if (zCfg.baysByLevel?.[lvl]) res.push({ text: `🔧 ${zCfg.baysByLevel[lvl]} пост.` });
-  if (zCfg.staffRole) res.push({ cls: 'amber', text: '👤 Смена' });
-  if ((zCfg.minCityTier || 1) > 1) res.push({ text: `🏙️ Тир ${zCfg.minCityTier}+` });
+  if (zCfg.dirtMult?.[lvl] && zCfg.dirtMult[lvl] < 1) res.push({ cls: 'good', text: `✨ −${Math.round((1 - zCfg.dirtMult[lvl]) * 100)}% ${L('грязи', 'dirt')}` });
+  if (zCfg.baysByLevel?.[lvl]) res.push({ text: `🔧 ${zCfg.baysByLevel[lvl]} ${L('пост.', 'bays')}` });
+  if (zCfg.staffRole) res.push({ cls: 'amber', text: L('👤 Смена', '👤 Shift') });
+  if ((zCfg.minCityTier || 1) > 1) res.push({ text: `🏙️ ${L('Тир', 'Tier')} ${zCfg.minCityTier}+` });
   return res.slice(0, 4);
 }
 
@@ -614,7 +624,7 @@ export function renderTopNotifications() {
         <div class="raise-alert-card incident">
           <div class="raise-alert-top">
             <strong>${svgIcon('alert', 16)} ${L('РЕШЕНИЕ ДИРЕКТОРА:', 'DIRECTOR CALL:')} ${escapeHtml(L(inc.ru, inc.en))}</strong>
-            <span class="pill bad">${Math.ceil(inc.remainingSec)}с</span>
+            <span class="pill bad">${Math.ceil(inc.remainingSec)}${L('с', 's')}</span>
           </div>
           <div class="raise-alert-sub">${escapeHtml(L(inc.descRu, inc.descEn))} (${L('Пропусков:', 'Missed:')} ${state.director.ignoredCount}/${CONFIG.DIRECTOR.MAX_IGNORED_BEFORE_FREEZE})</div>
           <div class="stat-bar-track"><div class="stat-bar-fill warn" style="width:${pct}%"></div></div>
@@ -636,7 +646,7 @@ export function renderTopNotifications() {
         <div class="raise-alert-card">
           <div class="raise-alert-top">
             <strong>${svgIcon('alert', 16)} ${escapeHtml(demand.name)} (${escapeHtml(demand.roleTitle)}) ${L('требует прибавку!', 'demands a raise!')}</strong>
-            <span class="pill bad">${Math.ceil(demand.remainingSec)}с</span>
+            <span class="pill bad">${Math.ceil(demand.remainingSec)}${L('с', 's')}</span>
           </div>
           <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ₽/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
           <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
@@ -679,8 +689,11 @@ export function renderParkNameOverlay() {
   const cityId = state.runtime.namingTargetCityId || state.activeCityId;
   const cityCfg = CONFIG.CITIES.find((c) => c.id === cityId) || CONFIG.CITIES[0];
   const park = state.parks?.[cityId];
-  const currentName = park?.name || L(cityCfg.defaultNameRu, cityCfg.defaultNameEn);
   const isStarter = mode === 'starter';
+  const currentName =
+    isStarter && !state.hasNamedStarterPark
+      ? L(cityCfg.defaultNameRu, cityCfg.defaultNameEn)
+      : (park?.name || L(cityCfg.defaultNameRu, cityCfg.defaultNameEn));
 
   el.style.display = 'flex';
   el.innerHTML = `
@@ -1416,7 +1429,7 @@ export function renderHudAll() {
                   <span class="radio-fare">+${formatRubles(payout)}${isManualBonus ? ' ×1.5' : ''}</span>
                 </div>
                 <div class="radio-route">
-                  <span>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')}</span>
+                  <span>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')}</span>
                 </div>
                 ${
                   check.ok
@@ -1888,7 +1901,7 @@ function buildBuildingInspectorView() {
             <strong>${L('Сезонный приказ переобувки', 'Seasonal Tire Swap Order')}</strong>
             <div class="card-sub">${L('Автоматически переобувает машины, если на складе есть шины.', 'Auto-swaps seasonal tires when tires are in warehouse stock.')}</div>
           </div>
-          <span class="pill ${on ? 'good' : 'warn'}">${on ? 'ВКЛ' : 'ВЫКЛ'}</span>
+          <span class="pill ${on ? 'good' : 'warn'}">${on ? L('ВКЛ', 'ON') : L('ВЫКЛ', 'OFF')}</span>
         </div>
         <button class="btn ${on ? 'emerald' : 'amber'} full" data-action="toggle-tire-order">
           ${on ? L('Отключить авто-приказ', 'Disable Auto-Swap Order') : L('Включить авто-приказ переобувки', 'Enable Seasonal Swap Order')}
@@ -3239,30 +3252,40 @@ function buildEmpireHubView() {
   }
 
   // sub === 'rank'
-  const iapCards = CONFIG.IAP_PRODUCTS.map((p) => {
-    const owned =
-      !p.consumable &&
-      ((p.id === 'no_ads' && state.purchases.noAds) ||
-        (p.id === 'starter_pack' && state.purchases.starterPack) ||
-        (p.id === 'vip_magnate' && state.purchases.vipMagnate));
-    const priceLabel = getProductPriceLabel(p.id, p.priceYan);
-    return `
-      <div class="game-card accent">
-        <div class="card-top">
-          <div>
-            <div class="card-title-row">${svgIcon('diamond', 15)} <span>${escapeHtml(L(p.ru, p.en))}</span></div>
-            <div class="card-sub">${escapeHtml(L(p.descRu, p.descEn))}</div>
+  const showIapShop = isPaymentsCatalogAvailable();
+  const iapCards = showIapShop
+    ? CONFIG.IAP_PRODUCTS.map((p) => {
+        const cat = getCatalogProductInfo(p.id);
+        if (!cat) return '';
+        const owned =
+          !p.consumable &&
+          ((p.id === 'no_ads' && state.purchases.noAds) ||
+            (p.id === 'starter_pack' && state.purchases.starterPack) ||
+            (p.id === 'vip_magnate' && state.purchases.vipMagnate));
+        const priceHtml =
+          cat.currencyIcon && cat.priceValue !== ''
+            ? `${escapeHtml(String(cat.priceValue))} <img class="yan-currency-icon" src="${escapeHtml(cat.currencyIcon)}" alt="${escapeHtml(cat.priceCurrencyCode || '')}">`
+            : escapeHtml(cat.price || getProductPriceLabel(p.id));
+        const titleText = cat.title || L(p.ru, p.en);
+        const descText = cat.description || L(p.descRu, p.descEn);
+        return `
+          <div class="game-card accent">
+            <div class="card-top">
+              <div>
+                <div class="card-title-row">${svgIcon('diamond', 15)} <span>${escapeHtml(titleText)}</span></div>
+                <div class="card-sub">${escapeHtml(descText)}</div>
+              </div>
+              <span class="pill warn iap-price-pill">${priceHtml}</span>
+            </div>
+            ${
+              owned
+                ? `<span class="pill good">${svgIcon('check', 13)} ${L('Активировано', 'Active')}</span>`
+                : `<button class="btn amber full" data-action="buy-iap" data-id="${p.id}">${L('Приобрести за', 'Buy for')} ${priceHtml}</button>`
+            }
           </div>
-          <span class="pill warn">${escapeHtml(priceLabel)}</span>
-        </div>
-        ${
-          owned
-            ? `<span class="pill good">${svgIcon('check', 13)} ${L('Активировано', 'Active')}</span>`
-            : `<button class="btn amber full" data-action="buy-iap" data-id="${p.id}">${L('Приобрести за', 'Unlock for')} ${escapeHtml(priceLabel)}</button>`
-        }
-      </div>
-    `;
-  }).join('');
+        `;
+      }).join('')
+    : '';
 
   const lb = buildDisplayLeaderboardEntries();
   const lbRows = lb.entries
@@ -3281,15 +3304,30 @@ function buildEmpireHubView() {
     .join('');
 
   const auth = state.runtime.auth;
+  const displayAuthName = auth.isAuthorized
+    ? auth.playerName
+    : auth.sdkAvailable
+      ? L('Гость', 'Guest')
+      : L('Локальный режим', 'Local Mode');
+  const authTitle = auth.sdkAvailable
+    ? `Yandex ID: ${escapeHtml(displayAuthName)}`
+    : `${L('Профиль', 'Profile')}: ${escapeHtml(displayAuthName)}`;
+  const authDesc = auth.isAuthorized
+    ? L('Облако и глобальный рейтинг синхронизированы.', 'Cloud saves & global leaderboard synced.')
+    : auth.sdkAvailable
+      ? L('Войдите через Яндекс ID, чтобы сохранять прогресс в облаке на всех устройствах и попасть в таблицу лидеров.', 'Sign in with Yandex ID to save progress in the cloud across devices and join the global leaderboard.')
+      : L('Прогресс сохраняется локально в этом браузере.', 'Progress is saved locally in this browser.');
+
   return {
     icon: 'trophy',
-    title: L('Рейтинг игроков, Яны и Система', 'Leaderboard, Store & System'),
+    title: showIapShop ? L('Рейтинг, Магазин и Система', 'Leaderboard, Store & System') : L('Рейтинг и Система', 'Leaderboard & System'),
     tabsHtml,
     bodyHtml: `
       <div class="game-card accent">
         <div class="card-top">
           <div>
-            <strong>${svgIcon('trophy', 15)} ${L('Таблица рейтинга таксопарков', 'Fleet Valuation Leaderboard')}</strong>
+            <strong>${svgIcon('trophy', 15)} ${lb.isLiveSdk ? L('Глобальный рейтинг таксопарков', 'Global Fleet Leaderboard') : L('Рейтинг конкурентов региона', 'Regional Rivals Ranking')}</strong>
+            ${!lb.isLiveSdk && auth.sdkAvailable && !auth.isAuthorized ? `<div class="card-sub">${L('Войдите в Яндекс ID ниже, чтобы публиковать рекорд в глобальный топ.', 'Sign in with Yandex ID below to post your score globally.')}</div>` : ''}
           </div>
           <button class="btn ghost" data-action="refresh-lb">${L('Обновить', 'Refresh')}</button>
         </div>
@@ -3301,15 +3339,15 @@ function buildEmpireHubView() {
         <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>${L('Ремонт авто (Видео)', 'Instant Fix (Ad)')}</span></button>
       </div>
 
-      <div class="cards-stack">${iapCards}</div>
+      ${iapCards ? `<div class="cards-stack">${iapCards}</div>` : ''}
 
       <div class="game-card">
         <div class="card-top">
           <div>
-            <strong>${svgIcon('cloud', 15)} Yandex ID: ${escapeHtml(auth.playerName)}</strong>
-            <div class="card-sub">${auth.isAuthorized ? L('Облако синхронизировано', 'Cloud synced') : L('Гостевой профиль', 'Guest session')}</div>
+            <strong>${svgIcon('cloud', 15)} ${authTitle}</strong>
+            <div class="card-sub">${authDesc}</div>
           </div>
-          ${!auth.isAuthorized ? `<button class="btn amber" data-action="yandex-login">${L('Войти', 'Sign In')}</button>` : ''}
+          ${auth.sdkAvailable && !auth.isAuthorized ? `<button class="btn amber" data-action="yandex-login">${L('Войти', 'Sign In')}</button>` : ''}
         </div>
         <div class="btn-row">
           <button class="btn ${getLang() === 'ru' ? 'amber' : 'ghost'}" data-action="set-lang" data-lang="ru">RU</button>
@@ -3361,7 +3399,7 @@ function buildOrdersHubView() {
       return `
         <div class="game-card accent">
           <div class="card-top">
-            <strong>${escapeHtml(t.order.from)} → ${escapeHtml(t.order.to)}</strong>
+            <strong>${formatOrderRoute(t.order)}</strong>
             <span class="price-tag">+${formatRubles(Math.round(t.order.fare * mult))}</span>
           </div>
           <div class="card-sub">${escapeHtml(getCarDisplayName(car))} · ${escapeHtml(t.driverSnapshot.name)}</div>
@@ -3383,7 +3421,7 @@ function buildOrdersHubView() {
           <div class="card-top">
             <div>
               <span class="pill ${ord.orderClass}">${ord.isHeli ? '🚁 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
-              <div><strong>${escapeHtml(ord.from)} → ${escapeHtml(ord.to)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm, 1.14, Boolean(ord.isHeli)))}${L('с', 's')})</strong></div>
+              <div><strong>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm, 1.14, Boolean(ord.isHeli)))}${L('с', 's')})</strong></div>
             </div>
             <span class="price-tag">+${formatRubles(dispFare)}${isManualBonus ? ' ×1.5' : ''}</span>
           </div>
@@ -3790,6 +3828,7 @@ function setupUiEvents() {
         saveGame({ flushCloud: false });
         renderDaySummaryOverlay();
         renderHudAll();
+        tryShowInterstitialAd();
         break;
       case 'open-waybill':
         openWaybillModal(el.getAttribute('data-id'));
@@ -3828,7 +3867,7 @@ function setupUiEvents() {
         const res = buyBuildSlot(sId);
         if (!res.ok) showToast(res.reason, 'warn');
         else {
-          playSfx('coin');
+          playSfx('cash');
           showToast(L('✅ Участок выкуплен! Выберите здание для постройки.', '✅ Lot bought! Choose a building.'), 'good');
           if (getState().runtime.activeModal === 'slot_build') setSelectedSlot(sId);
           else setActiveModal('garage', 'zones');
@@ -4352,7 +4391,7 @@ function setupUiEvents() {
       }
       case 'auto-adjust-prices': {
         autoAdjustTariffsToMarket();
-        playSfx('coin');
+        playSfx('cash');
         showToast(L('Тарифы и комиссия выровнены под текущую ситуацию на рынке', 'Tariffs & commission adjusted to current market'), 'good');
         renderHudAll();
         consoleDirty = true;
@@ -4422,8 +4461,20 @@ function setupUiEvents() {
         await saveGame({ flushCloud: true });
         showToast(L('Прогресс сохранён', 'Progress saved'), 'good');
         break;
-      case 'set-lang':
-        updateSettings({ lang: el.getAttribute('data-lang') });
+      case 'set-lang': {
+        const nextLang = el.getAttribute('data-lang') === 'en' ? 'en' : 'ru';
+        const st = getState();
+        let renamedAny = false;
+        syncCurrentParkFromState();
+        for (const c of CONFIG.CITIES) {
+          const p = st.parks?.[c.id];
+          if (p && (p.name === c.defaultNameRu || p.name === c.defaultNameEn)) {
+            p.name = nextLang === 'en' ? c.defaultNameEn : c.defaultNameRu;
+            renamedAny = true;
+          }
+        }
+        updateSettings({ lang: nextLang });
+        if (renamedAny) emitEvent('park_renamed', { cityId: st.activeCityId });
         await saveGame({ flushCloud: false });
         renderHudAll();
         renderSideConsole();
@@ -4432,6 +4483,7 @@ function setupUiEvents() {
         renderTutorialOverlay();
         renderStateMapOverlay();
         break;
+      }
       case 'toggle-low-gfx':
         updateSettings({ lowGraphics: !getState().settings.lowGraphics });
         consoleDirty = true;

@@ -604,7 +604,7 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = t
     for (const [cx, cz] of [[-cX, -cZ], [cX, -cZ], [-cX, cZ], [cX, cZ]]) {
       addBox(g, 0.36, 0.72, 0.36, '#f59e0b', cx, 0.1, cz);
     }
-    const kPrice = lotCost >= 1000 ? `${Math.round(lotCost / 1000)}К` : `${lotCost}`;
+    const kPrice = lotCost >= 1000 ? `${Math.round(lotCost / 1000)}${L('К', 'K')}` : `${lotCost}`;
     addSignBoard(
       g,
       `${L('КУПИТЬ УЧАСТОК', 'BUY LOT')} · ${kPrice}₽`,
@@ -815,7 +815,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       const topY = 0.2 + level * 2.3;
       addBox(g, 0.12, 1.9, 0.12, '#cbd5e1', -1.8, topY + 0.35, -0.3);
       addBox(g, 0.45, 0.12, 0.45, '#10b981', -1.8, topY + 2.25, -0.3, { castShadow: false });
-      addSignBoard(g, `IT-ДИСПЕТЧЕР ${'★'.repeat(level)}`, 4.8, 0.62, '#052e16', '#34d399', 0, topY + 0.52, 1.85, 0, ctx);
+      addSignBoard(g, `${L('IT-ДИСПЕТЧЕР', 'IT DISPATCH')} ${'★'.repeat(level)}`, 4.8, 0.62, '#052e16', '#34d399', 0, topY + 0.52, 1.85, 0, ctx);
       const radar = new THREE.Group();
       radar.position.set(1.25, topY + 0.35, -0.35);
       addBox(radar, 0.22, 0.85, 0.22, '#cbd5e1', 0, 0, 0);
@@ -965,8 +965,8 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       // Высокая светящаяся ценовая стела у кромки трассы
       addBox(g, 1.55, 6.4, 0.58, '#0f172a', -7.0, 0.14, 4.4);
       addBox(g, 1.65, 0.18, 0.66, '#10b981', -7.0, 6.54, 4.4, { castShadow: false });
-      addSignBoard(g, 'АИ-95  54.9', 1.42, 0.52, '#052e16', '#4ade80', -7.0, 5.6, 4.72, 0, ctx);
-      addSignBoard(g, 'АИ-98  62.4', 1.42, 0.52, '#1e293b', '#ffb800', -7.0, 4.85, 4.72, 0, ctx);
+      addSignBoard(g, L('АИ-95  54.9', 'REG 95  54.9'), 1.42, 0.52, '#052e16', '#4ade80', -7.0, 5.6, 4.72, 0, ctx);
+      addSignBoard(g, L('АИ-98  62.4', 'PRM 98  62.4'), 1.42, 0.52, '#1e293b', '#ffb800', -7.0, 4.85, 4.72, 0, ctx);
       addSignBoard(g, 'EV ⚡  14.0', 1.42, 0.52, '#083344', '#38bdf8', -7.0, 4.1, 4.72, 0, ctx);
       break;
     }
@@ -995,7 +995,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'МАРКЕТ 24/7', 4.6, 0.6, '#881337', '#fda4af', 0, level >= 3 ? 5.2 : 3.28, 1.22, 0, ctx);
+      addSignBoard(g, L('МАРКЕТ 24/7', 'MARKET 24/7'), 4.6, 0.6, '#881337', '#fda4af', 0, level >= 3 ? 5.2 : 3.28, 1.22, 0, ctx);
       break;
     }
 
