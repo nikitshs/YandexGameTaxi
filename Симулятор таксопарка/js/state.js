@@ -388,6 +388,7 @@ function createInitialStateObject(preserved = {}) {
     lastRatings: [],
     activeCityId: starterPark.id,
     hasNamedStarterPark: false,
+    tutorialCompleted: preserved.tutorialCompleted ?? false,
     parks: {
       [starterPark.id]: starterPark
     },
@@ -489,6 +490,8 @@ function createInitialStateObject(preserved = {}) {
       selectedNetworkCityId: starterPark.id,
       namingModalMode: null, // null | 'starter' | 'rename'
       namingTargetCityId: null,
+      tutorialOpen: false,
+      tutorialStep: 0,
       pendingZeroMoneyOffer: false,
       zeroMoneyOfferArmed: true,
       pauseReasons: {
@@ -500,6 +503,7 @@ function createInitialStateObject(preserved = {}) {
         authDialog: false,
         dayReport: false,
         naming: false,
+        tutorial: false,
         zeroMoneyAd: false
       },
       activeModal: null, // null | 'garage' | 'supply' | 'staff' | 'fines' | 'empire' | 'orders' | 'building' | 'slot_build' | 'land_buy'
@@ -565,7 +569,8 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
         prestigePoints: state.prestigePoints,
         purchases: state.purchases,
         adBoosts: state.adBoosts,
-        settings: state.settings
+        settings: state.settings,
+        tutorialCompleted: state.tutorialCompleted
       }
     : {
         purchases: state.purchases,
@@ -579,41 +584,42 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
 }
 
 function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIndex = CONFIG.INITIAL.START_SEASON_INDEX) {
-  const basePark = createCityParkState(cityId, rawPark?.name || null, {
-    unlockedAtDay: Number(rawPark?.unlockedAtDay) || 1,
+  const src = rawPark && typeof rawPark === 'object' ? JSON.parse(JSON.stringify(rawPark)) : {};
+  const basePark = createCityParkState(cityId, src?.name || null, {
+    unlockedAtDay: Number(src?.unlockedAtDay) || 1,
     seasonIndex
   });
 
-  const mergedLandSectors = { ...basePark.landSectors, ...(rawPark.landSectors || {}) };
+  const mergedLandSectors = { ...basePark.landSectors, ...(src.landSectors || {}) };
   const mergedBuildSlots = createInitialBuildSlots();
-  if (rawPark.buildSlots) {
+  if (src.buildSlots) {
     for (const key of Object.keys(mergedBuildSlots)) {
-      if (rawPark.buildSlots[key]) {
-        mergedBuildSlots[key] = { ...mergedBuildSlots[key], ...rawPark.buildSlots[key] };
+      if (src.buildSlots[key]) {
+        mergedBuildSlots[key] = { ...mergedBuildSlots[key], ...src.buildSlots[key] };
       }
     }
   }
 
   const mergedZones = createInitialZones();
-  if (rawPark.zones && typeof rawPark.zones === 'object') {
+  if (src.zones && typeof src.zones === 'object') {
     for (const key of Object.keys(mergedZones)) {
-      if (rawPark.zones[key]) {
+      if (src.zones[key]) {
         mergedZones[key] = {
           ...mergedZones[key],
-          ...rawPark.zones[key],
-          isBroken: Boolean(rawPark.zones[key].isBroken),
-          usesSinceBreakdown: Number(rawPark.zones[key].usesSinceBreakdown) || 0,
-          totalServed: Number(rawPark.zones[key].totalServed) || 0,
-          todayRevenue: Number(rawPark.zones[key].todayRevenue) || 0
+          ...src.zones[key],
+          isBroken: Boolean(src.zones[key].isBroken),
+          usesSinceBreakdown: Number(src.zones[key].usesSinceBreakdown) || 0,
+          totalServed: Number(src.zones[key].totalServed) || 0,
+          todayRevenue: Number(src.zones[key].todayRevenue) || 0
         };
       }
     }
   }
 
   const mergedStaff = createInitialStaff();
-  if (rawPark.staff && typeof rawPark.staff === 'object') {
+  if (src.staff && typeof src.staff === 'object') {
     for (const roleId of Object.keys(mergedStaff)) {
-      const savedRole = rawPark.staff[roleId];
+      const savedRole = src.staff[roleId];
       if (!savedRole) continue;
       for (const shiftKey of ['day', 'night']) {
         if (savedRole.shifts?.[shiftKey]) {
@@ -629,36 +635,36 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
   }
 
   const mergedWarehouse = createInitialWarehouse();
-  if (rawPark.warehouse?.stock) {
+  if (src.warehouse?.stock) {
     for (const key of Object.keys(mergedWarehouse.stock)) {
-      if (Number.isFinite(Number(rawPark.warehouse.stock[key]))) {
-        mergedWarehouse.stock[key] = Math.max(0, Number(rawPark.warehouse.stock[key]));
+      if (Number.isFinite(Number(src.warehouse.stock[key]))) {
+        mergedWarehouse.stock[key] = Math.max(0, Number(src.warehouse.stock[key]));
       }
     }
   }
-  if (rawPark.warehouse?.levels) {
+  if (src.warehouse?.levels) {
     for (const key of Object.keys(mergedWarehouse.levels)) {
-      const lvl = Number(rawPark.warehouse.levels[key]);
+      const lvl = Number(src.warehouse.levels[key]);
       if (Number.isFinite(lvl) && lvl >= 1) {
         mergedWarehouse.levels[key] = clamp(Math.round(lvl), 1, CONFIG.WAREHOUSE.STORAGE_UPGRADES.MAX_LEVEL);
       }
     }
   }
-  if (rawPark.warehouse?.quality) {
+  if (src.warehouse?.quality) {
     for (const key of Object.keys(mergedWarehouse.quality)) {
-      const q = Number(rawPark.warehouse.quality[key]);
+      const q = Number(src.warehouse.quality[key]);
       if (Number.isFinite(q) && q > 0) mergedWarehouse.quality[key] = clamp(q, 0.7, 1.3);
     }
   }
-  if (Array.isArray(rawPark.warehouse?.deliveries)) {
-    mergedWarehouse.deliveries = rawPark.warehouse.deliveries;
+  if (Array.isArray(src.warehouse?.deliveries)) {
+    mergedWarehouse.deliveries = src.warehouse.deliveries;
   }
 
   const mergedPlotOps = {
     ...basePark.plotOps,
-    ...(rawPark.plotOps || {}),
-    tenderOffers: Array.isArray(rawPark.plotOps?.tenderOffers) ? rawPark.plotOps.tenderOffers : [],
-    trainingCooldowns: { ...(rawPark.plotOps?.trainingCooldowns || {}) }
+    ...(src.plotOps || {}),
+    tenderOffers: Array.isArray(src.plotOps?.tenderOffers) ? src.plotOps.tenderOffers : [],
+    trainingCooldowns: { ...(src.plotOps?.trainingCooldowns || {}) }
   };
 
   // Перенос клиентской АЗС на большой участок через дорогу при загрузке старых сохранений
@@ -674,12 +680,10 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     }
   }
 
-  const cars = Array.isArray(rawPark.cars) && rawPark.cars.length > 0 ? [...rawPark.cars] : basePark.cars;
+  const cars = Array.isArray(src.cars) && src.cars.length > 0 ? [...src.cars] : basePark.cars;
   for (const c of cars) {
     c.inCity = Boolean(c.inCity);
-    if (typeof c.parkedAtHomeBay !== 'boolean') {
-      c.parkedAtHomeBay = Boolean(c.status === 'idle' && !c.inCity);
-    }
+    c.parkedAtHomeBay = Boolean(c.parkedAtHomeBay && c.status === 'idle' && !c.inCity);
     if (!c.plate) c.plate = generateLicensePlate();
     if (c.tires && c.tires.type !== 'winter' && c.tires.type !== 'summer') {
       c.tires.type = seasonIndex >= 2 ? 'winter' : 'summer';
@@ -690,11 +694,11 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     c.tirePenaltyBreakdown = Boolean(c.tirePenaltyBreakdown);
     c.hardLockRealSec = Math.max(0, Number(c.hardLockRealSec) || 0);
     if (c.serviceTask && typeof c.serviceTask.arrivedAtBay !== 'boolean') {
-      c.serviceTask.arrivedAtBay = true;
+      c.serviceTask.arrivedAtBay = false;
     }
   }
 
-  const drivers = Array.isArray(rawPark.drivers) ? [...rawPark.drivers] : [];
+  const drivers = Array.isArray(src.drivers) ? [...src.drivers] : [];
   for (const d of drivers) {
     if (!Number.isFinite(Number(d.rating))) {
       d.rating = clamp(Math.round((2.5 + (d.skill || 2) * 0.38 + (d.politeness || 3) * 0.14) * 100) / 100, 2.5, 4.95);
@@ -711,8 +715,8 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
   }
 
   const activeTrips = [];
-  if (Array.isArray(rawPark.activeTrips)) {
-    for (const t of rawPark.activeTrips) {
+  if (Array.isArray(src.activeTrips)) {
+    for (const t of src.activeTrips) {
       if (t.isManualRide) {
         const c = cars.find((car) => car.id === t.carId);
         if (c && c.status === 'on_trip') c.status = 'idle';
@@ -725,9 +729,9 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
 
   return {
     ...basePark,
-    ...rawPark,
+    ...src,
     id: cityId,
-    name: String(rawPark.name || basePark.name).slice(0, 24),
+    name: String(src.name || basePark.name).slice(0, 24),
     cars,
     drivers,
     landSectors: mergedLandSectors,
@@ -737,32 +741,38 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     warehouse: mergedWarehouse,
     pricing: {
       ...basePark.pricing,
-      ...(rawPark.pricing || {}),
-      autoAdjustMarket: Boolean(rawPark.pricing?.autoAdjustMarket),
-      classOffsets: { ...basePark.pricing.classOffsets, ...(rawPark.pricing?.classOffsets || {}) }
+      ...(src.pricing || {}),
+      autoAdjustMarket: Boolean(src.pricing?.autoAdjustMarket),
+      classOffsets: { ...basePark.pricing.classOffsets, ...(src.pricing?.classOffsets || {}) }
     },
-    research: { ...(rawPark.research || {}) },
-    marketing: { ...basePark.marketing, ...(rawPark.marketing || {}) },
-    fines: Array.isArray(rawPark.fines) ? rawPark.fines : [],
+    research: { ...(src.research || {}) },
+    marketing: { ...basePark.marketing, ...(src.marketing || {}) },
+    fines: Array.isArray(src.fines) ? src.fines : [],
     plotOps: mergedPlotOps,
-    playerDriver: { ...basePark.playerDriver, ...(rawPark.playerDriver || {}) },
-    usedCarMarket: { ...basePark.usedCarMarket, ...(rawPark.usedCarMarket || {}) },
-    driverCandidates: { ...basePark.driverCandidates, ...(rawPark.driverCandidates || {}) },
-    raiseDemands: Array.isArray(rawPark.raiseDemands) ? rawPark.raiseDemands : [],
-    orders: Array.isArray(rawPark.orders) ? rawPark.orders : [],
+    playerDriver: { ...basePark.playerDriver, ...(src.playerDriver || {}) },
+    usedCarMarket: { ...basePark.usedCarMarket, ...(src.usedCarMarket || {}) },
+    driverCandidates: { ...basePark.driverCandidates, ...(src.driverCandidates || {}) },
+    raiseDemands: Array.isArray(src.raiseDemands) ? src.raiseDemands : [],
+    orders: Array.isArray(src.orders) ? src.orders : [],
     activeTrips,
-    orderSpawnTimerSec: Number.isFinite(Number(rawPark.orderSpawnTimerSec)) ? Number(rawPark.orderSpawnTimerSec) : 2.2,
-    aggregatorBlockRemainingSec: Math.max(0, Number(rawPark.aggregatorBlockRemainingSec) || 0),
-    aggregatorCooldownRemainingSec: Math.max(0, Number(rawPark.aggregatorCooldownRemainingSec) || 0),
+    orderSpawnTimerSec: Number.isFinite(Number(src.orderSpawnTimerSec)) ? Number(src.orderSpawnTimerSec) : 2.2,
+    aggregatorBlockRemainingSec: Math.max(0, Number(src.aggregatorBlockRemainingSec) || 0),
+    aggregatorCooldownRemainingSec: Math.max(0, Number(src.aggregatorCooldownRemainingSec) || 0),
     _rt: createParkRt()
   };
 }
 
 export function syncStateToPark(park) {
-  if (!park) return;
+  if (!park || park.id !== getCurrentCityId()) return;
   for (const k of PARK_SCOPED_KEYS) {
     park[k] = state[k];
   }
+}
+
+export function syncCurrentParkFromState() {
+  const curId = getCurrentCityId();
+  const park = state?.parks?.[curId];
+  if (park) syncStateToPark(park);
 }
 
 export function bindParkToState(park) {
@@ -833,7 +843,7 @@ export function forEachUnlockedPark(fn) {
 }
 
 export function getTotalNetworkCarsCount() {
-  if (state.parks?.[state.activeCityId]) syncStateToPark(state.parks[state.activeCityId]);
+  syncCurrentParkFromState();
   let total = 0;
   for (const park of Object.values(state.parks || {})) {
     total += Array.isArray(park.cars) ? park.cars.length : 0;
@@ -918,6 +928,7 @@ export function unlockCityPark(cityId, customName = null) {
   if (check.cost > 0) {
     adjustMoney(-check.cost, 'construction', { cityUnlock: cityId });
   }
+  syncCurrentParkFromState();
   const newPark = createCityParkState(cityId, customName, {
     unlockedAtDay: state.gameTime.day,
     seasonIndex: state.gameTime.seasonIndex
@@ -957,10 +968,11 @@ export function hydrateStateFromSave(loadedData) {
       parks[cityId] = normalizeParkState(rawPark, cityId, seasonIdx);
     }
   }
-  if (!parks[CONFIG.CITIES[0].id]) {
-    parks[CONFIG.CITIES[0].id] = normalizeParkState(loadedData, CONFIG.CITIES[0].id, seasonIdx);
+  const starterId = CONFIG.CITIES[0].id;
+  if (!parks[starterId]) {
+    parks[starterId] = normalizeParkState(loadedData, starterId, seasonIdx);
   } else {
-    const starter = parks[CONFIG.CITIES[0].id];
+    const starter = parks[starterId];
     if (Object.keys(starter.research || {}).length === 0 && loadedData.research) {
       starter.research = { ...loadedData.research };
     }
@@ -970,9 +982,24 @@ export function hydrateStateFromSave(loadedData) {
     }
   }
 
+  // Авто-лечение ранее повреждённых сохранений, где в новые города протекали авто/постройки стартового парка
+  const starterCarIds = new Set((parks[starterId]?.cars || []).map((c) => c.id));
+  for (const [cityId, parkObj] of Object.entries(parks)) {
+    if (cityId === starterId) continue;
+    const carsList = Array.isArray(parkObj.cars) ? parkObj.cars : [];
+    const hasStarterCar = carsList.some((c) => c.id === 'car_starter_1');
+    const sharedWithStarter = carsList.some((c) => starterCarIds.has(c.id));
+    if (hasStarterCar || sharedWithStarter) {
+      parks[cityId] = createCityParkState(cityId, parkObj.name || null, {
+        unlockedAtDay: parkObj.unlockedAtDay || 1,
+        seasonIndex: seasonIdx
+      });
+    }
+  }
+
   const activeCityId = loadedData.activeCityId && parks[loadedData.activeCityId]
     ? loadedData.activeCityId
-    : CONFIG.CITIES[0].id;
+    : starterId;
   const activePark = parks[activeCityId];
 
   const mergedMarket = {
@@ -988,14 +1015,18 @@ export function hydrateStateFromSave(loadedData) {
     ...(loadedData.director || {})
   };
 
+  const tutDone =
+    typeof loadedData.tutorialCompleted === 'boolean'
+      ? loadedData.tutorialCompleted
+      : Number(loadedData.lifetimeStats?.totalTripsCompleted || 0) > 0;
+
   state = {
     ...base,
     ...loadedData,
     activeCityId,
     hasNamedStarterPark: typeof loadedData.hasNamedStarterPark === 'boolean' ? loadedData.hasNamedStarterPark : true,
+    tutorialCompleted: tutDone,
     parks,
-    research: { ...(loadedData.research || {}) },
-    marketing: { ...base.marketing, ...(loadedData.marketing || {}) },
     bank: { depositBalance: Math.max(0, Number(loadedData.bank?.depositBalance) || 0) },
     branches: { ...base.branches, ...(loadedData.branches || {}) },
     market: mergedMarket,
@@ -1508,6 +1539,22 @@ export function dismissZeroMoneyOffer() {
   state.runtime.pendingZeroMoneyOffer = false;
   setPauseReason('zeroMoneyAd', false);
   emitEvent('zero_money_offer_changed', false);
+}
+
+export function setTutorialOpen(open, step = null) {
+  state.runtime.tutorialOpen = Boolean(open);
+  if (typeof step === 'number') {
+    state.runtime.tutorialStep = clamp(Math.round(step), 0, 4);
+  }
+  setPauseReason('tutorial', state.runtime.tutorialOpen);
+  emitEvent('tutorial_changed', { open: state.runtime.tutorialOpen, step: state.runtime.tutorialStep });
+}
+
+export function completeTutorial() {
+  state.tutorialCompleted = true;
+  state.runtime.tutorialOpen = false;
+  setPauseReason('tutorial', false);
+  emitEvent('tutorial_changed', { open: false, completed: true });
 }
 
 export function setLastInterstitialTimestamp(ts) {

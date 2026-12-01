@@ -112,6 +112,13 @@ export function getSlotConfig(slotId, cityCfg = getCurrentCityConfig()) {
       x: lay?.acrossFuelX ?? base.x
     };
   }
+  if (slotId === 'slot_infl_across') {
+    const afX = lay?.acrossFuelX ?? 18.0;
+    return {
+      ...base,
+      x: afX > 0 ? afX - 10.6 : afX + 10.6
+    };
+  }
   const shift = lay?.slotShift || {};
   if (base.sectorId === 'north_courtyard' && shift.ncX) {
     return { ...base, x: base.x + shift.ncX };
@@ -265,9 +272,25 @@ export function getZoneConsumableMultiplier(zoneId) {
   return zoneMult * techMult;
 }
 
+export function getInflatableBonuses() {
+  const zFuel = getZoneState('inflatable_fuel');
+  const zShop = getZoneState('inflatable_shop');
+  const zCafe = getZoneState('inflatable_cafe');
+  const fLvl = zFuel && !zFuel.isConstructing ? (zFuel.level || 0) : 0;
+  const sLvl = zShop && !zShop.isConstructing ? (zShop.level || 0) : 0;
+  const cLvl = zCafe && !zCafe.isConstructing ? (zCafe.level || 0) : 0;
+  return {
+    fuelTrafficBonus: CONFIG.ZONES.inflatable_fuel?.trafficBonus?.[fLvl] || 0,
+    shopTrafficBonus: CONFIG.ZONES.inflatable_shop?.trafficBonus?.[sLvl] || 0,
+    cafeBonus: CONFIG.ZONES.inflatable_cafe?.cafeBonus?.[cLvl] || 0,
+    demandBonus: CONFIG.ZONES.inflatable_cafe?.demandBonus?.[cLvl] || 0
+  };
+}
+
 // Профильные бонусы новых зданий
 export function getCafeBonuses() {
   const lvl = getZoneLevel('driver_cafe');
+  const inflCafe = getInflatableBonuses().cafeBonus || 0;
   if (lvl <= 0) {
     return {
       hasCafe: false,
@@ -284,7 +307,7 @@ export function getCafeBonuses() {
     hasCafe: true,
     stocked,
     level: lvl,
-    restSpeedMultiplier: stocked ? (cfg.restSpeed[lvl] || 1.85) : 1.15,
+    restSpeedMultiplier: (stocked ? (cfg.restSpeed[lvl] || 1.85) : 1.15) * (1 + inflCafe),
     salaryDiscountRatio: stocked ? (cfg.salaryDisc[lvl] || 0.08) : 0.02,
     lunchMultiplier: stocked ? (cfg.lunchReduction[lvl] || 0.78) : 1.0
   };
@@ -851,12 +874,13 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
   const reserveRatio = (state.plotOps?.roadsideReservePct ?? 30) / 100;
   const bgRevMult = isBackgroundSim() ? CONFIG.NETWORK_SIM.BG_REVENUE_MULT : 1.0;
   const fareScale = getCityFareScale() * bgRevMult;
+  const infl = getInflatableBonuses();
 
   // 1. Клиентская АЗС/EV у трассы
   const rFuel = getZoneState('roadside_fuel');
   if (rFuel && rFuel.level >= 1 && !rFuel.isConstructing) {
     const cfg = CONFIG.ZONES.roadside_fuel;
-    const expectedClients = (cfg.clientsPerHour[rFuel.level] || 3) * stepHours;
+    const expectedClients = (cfg.clientsPerHour[rFuel.level] || 3) * (1 + infl.fuelTrafficBonus) * stepHours;
     if (Math.random() < expectedClients) {
       const isEvClient = Math.random() < 0.30;
       const resId = isEvClient ? 'energy' : 'fuel';
@@ -889,7 +913,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
     const rMarket = getZoneState(shopZoneId);
     if (rMarket && rMarket.level >= 1 && !rMarket.isConstructing) {
       const cfg = CONFIG.ZONES[shopZoneId];
-      const expectedClients = (cfg.clientsPerHour[rMarket.level] || 4) * stepHours;
+      const expectedClients = (cfg.clientsPerHour[rMarket.level] || 4) * (1 + infl.shopTrafficBonus) * stepHours;
       if (Math.random() < expectedClients) {
         const cap = getResourceCapacity('provisions');
         const stock = getResourceStock('provisions');
@@ -911,6 +935,26 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
               worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
             });
           }
+        }
+      }
+    }
+  }
+
+  // 2b. Заезд гостей в Кафе по придорожному надувному зазывале Кафе
+  const rCafe = getZoneState('driver_cafe');
+  if (rCafe && rCafe.level >= 1 && !rCafe.isConstructing && infl.cafeBonus > 0) {
+    const expectedCafeGuests = (2.2 + infl.cafeBonus * 8.0) * stepHours;
+    if (Math.random() < expectedCafeGuests) {
+      const stock = getResourceStock('provisions');
+      const qty = 2;
+      if (stock >= qty + 4) {
+        const res = tryConsumeWarehouseResource('provisions', qty);
+        if (res.consumed >= 1) {
+          const baseUnit = getMarketResourceUnitCost('provisions');
+          const revenue = Math.round(res.consumed * baseUnit * 1.8 * fareScale);
+          adjustMoney(revenue, 'roadside_income', { zoneId: 'driver_cafe' });
+          rCafe.totalServed = (rCafe.totalServed || 0) + 1;
+          rCafe.todayRevenue = (rCafe.todayRevenue || 0) + revenue;
         }
       }
     }

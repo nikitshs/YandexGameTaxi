@@ -7,10 +7,11 @@ import {
   clamp,
   adjustMoney,
   pushFloatingFeedback,
-  syncStateToPark,
+  syncCurrentParkFromState,
   emitEvent
 } from './state.js';
 import { L, formatNumber } from './i18n.js';
+import { getInflatableBonuses } from './buildings.js';
 import { playSfx } from './audio.js';
 import {
   getCompetitorFareMultiplier,
@@ -253,6 +254,7 @@ export function getMarketingBonuses() {
   demandBonus += CONFIG.ZONES.promo_plaza.demandBonus[promoLvl] || 0;
   const kioskLvl = state.zones.station_kiosk?.level || 0;
   demandBonus += CONFIG.ZONES.station_kiosk?.demandBonus?.[kioskLvl] || 0;
+  demandBonus += getInflatableBonuses().demandBonus || 0;
 
   return {
     demandMultiplier: 1 + demandBonus,
@@ -348,9 +350,7 @@ export function upgradeBranch(branchId) {
 
 export function getNetworkSummary() {
   const state = getState();
-  if (state.parks?.[state.activeCityId]) {
-    syncStateToPark(state.parks[state.activeCityId]);
-  }
+  syncCurrentParkFromState();
   const parks = Object.values(state.parks || {});
   const unlockedCount = parks.length;
   let totalCars = 0;

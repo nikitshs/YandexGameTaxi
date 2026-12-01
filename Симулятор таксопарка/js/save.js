@@ -4,7 +4,7 @@
 import { CONFIG } from './config.js';
 import {
   getState,
-  syncStateToPark,
+  syncCurrentParkFromState,
   hydrateStateFromSave,
   setLoginStreakState,
   setAuthRuntimeState,
@@ -56,9 +56,7 @@ function serializeParkClean(park) {
 }
 
 function buildRawSaveObject(state = getState()) {
-  if (state.parks?.[state.activeCityId]) {
-    syncStateToPark(state.parks[state.activeCityId]);
-  }
+  syncCurrentParkFromState();
   const cleanParks = {};
   for (const [cityId, park] of Object.entries(state.parks || {})) {
     cleanParks[cityId] = serializeParkClean(park);
@@ -75,6 +73,7 @@ function buildRawSaveObject(state = getState()) {
     lastRatings: state.lastRatings,
     activeCityId: state.activeCityId,
     hasNamedStarterPark: Boolean(state.hasNamedStarterPark),
+    tutorialCompleted: Boolean(state.tutorialCompleted),
     parks: cleanParks,
     research: state.research,
     marketing: state.marketing,

@@ -34,6 +34,7 @@ import {
   getZoneConsumableMultiplier,
   getRoleServiceDurationSec,
   getActiveShiftStatus,
+  getBreakReasonLabel,
   getShowroomDiscount,
   getCityUniqueBonuses,
   hasWorkshopDiagnostic,
@@ -358,6 +359,27 @@ export function getZoneAndRoleForService(serviceType) {
   return { zoneId: 'workshop', roleId: 'mechanic' };
 }
 
+export function getManualBayActionLabel(car, { short = false, uppercase = false } = {}) {
+  const task = car?.serviceTask;
+  if (!task) return L('Обслужить', 'Service');
+  const sh = getActiveShiftStatus(task.roleId);
+  let label = '';
+
+  if (!sh.isHired) {
+    if (task.type === 'refuel') label = isElectricCar(car) ? L('Зарядить', 'Charge EV') : L('Заправить', 'Refuel');
+    else if (task.type === 'wash') label = L('Помыть', 'Wash');
+    else if (task.type === 'tire_change') label = L('Переобуть', 'Swap Tires');
+    else if (task.type === 'repair') label = L('Починить', 'Repair');
+    else label = L('Обслужить ТО', 'Service');
+  } else if (sh.isOnBreak && !short) {
+    label = `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}с) · ${L('Подменить вручную', 'Cover manually')}`;
+  } else {
+    label = L('Подменить вручную', 'Cover manually');
+  }
+
+  return uppercase ? label.toUpperCase() : label;
+}
+
 export function getActiveCarsInZone(zoneId) {
   return getState().cars.filter(
     (c) =>
@@ -436,7 +458,11 @@ export function sendCarToBay(carId, serviceType, targetTireType = null, { silent
     return { ok: false, reason: L('Все посты этой зоны заняты', 'All bays in this station are busy') };
   }
 
-  const baySlotIndex = busyInZone.length % Math.max(1, bayCap);
+  const usedIdx = new Set(busyInZone.map((c) => c.serviceTask?.baySlotIndex ?? 0));
+  let baySlotIndex = 0;
+  while (usedIdx.has(baySlotIndex) && baySlotIndex < Math.max(1, bayCap) - 1) {
+    baySlotIndex += 1;
+  }
   const shiftStatus = getActiveShiftStatus(roleId);
   const cons = buildServiceTaskConsumption(car, actualType, zoneId, targetTireType);
   const durationSec = getRoleServiceDurationSec(roleId, actualType);
@@ -608,6 +634,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
     updateCar(car.id, (c) => {
       c.fuel = 100;
       c.status = 'idle';
+      c.parkedAtHomeBay = false;
       c.serviceTask = null;
     });
     state.lifetimeStats.refuelsDone = (state.lifetimeStats.refuelsDone || 0) + 1;
@@ -620,6 +647,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
     updateCar(car.id, (c) => {
       c.cleanliness = 100;
       c.status = 'idle';
+      c.parkedAtHomeBay = false;
       c.serviceTask = null;
     });
     state.lifetimeStats.washesDone = (state.lifetimeStats.washesDone || 0) + 1;
@@ -643,6 +671,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
         c.tires.condition = Math.max(c.tires.condition, 90);
       }
       c.status = 'idle';
+      c.parkedAtHomeBay = false;
       c.serviceTask = null;
     });
     state.lifetimeStats.repairsDone = (state.lifetimeStats.repairsDone || 0) + 1;
@@ -656,6 +685,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
       c.tires.condition = 100;
       c.ownedTireSets[desired] = true;
       c.status = 'idle';
+      c.parkedAtHomeBay = false;
       c.serviceTask = null;
     });
     state.lifetimeStats.repairsDone = (state.lifetimeStats.repairsDone || 0) + 1;
@@ -717,6 +747,7 @@ export function applyInstantAdRepair(carId = null) {
     c.cleanliness = 100;
     if (c.status !== 'on_trip') {
       c.status = 'idle';
+      c.parkedAtHomeBay = false;
       c.serviceTask = null;
     }
   });
@@ -975,7 +1006,7 @@ export function tickCars(dtSec, realDtSec = dtSec) {
     if (!car.serviceTask) continue;
 
     // В свёрнутом городе машины доезжают до поста без участия 3D-рендера
-    if (isBg && !car.serviceTask.arrivedAtBay) {
+    if (isBg && state.runtime.simCityId !== state.activeCityId && !car.serviceTask.arrivedAtBay) {
       car.serviceTask.bgArriveSec = (car.serviceTask.bgArriveSec ?? 2.2) - dtSec;
       if (car.serviceTask.bgArriveSec <= 0) {
         car.serviceTask.arrivedAtBay = true;

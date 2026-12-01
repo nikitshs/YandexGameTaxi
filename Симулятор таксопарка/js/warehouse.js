@@ -386,7 +386,7 @@ export function tickWarehouse(dtSec, dtGameHours) {
         if ((z.level || 0) >= 1 && !z.isConstructing) builtCount += 1;
       }
       if (builtCount > 0) {
-        tryConsumeWarehouseResource('energy', builtCount * drain.energyPerActiveBuilding * flushHours * 0.25);
+        tryConsumeWarehouseResource('energy', builtCount * drain.energyPerActiveBuilding * flushHours * 0.85);
       }
       if ((state.zones.driver_cafe?.level || 0) >= 1 && state.drivers.length > 0) {
         tryConsumeWarehouseResource('provisions', Math.max(0.4, state.drivers.length * 0.35) * drain.provisionsPerCafeHour * flushHours);

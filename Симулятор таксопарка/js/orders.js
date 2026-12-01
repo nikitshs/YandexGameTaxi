@@ -495,7 +495,7 @@ export function cancelManualRide(tripId) {
   const state = getState();
   const trip = removeActiveTrip(tripId);
   if (!trip) return false;
-  updateCar(trip.carId, { status: 'idle', inCity: false });
+  updateCar(trip.carId, { status: 'idle', inCity: false, parkedAtHomeBay: false });
   if (state.orders.length < getMaxOrderQueueSize() && trip.order) {
     addOrder(trip.order, { silent: true });
   }
@@ -597,7 +597,8 @@ function finalizeTrip(trip) {
       tirePenaltyBreakdown: isTireLock,
       hardLockRealSec: isTireLock ? CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC : 0,
       status: 'idle',
-      inCity: false
+      inCity: false,
+      parkedAtHomeBay: false
     });
     incrementDailyTripCounters({ broken: true });
     playSfx('breakdown');

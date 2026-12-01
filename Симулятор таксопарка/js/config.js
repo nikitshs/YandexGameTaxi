@@ -99,13 +99,13 @@ export const CONFIG = Object.freeze({
   // 7 расходников базы с плавным расходом и 3 уровнями качества поставщика
   WAREHOUSE: Object.freeze({
     RESOURCES: Object.freeze({
-      fuel: { id: 'fuel', ru: 'Бензин АИ-95', en: 'Fuel AI-95', unitRu: 'л', unitEn: 'L', baseCap: 600, start: 220, unitCost: 48, color: '#22c55e', tankLitersPerCar: 45 },
-      energy: { id: 'energy', ru: 'Заряд EV / Сеть', en: 'EV & Grid Power', unitRu: 'кВт·ч', unitEn: 'kWh', baseCap: 350, start: 140, unitCost: 14, color: '#a855f7', kwhPerCar: 60 },
-      chem: { id: 'chem', ru: 'Автохимия', en: 'Wash Foam', unitRu: 'л', unitEn: 'L', baseCap: 60, start: 18, unitCost: 110, color: '#0ea5e9', perWash: 2.4 },
-      parts: { id: 'parts', ru: 'Запчасти', en: 'Spare Parts', unitRu: 'шт', unitEn: 'pcs', baseCap: 36, start: 10, unitCost: 850, color: '#f59e0b', perMaint: 2, perRepair: 5 },
-      oil: { id: 'oil', ru: 'Масло и фильтры', en: 'Oil & Filters', unitRu: 'л', unitEn: 'L', baseCap: 45, start: 14, unitCost: 340, color: '#eab308', perMaint: 2.5, perRepair: 4.0 },
+      fuel: { id: 'fuel', ru: 'Бензин АИ-95', en: 'Fuel AI-95', unitRu: 'л', unitEn: 'L', baseCap: 600, start: 180, unitCost: 48, color: '#22c55e', tankLitersPerCar: 65 },
+      energy: { id: 'energy', ru: 'Заряд EV / Сеть', en: 'EV & Grid Power', unitRu: 'кВт·ч', unitEn: 'kWh', baseCap: 350, start: 115, unitCost: 14, color: '#a855f7', kwhPerCar: 85 },
+      chem: { id: 'chem', ru: 'Автохимия', en: 'Wash Foam', unitRu: 'л', unitEn: 'L', baseCap: 60, start: 14, unitCost: 110, color: '#0ea5e9', perWash: 4.2 },
+      parts: { id: 'parts', ru: 'Запчасти', en: 'Spare Parts', unitRu: 'шт', unitEn: 'pcs', baseCap: 36, start: 10, unitCost: 850, color: '#f59e0b', perMaint: 3, perRepair: 7 },
+      oil: { id: 'oil', ru: 'Масло и фильтры', en: 'Oil & Filters', unitRu: 'л', unitEn: 'L', baseCap: 45, start: 12, unitCost: 340, color: '#eab308', perMaint: 4.0, perRepair: 6.0 },
       tires: { id: 'tires', ru: 'Сезонные шины', en: 'Season Tires', unitRu: 'кмп', unitEn: 'sets', baseCap: 16, start: 4, unitCost: 4600, color: '#64748b', perChange: 1 },
-      provisions: { id: 'provisions', ru: 'Кофе и продукты', en: 'Coffee & Food', unitRu: 'порц', unitEn: 'pcs', baseCap: 120, start: 30, unitCost: 95, color: '#fb7185', perSale: 1 }
+      provisions: { id: 'provisions', ru: 'Кофе и продукты', en: 'Coffee & Food', unitRu: 'порц', unitEn: 'pcs', baseCap: 120, start: 26, unitCost: 95, color: '#fb7185', perSale: 1.8 }
     }),
     BATCHES: Object.freeze([
       { id: 'small', ru: 'Малая (25%)', en: 'Small (25%)', fillRatio: 0.25, discount: 0.0, deliverySec: 16 },
@@ -118,9 +118,9 @@ export const CONFIG = Object.freeze({
       premium: { id: 'premium', ru: 'Премиум (+ресурс)', en: 'Premium', costMult: 1.28, deliveryMult: 0.85, wearMult: 0.85, ratingBonus: 0.12, qualityScore: 1.25, descRu: '+28% к цене, быстрее доставка, −15% износ и +0.12★', descEn: '+28% price, faster delivery, −15% wear & +0.12★' }
     }),
     BUILDING_HOURLY_DRAIN: Object.freeze({
-      energyPerActiveBuilding: 0.65,
-      provisionsPerCafeHour: 1.8,
-      oilPerWorkshopHour: 0.12
+      energyPerActiveBuilding: 1.85,
+      provisionsPerCafeHour: 3.6,
+      oilPerWorkshopHour: 0.45
     }),
     STORAGE_UPGRADES: Object.freeze({
       MAX_LEVEL: 5,
@@ -525,7 +525,10 @@ export const CONFIG = Object.freeze({
     slot_wi_3: { id: 'slot_wi_3', sectorId: 'west_industrial', slotType: 'courtyard', x: -39.2, z: 5.5, yaw: Math.PI / 2, ru: 'Западный двор #3', en: 'West Yard #3' },
     slot_ei_1: { id: 'slot_ei_1', sectorId: 'east_industrial', slotType: 'courtyard', x: 39.2, z: -13.2, yaw: -Math.PI / 2, ru: 'Восточный двор #1', en: 'East Yard #1' },
     slot_ei_2: { id: 'slot_ei_2', sectorId: 'east_industrial', slotType: 'courtyard', x: 39.2, z: 1.8, yaw: -Math.PI / 2, ru: 'Восточный двор #2', en: 'East Yard #2' },
-    slot_across_fuel: { id: 'slot_across_fuel', sectorId: null, slotType: 'across_road', x: 18.0, z: 41.5, yaw: Math.PI, ru: 'Участок АЗС через дорогу', en: 'Across-Highway Fuel Forecourt' }
+    slot_across_fuel: { id: 'slot_across_fuel', sectorId: null, slotType: 'across_road', x: 18.0, z: 41.5, yaw: Math.PI, ru: 'Участок АЗС через дорогу', en: 'Across-Highway Fuel Forecourt' },
+    slot_infl_west: { id: 'slot_infl_west', sectorId: null, slotType: 'inflatable', x: -15.2, z: 22.6, yaw: 0, ru: 'Обочина Запад (надувная фигура)', en: 'West Shoulder (Inflatable)' },
+    slot_infl_east: { id: 'slot_infl_east', sectorId: null, slotType: 'inflatable', x: 15.2, z: 22.6, yaw: 0, ru: 'Обочина Восток (надувная фигура)', en: 'East Shoulder (Inflatable)' },
+    slot_infl_across: { id: 'slot_infl_across', sectorId: null, slotType: 'inflatable', x: 7.4, z: 34.2, yaw: Math.PI, ru: 'Обочина у АЗС (надувная фигура)', en: 'Across-Road Fuel Shoulder (Inflatable)' }
   }),
 
   PLOT_OPS: Object.freeze({
@@ -1125,6 +1128,90 @@ export const CONFIG = Object.freeze({
       buildSec: [26, 36, 46],
       vipBonus: [0, 0.20, 0.36, 0.55],
       hourlyPassiveIncome: [0, 2600, 5200, 9400]
+    },
+
+    // --- 3 ПРИДОРОЖНЫЕ НАДУВНЫЕ ФИГУРЫ-ЗАЗЫВАЛЫ ---
+    inflatable_fuel: {
+      id: 'inflatable_fuel',
+      placement: 'inflatable',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Надувной зазывала АЗС',
+      en: 'Fuel Wacky Tube-Man',
+      descRu: 'Анимированный надувной аэромен у трассы: зазывает проезжающих водителей на вашу большую АЗС (+25%/+45%/+70% трафик и выручка АЗС).',
+      descEn: 'Animated wacky tube-man by the highway: lures passing drivers into your Fuel Plaza (+25%/+45%/+70% traffic & revenue).',
+      levelVisualRu: [
+        'Площадка у обочины',
+        'Яркий зелёный аэромен с указателем «АЗС И EV»',
+        'Двойная подсветка прожекторами и увеличенная фигура с логотипом 24/7',
+        'Пара синхронно машущих фигур-гигантов с неоновым кольцом'
+      ],
+      levelVisualEn: [
+        'Roadside pad',
+        'Tall emerald air-dancer pointing to Fuel Plaza',
+        'Spotlit air-dancer with 24/7 sign beacon',
+        'Twin synced giant tube-men with neon blower ring'
+      ],
+      costs: [12000, 26000, 48000],
+      buildSec: [6, 8, 10],
+      trafficBonus: [0, 0.25, 0.45, 0.70],
+      themeColor: '#10b981',
+      accentColor: '#ffb800'
+    },
+    inflatable_shop: {
+      id: 'inflatable_shop',
+      placement: 'inflatable',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Надувной зазывала Магазина',
+      en: 'Shop Wacky Tube-Man',
+      descRu: 'Яркий надувной зазывала вдоль дороги: привлекает покупателей в ваш Drive-Thru маркет и пекарню (+25%/+45%/+70% клиентов).',
+      descEn: 'Bright roadside air-dancer: attracts shoppers into your Drive-Thru market & bakery (+25%/+45%/+70% clients).',
+      levelVisualRu: [
+        'Площадка у обочины',
+        'Коралловый надувной человечек у дороги с табличкой «МАРКЕТ»',
+        'Машущая фигура с подсветкой и яркой стрелкой заезда на парковку',
+        'Два весёлых зазывалы с праздничной иллюминацией витрин'
+      ],
+      levelVisualEn: [
+        'Roadside pad',
+        'Coral inflatable tube-man with "MARKET" sign',
+        'Spotlit dancer pointing straight into the shop bay',
+        'Twin cheerful shop air-dancers with festive lights'
+      ],
+      costs: [12000, 26000, 48000],
+      buildSec: [6, 8, 10],
+      trafficBonus: [0, 0.25, 0.45, 0.70],
+      themeColor: '#fb7185',
+      accentColor: '#fde047'
+    },
+    inflatable_cafe: {
+      id: 'inflatable_cafe',
+      placement: 'inflatable',
+      startLevel: 0,
+      maxLevel: 3,
+      ru: 'Надувной зазывала Кафе и Такси',
+      en: 'Cafe & Taxi Tube-Man',
+      descRu: 'Машущая фигура с кофе и шашечками у обочины: зазывает гостей в Кафе (+15%/+28%/+42% к отдыху и продажам кофе) и даёт +8%/+15%/+24% к спросу на такси.',
+      descEn: 'Waving figure by the road: draws guests to the Cafe (+15%/+28%/+42% rest & coffee sales) and boosts taxi demand (+8%/+15%/+24%).',
+      levelVisualRu: [
+        'Площадка у обочины',
+        'Голубая надувная фигура с вывеской «КАФЕ • ТАКСИ»',
+        'Высокий зазывала с прожекторами и горящей стрелкой входа',
+        'Дуэт машущих аэро-фигур у главных ворот таксопарка'
+      ],
+      levelVisualEn: [
+        'Roadside pad',
+        'Sky-blue air-dancer with "CAFE • TAXI" banner',
+        'Spotlit tall dancer guiding traffic to base cafe',
+        'Twin air-dancer duo welcoming cars at the main gate'
+      ],
+      costs: [12000, 26000, 48000],
+      buildSec: [6, 8, 10],
+      cafeBonus: [0, 0.15, 0.28, 0.42],
+      demandBonus: [0, 0.08, 0.15, 0.24],
+      themeColor: '#38bdf8',
+      accentColor: '#ffb800'
     }
   }),
 
@@ -1208,17 +1295,17 @@ export const CONFIG = Object.freeze({
     HANDOVER_SEC: 12,
     BREAKS: Object.freeze({
       lunch: { id: 'lunch', ru: 'Обед', en: 'Lunch break', minSec: 48, maxSec: 60 },
-      smoke: { id: 'smoke', ru: 'Перекур', en: 'Smoke break', minSec: 22, maxSec: 30 },
+      smoke: { id: 'smoke', ru: 'Перекур', en: 'Smoke break', minSec: 32, maxSec: 44 },
       restroom: { id: 'restroom', ru: 'В туалет', en: 'Restroom break', minSec: 16, maxSec: 22 }
     })
   }),
 
   CARS: Object.freeze({
     CLASSES: Object.freeze({
-      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', isEv: false, basePrice: 175000, dailyUpkeep: 550, fuelPerKm: 0.32, wearEnginePerKm: 0.14, wearSuspensionPerKm: 0.17, wearTiresPerKm: 0.14, dirtPerKm: 0.42, color: '#f59e0b' },
-      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', isEv: false, basePrice: 390000, dailyUpkeep: 1050, fuelPerKm: 0.34, wearEnginePerKm: 0.12, wearSuspensionPerKm: 0.14, wearTiresPerKm: 0.12, dirtPerKm: 0.36, color: '#f8fafc' },
-      business: { id: 'business', ru: 'Бизнес', en: 'Business', isEv: false, basePrice: 920000, dailyUpkeep: 1950, fuelPerKm: 0.38, wearEnginePerKm: 0.10, wearSuspensionPerKm: 0.12, wearTiresPerKm: 0.11, dirtPerKm: 0.30, color: '#1e293b' },
-      electro: { id: 'electro', ru: 'Электро EV', en: 'Electro EV', isEv: true, basePrice: 540000, dailyUpkeep: 820, fuelPerKm: 0.35, wearEnginePerKm: 0.06, wearSuspensionPerKm: 0.12, wearTiresPerKm: 0.13, dirtPerKm: 0.34, color: '#10b981' }
+      economy: { id: 'economy', ru: 'Эконом', en: 'Economy', isEv: false, basePrice: 175000, dailyUpkeep: 550, fuelPerKm: 0.58, wearEnginePerKm: 0.22, wearSuspensionPerKm: 0.26, wearTiresPerKm: 0.22, dirtPerKm: 0.72, color: '#f59e0b' },
+      comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', isEv: false, basePrice: 390000, dailyUpkeep: 1050, fuelPerKm: 0.62, wearEnginePerKm: 0.19, wearSuspensionPerKm: 0.22, wearTiresPerKm: 0.19, dirtPerKm: 0.62, color: '#f8fafc' },
+      business: { id: 'business', ru: 'Бизнес', en: 'Business', isEv: false, basePrice: 920000, dailyUpkeep: 1950, fuelPerKm: 0.68, wearEnginePerKm: 0.16, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.18, dirtPerKm: 0.52, color: '#1e293b' },
+      electro: { id: 'electro', ru: 'Электро EV', en: 'Electro EV', isEv: true, basePrice: 540000, dailyUpkeep: 820, fuelPerKm: 0.62, wearEnginePerKm: 0.10, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.21, dirtPerKm: 0.58, color: '#10b981' }
     }),
     CATALOG: Object.freeze([
       { key: 'econ_logan', ru: 'Рено Логан', en: 'Renault Logan', carClass: 'economy', price: 155000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
@@ -1292,7 +1379,7 @@ export const CONFIG = Object.freeze({
     BREAK_MAX_GAP_SEC: 120,
     BREAKS: Object.freeze({
       lunch: { id: 'lunch', ru: 'Обед', en: 'Lunch break', minSec: 26, maxSec: 36 },
-      smoke: { id: 'smoke', ru: 'Перекур', en: 'Smoke break', minSec: 15, maxSec: 22 },
+      smoke: { id: 'smoke', ru: 'Перекур', en: 'Smoke break', minSec: 24, maxSec: 34 },
       restroom: { id: 'restroom', ru: 'В туалет', en: 'Restroom break', minSec: 12, maxSec: 18 }
     }),
     FIRST_NAMES_RU: Object.freeze(['Алексей', 'Дмитрий', 'Сергей', 'Руслан', 'Андрей', 'Максим', 'Тимур', 'Павел', 'Виктор', 'Николай', 'Артём', 'Ильдар', 'Михаил', 'Денис', 'Роман', 'Марат']),
@@ -1512,7 +1599,8 @@ export const CONFIG = Object.freeze({
       unlockCost: 0,
       minCars: 0,
       minRating: 0,
-      mapPos: { x: 15, y: 77 },
+      mapPos: { x: 14, y: 78 },
+      labelSide: 'right',
       starterCarKey: 'econ_sedan_old',
       layout: Object.freeze({
         laneZ: 7.2,
@@ -1550,7 +1638,8 @@ export const CONFIG = Object.freeze({
       unlockCost: 220000,
       minCars: 2,
       minRating: 4.0,
-      mapPos: { x: 34, y: 55 },
+      mapPos: { x: 32, y: 50 },
+      labelSide: 'right',
       starterCarKey: 'econ_polo',
       layout: Object.freeze({
         laneZ: 6.8,
@@ -1588,7 +1677,8 @@ export const CONFIG = Object.freeze({
       unlockCost: 680000,
       minCars: 4,
       minRating: 4.2,
-      mapPos: { x: 55, y: 66 },
+      mapPos: { x: 52, y: 72 },
+      labelSide: 'right',
       starterCarKey: 'comf_octavia',
       layout: Object.freeze({
         laneZ: 8.0,
@@ -1626,7 +1716,8 @@ export const CONFIG = Object.freeze({
       unlockCost: 1900000,
       minCars: 7,
       minRating: 4.4,
-      mapPos: { x: 72, y: 40 },
+      mapPos: { x: 70, y: 42 },
+      labelSide: 'left',
       starterCarKey: 'comf_jolion',
       layout: Object.freeze({
         laneZ: 7.4,
@@ -1664,7 +1755,8 @@ export const CONFIG = Object.freeze({
       unlockCost: 5200000,
       minCars: 11,
       minRating: 4.6,
-      mapPos: { x: 85, y: 21 },
+      mapPos: { x: 86, y: 19 },
+      labelSide: 'left',
       starterCarKey: 'ev_byd_song',
       layout: Object.freeze({
         laneZ: 8.2,

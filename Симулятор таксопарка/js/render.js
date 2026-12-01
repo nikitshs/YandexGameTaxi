@@ -28,9 +28,17 @@ import {
   openStationRepairMiniGame,
   getSlotConfig,
   getSectorBounds,
-  getParkFenceLevel
+  getParkFenceLevel,
+  getInflatableBonuses
 } from './buildings.js';
-import { isElectricCar, checkCarReadyForTrip, doesCarNeedBaseService, openMiniGameForWaitingCar, markCarArrivedAtBay } from './cars.js';
+import {
+  isElectricCar,
+  checkCarReadyForTrip,
+  doesCarNeedBaseService,
+  openMiniGameForWaitingCar,
+  markCarArrivedAtBay,
+  getManualBayActionLabel
+} from './cars.js';
 import { getDriverAssignedToCar, isDriverOnActiveBreak, getDriverBreakLabel } from './drivers.js';
 import { openWaybillModal } from './warehouse.js';
 import { isAutoDispatchActive, markTripDepartedView } from './orders.js';
@@ -82,6 +90,7 @@ const lampBulbs = [];
 const nightWindowMatCache = new Map();
 const constructionAnimators = [];
 const radarDishes = [];
+const inflatableAnimators = [];
 const staffFigures = Object.create(null);
 let barrierArmPivot = null;
 let weatherPoints = null;
@@ -309,9 +318,16 @@ function getServiceBaySpots(zoneId) {
       { x: 21.5 + d.dx, z: 1.0 + d.dz, yaw: Math.PI }
     ];
   }
+  const wsLvl = getZoneLevel('workshop');
+  if (wsLvl <= 1) {
+    return [
+      { x: 17.2 + d.dx, z: -10.5 + d.dz, yaw: 0 },
+      { x: 17.2 + d.dx, z: -6.8 + d.dz, yaw: 0 }
+    ];
+  }
   return [
-    { x: 16.5 + d.dx, z: -10.5 + d.dz, yaw: 0 },
-    { x: 20.4 + d.dx, z: -10.5 + d.dz, yaw: 0 }
+    { x: 16.5 + d.dx, z: -6.8 + d.dz, yaw: 0 },
+    { x: 20.4 + d.dx, z: -6.8 + d.dz, yaw: 0 }
   ];
 }
 
@@ -338,6 +354,9 @@ function getZoneScaffoldBounds(zoneId, state = getState()) {
     if (s) {
       if (zoneId === 'roadside_fuel' || s.slotType === 'across_road') {
         return { cx: s.x, cz: s.z, w: 16.6, d: 11.0, h: 5.4 };
+      }
+      if (s.slotType === 'inflatable' || zoneId.startsWith('inflatable_')) {
+        return { cx: s.x, cz: s.z, w: 2.6, d: 2.6, h: 3.6 };
       }
       return { cx: s.x, cz: s.z, w: 6.8, d: 5.6, h: 4.5 };
     }
@@ -951,12 +970,13 @@ function rebuildDynamicZones() {
   spinningBeacons.length = 0;
   constructionAnimators.length = 0;
   radarDishes.length = 0;
+  inflatableAnimators.length = 0;
   for (const k of Object.keys(staffFigures)) delete staffFigures[k];
 
   dynamicZonesGroup = new THREE.Group();
   const state = getState();
   const cityCfg = getCurrentCityConfig();
-  const ctx = { renderer, spinningBeacons, radarDishes, staffFigures };
+  const ctx = { renderer, spinningBeacons, radarDishes, staffFigures, inflatableAnimators };
 
   // 1. Внутренние дороги комплекса и прогрессивный забор по периметру территории
   buildCompoundRoadNetwork(dynamicZonesGroup, state, cityCfg);
@@ -1026,6 +1046,23 @@ function rebuildDynamicZones() {
     }
   }
 
+  // 5b. Обочины вдоль дороги под надувных зазывал (3 точки)
+  for (const inflSlotId of ['slot_infl_west', 'slot_infl_east', 'slot_infl_across']) {
+    const inflCfg = getSlotConfig(inflSlotId, cityCfg);
+    const inflSt = state.buildSlots?.[inflSlotId];
+    if (!inflCfg || !inflSt) continue;
+    if (inflSt.buildingId) {
+      const iz = state.zones[inflSt.buildingId];
+      if (iz && iz.level >= 1) {
+        buildOptionalBuilding3D(dynamicZonesGroup, inflSt.buildingId, iz.level, inflCfg, true, clickablePickTargets, ctx);
+      } else {
+        addBox(dynamicZonesGroup, 2.6, 0.08, 2.6, '#262b33', inflCfg.x, 0, inflCfg.z, { castShadow: false });
+      }
+    } else {
+      buildEmptySlotPad(dynamicZonesGroup, inflCfg, clickablePickTargets, ctx);
+    }
+  }
+
   // 6. Строительные леса и анимация для всех активных строек
   for (const z of Object.values(state.zones)) {
     if (z.isConstructing) {
@@ -1041,6 +1078,7 @@ function rebuildDynamicZones() {
     ...radarDishes,
     ...spinningBeacons.map((sb) => sb.beacon),
     ...constructionAnimators.map((ca) => ca.root),
+    ...inflatableAnimators.map((ia) => ia.root),
     ...Object.values(staffFigures),
     ...clickablePickMeshes
   ]);
@@ -1123,31 +1161,36 @@ function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
     return [{ x: toX, z: toZ, finalYaw }];
   }
 
+  // Правостороннее движение по проездам таксопарка: встречные потоки расходятся по разным полосам
+  const hLaneZ = toX >= startX ? laneZ + 0.95 : laneZ - 0.95;
+  const aisleOffset = (zFrom, zTo) => (zTo >= zFrom ? -0.85 : 0.85);
+
   if (Math.abs(toX - startX) > 0.9 || Math.abs(toZ - startZ) > 0.9) {
     if (startZ < -2.5 && Math.abs(startX) > 13.5) {
-      const aisleX = startX > 0 ? 14.0 : -14.0;
+      const aisleX = (startX > 0 ? 14.0 : -14.0) + aisleOffset(startZ, laneZ);
       raw.push({ x: aisleX, z: Math.min(laneZ - 2.0, startZ + 3.2) });
-      raw.push({ x: aisleX, z: laneZ });
+      raw.push({ x: aisleX, z: hLaneZ });
     } else if (startZ < -2.5) {
+      const aisleX = (startX >= 0 ? 14.0 : -14.0) + aisleOffset(startZ, laneZ);
       raw.push({ x: startX, z: startZ + 2.8 });
-      raw.push({ x: startX >= 0 ? 14.0 : -14.0, z: startZ + 2.8 });
-      raw.push({ x: startX >= 0 ? 14.0 : -14.0, z: laneZ });
+      raw.push({ x: aisleX, z: startZ + 2.8 });
+      raw.push({ x: aisleX, z: hLaneZ });
     } else if (Math.abs(startZ - laneZ) > 0.9) {
-      raw.push({ x: startX, z: laneZ });
+      raw.push({ x: startX, z: hLaneZ });
     }
 
     if (toZ < -2.5 && Math.abs(toX) > 13.5) {
-      const aisleX = toX > 0 ? 14.0 : -14.0;
-      raw.push({ x: aisleX, z: laneZ });
+      const aisleX = (toX > 0 ? 14.0 : -14.0) + aisleOffset(laneZ, toZ);
+      raw.push({ x: aisleX, z: hLaneZ });
       raw.push({ x: aisleX, z: Math.min(laneZ - 2.0, toZ + 3.2) });
       raw.push({ x: toX, z: Math.min(laneZ - 2.0, toZ + 3.2) });
     } else if (toZ < -2.5) {
-      const aisleX = toX >= 0 ? 14.0 : -14.0;
-      raw.push({ x: aisleX, z: laneZ });
+      const aisleX = (toX >= 0 ? 14.0 : -14.0) + aisleOffset(laneZ, toZ);
+      raw.push({ x: aisleX, z: hLaneZ });
       raw.push({ x: aisleX, z: toZ + 2.8 });
       raw.push({ x: toX, z: toZ + 2.8 });
     } else {
-      raw.push({ x: toX, z: laneZ });
+      raw.push({ x: toX, z: hLaneZ });
     }
   }
 
@@ -1165,7 +1208,114 @@ function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
   return pts;
 }
 
-function stepVehicleKinematics(actor, totalDtSec) {
+const frameVehicles = [];
+
+function rebuildFrameVehicles(state) {
+  frameVehicles.length = 0;
+  const carById = new Map();
+  if (state?.cars) {
+    for (const c of state.cars) carById.set(c.id, c);
+  }
+  for (const [id, a] of taxiActors.entries()) {
+    const car = carById.get(id);
+    if (a.tripPhase === 'city_wait' || (car?.status === 'idle' && car?.inCity)) continue;
+    const fx = -Math.sin(a.yaw);
+    const fz = -Math.cos(a.yaw);
+    const isParked = Boolean((!a.waypoints || a.waypoints.length === 0) && a.speed < 0.08);
+    frameVehicles.push({ id: `taxi:${id}`, x: a.x, z: a.z, fx, fz, speed: a.speed || 0, isParked, radius: 1.55 });
+  }
+  for (const [id, d] of deliveryActors.entries()) {
+    if (!d.group?.visible) continue;
+    const fx = -Math.sin(d.yaw);
+    const fz = -Math.cos(d.yaw);
+    const isParked = Boolean((!d.waypoints || d.waypoints.length === 0) && d.speed < 0.08);
+    frameVehicles.push({ id: `deliv:${id}`, x: d.x, z: d.z, fx, fz, speed: d.speed || 0, isParked, radius: 2.05 });
+  }
+  for (let i = 0; i < commercialVisitors.length; i += 1) {
+    const v = commercialVisitors[i];
+    if (!v._vid) v._vid = `vis:${Math.random().toString(36).slice(2, 8)}`;
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    const isParked = Boolean(v.phase !== 'arriving' && v.phase !== 'departing');
+    frameVehicles.push({ id: v._vid, x: v.x, z: v.z, fx, fz, speed: v.speed || 0, isParked, radius: 1.55 });
+  }
+  for (let i = 0; i < ambientTraffic.length; i += 1) {
+    const tv = ambientTraffic[i];
+    frameVehicles.push({
+      id: `amb:${i}`,
+      x: tv.x,
+      z: tv.z + (tv.latOffset || 0),
+      fx: tv.dir > 0 ? 1 : -1,
+      fz: 0,
+      speed: tv.curSpeed ?? tv.speed,
+      isParked: false,
+      radius: 1.6
+    });
+  }
+}
+
+function updateFrameVehicleEntry(vehicleId, x, z, yaw, speed, isParked) {
+  if (!vehicleId) return;
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  for (let i = 0; i < frameVehicles.length; i += 1) {
+    if (frameVehicles[i].id === vehicleId) {
+      frameVehicles[i].x = x;
+      frameVehicles[i].z = z;
+      frameVehicles[i].fx = fx;
+      frameVehicles[i].fz = fz;
+      frameVehicles[i].speed = speed;
+      frameVehicles[i].isParked = isParked;
+      return;
+    }
+  }
+}
+
+function computeTrafficAvoidance(x, z, fx, fz, vehicleId, allowSteer = true, ignoreParked = false) {
+  if (!vehicleId || frameVehicles.length === 0) return { speedScale: 1, steerRight: 0 };
+  const rx = -fz;
+  const rz = fx;
+  let speedScale = 1;
+  let steerRight = 0;
+
+  for (let i = 0; i < frameVehicles.length; i += 1) {
+    const o = frameVehicles[i];
+    if (o.id === vehicleId) continue;
+    if (ignoreParked && o.isParked) continue;
+    const dx = o.x - x;
+    const dz = o.z - z;
+    if (dx * dx + dz * dz > 81) continue;
+
+    const along = dx * fx + dz * fz;
+    if (along < -0.4 || along > 8.0) continue;
+    const lat = dx * rx + dz * rz;
+    const laneHalf = o.radius + 0.65;
+    if (Math.abs(lat) > laneHalf + 0.9) continue;
+
+    if (Math.abs(lat) < laneHalf && along > 0.2) {
+      const headingDot = fx * o.fx + fz * o.fz;
+      const safeGap = o.radius + 2.0;
+      if (along < safeGap) {
+        if (headingDot < -0.25) {
+          speedScale = Math.min(speedScale, 0.35);
+          if (allowSteer) steerRight += lat >= 0 ? -0.85 : 1.05;
+        } else {
+          speedScale = Math.min(speedScale, along < safeGap - 0.65 ? 0.08 : 0.3);
+          if (allowSteer) steerRight += lat >= 0 ? -0.5 : 0.65;
+        }
+      } else {
+        const t = clamp((along - safeGap) / 4.2, 0.25, 1);
+        speedScale = Math.min(speedScale, t);
+        if (allowSteer && Math.abs(lat) < laneHalf * 0.7) {
+          steerRight += (lat >= 0 ? -0.25 : 0.45) * (1 - t);
+        }
+      }
+    }
+  }
+  return { speedScale, steerRight: clamp(steerRight, -1.05, 1.05) };
+}
+
+function stepVehicleKinematics(actor, totalDtSec, vehicleId = null) {
   if (totalDtSec <= 0 || !actor.waypoints || actor.waypoints.length === 0) {
     actor.speed = 0;
     return false;
@@ -1208,16 +1358,28 @@ function stepVehicleKinematics(actor, totalDtSec) {
       break;
     }
 
+    const curFx = -Math.sin(actor.yaw);
+    const curFz = -Math.cos(actor.yaw);
+    const avoid = computeTrafficAvoidance(
+      actor.x,
+      actor.z,
+      curFx,
+      curFz,
+      vehicleId,
+      !(isFinal && dist < 3.0),
+      isFinal && dist < 3.0
+    );
+
     const targetYaw = Math.atan2(-dx, -dz);
     const turnDelta = Math.abs(angleDiff(actor.yaw, targetYaw));
     const onHighway = actor.z > 23.0 && wp.z > 23.0;
 
-    let desiredSpeed = onHighway ? 16.5 : 10.2;
+    let desiredSpeed = (onHighway ? 16.5 : 10.2) * avoid.speedScale;
     if (turnDelta > 0.35 && !isFinal) {
       desiredSpeed *= clamp(1 - turnDelta * 0.28, 0.42, 0.85);
     }
     if (isFinal && wp.stopAtEnd !== false) {
-      desiredSpeed = Math.min(desiredSpeed, clamp(dist * 3.6, 0.45, desiredSpeed));
+      desiredSpeed = Math.min(desiredSpeed, clamp(dist * 3.6, 0.45, desiredSpeed || 0.45));
     }
 
     actor.speed += (desiredSpeed - actor.speed) * (1 - Math.exp(-7.5 * dtSec));
@@ -1227,14 +1389,17 @@ function stepVehicleKinematics(actor, totalDtSec) {
     const stepDist = Math.min(dist, actor.speed * dtSec);
     const fwdX = -Math.sin(actor.yaw);
     const fwdZ = -Math.cos(actor.yaw);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
     const dirX = dx / Math.max(0.0001, dist);
     const dirZ = dz / Math.max(0.0001, dist);
     const turnBlend = turnDelta > 0.9 ? clamp((turnDelta - 0.9) / 1.2, 0, 0.75) : 0;
     const arrivalBlend = isFinal && dist < 1.2 ? clamp(1 - dist / 1.2, 0, 1) : 0;
     const directBlend = Math.max(turnBlend, arrivalBlend);
 
-    const moveX = fwdX * (1 - directBlend) + dirX * directBlend;
-    const moveZ = fwdZ * (1 - directBlend) + dirZ * directBlend;
+    const steerShift = avoid.steerRight * 0.48 * (1 - arrivalBlend);
+    const moveX = fwdX * (1 - directBlend) + dirX * directBlend + rightX * steerShift;
+    const moveZ = fwdZ * (1 - directBlend) + dirZ * directBlend + rightZ * steerShift;
     const norm = Math.hypot(moveX, moveZ) || 1;
 
     actor.x += (moveX / norm) * stepDist;
@@ -1246,6 +1411,7 @@ function stepVehicleKinematics(actor, totalDtSec) {
     }
     if (stepDist > 0.001) movedAny = true;
   }
+  updateFrameVehicleEntry(vehicleId, actor.x, actor.z, actor.yaw, actor.speed, !actor.waypoints || actor.waypoints.length === 0);
   return movedAny;
 }
 
@@ -1277,9 +1443,10 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
         car.serviceTask?.arrivedAtBay;
       const spots = baySpawn ? getServiceBaySpots(car.serviceTask.zoneId) : null;
       const baySpot = spots ? spots[(car.serviceTask.baySlotIndex || 0) % spots.length] : null;
-      const prevX = actor ? actor.x : (baySpot ? baySpot.x : homeBay.x);
-      const prevZ = actor ? actor.z : (baySpot ? baySpot.z : homeBay.z);
-      const prevYaw = actor ? actor.yaw : (baySpot ? baySpot.yaw : homeBay.yaw);
+      const gateSpawn = !actor && !baySpot && car.parkedAtHomeBay === false && !car.inCity && car.status === 'idle';
+      const prevX = actor ? actor.x : (baySpot ? baySpot.x : gateSpawn ? lay.entryX : homeBay.x);
+      const prevZ = actor ? actor.z : (baySpot ? baySpot.z : gateSpawn ? lay.laneZ : homeBay.z);
+      const prevYaw = actor ? actor.yaw : (baySpot ? baySpot.yaw : gateSpawn ? Math.PI : homeBay.yaw);
       if (actor) {
         scene.remove(actor.group);
         disposeObject3D(actor.group);
@@ -1379,7 +1546,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
         destZ = spots[idx].z;
         destYaw = spots[idx].yaw;
         nextKey = `bay:${car.serviceTask.zoneId}:${idx}`;
-        bayTarget = { nextKey, destX, destZ };
+        bayTarget = { nextKey, destX, destZ, destYaw };
       }
 
       if (actor.goalKey !== nextKey) {
@@ -1398,14 +1565,16 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
       }
     }
 
-    const isMoving = stepVehicleKinematics(actor, simDtSec);
+    const isMoving = stepVehicleKinematics(actor, simDtSec, `taxi:${car.id}`);
     if (
       bayTarget &&
       car.serviceTask &&
       !car.serviceTask.arrivedAtBay &&
       actor.goalKey === bayTarget.nextKey &&
       actor.waypoints.length === 0 &&
-      Math.hypot(actor.x - bayTarget.destX, actor.z - bayTarget.destZ) <= 0.45
+      actor.speed < 0.05 &&
+      Math.hypot(actor.x - bayTarget.destX, actor.z - bayTarget.destZ) <= 0.25 &&
+      Math.abs(angleDiff(actor.yaw, bayTarget.destYaw)) <= 0.12
     ) {
       markCarArrivedAtBay(car.id);
     }
@@ -1413,10 +1582,12 @@ function updateFleetActors(state, simDtSec, streetLightsOn) {
     car.parkedAtHomeBay = Boolean(
       car.status === 'idle' &&
       !car.inCity &&
+      !car.serviceTask &&
       actor.goalKey === `park:${i}` &&
       actor.waypoints.length === 0 &&
-      actor.speed < 0.08 &&
-      Math.hypot(actor.x - homeBay.x, actor.z - homeBay.z) <= 0.55
+      actor.speed < 0.05 &&
+      Math.hypot(actor.x - homeBay.x, actor.z - homeBay.z) <= 0.25 &&
+      Math.abs(angleDiff(actor.yaw, homeBay.yaw)) <= 0.12
     );
 
     actor.group.position.set(actor.x, 0.08, actor.z);
@@ -1501,7 +1672,7 @@ function updateSupplyDeliveries(state, simDtSec) {
     }
 
     if (actor.group.visible) {
-      stepVehicleKinematics(actor, simDtSec);
+      stepVehicleKinematics(actor, simDtSec, `deliv:${id}`);
       actor.group.position.set(actor.x, 0.08, actor.z);
       actor.group.rotation.y = actor.yaw;
     }
@@ -1630,6 +1801,16 @@ function collectCommercialDestinations(state) {
     }
   }
 
+  // Надувные зазывалы вдоль дороги повышают частоту заезда прохожих машин на АЗС и в магазины
+  const infl = getInflatableBonuses();
+  for (const d of list) {
+    if (d.kind === 'fuel' || d.kind === 'fuel_inspect') {
+      d.weight *= 1 + infl.fuelTrafficBonus;
+    } else if (d.kind === 'shop') {
+      d.weight *= 1 + infl.shopTrafficBonus;
+    }
+  }
+
   return list;
 }
 
@@ -1645,9 +1826,13 @@ const VISITOR_CAR_SPECS = [
 function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
   if (!scene || simDtSec <= 0) return;
 
+  const infl = getInflatableBonuses();
+  const hasInfl = infl.fuelTrafficBonus > 0 || infl.shopTrafficBonus > 0 || infl.cafeBonus > 0;
+  const maxVisitors = hasInfl ? 5 : 4;
+
   visitorSpawnAcc -= simDtSec;
-  if (visitorSpawnAcc <= 0 && commercialVisitors.length < 4) {
-    visitorSpawnAcc = 2.4 + Math.random() * 1.8;
+  if (visitorSpawnAcc <= 0 && commercialVisitors.length < maxVisitors) {
+    visitorSpawnAcc = (hasInfl ? 1.85 : 2.4) + Math.random() * 1.6;
     const occupied = new Set(commercialVisitors.map((v) => v.dest.key));
     const candidates = collectCommercialDestinations(state).filter((d) => !occupied.has(d.key));
     if (candidates.length > 0) {
@@ -1714,8 +1899,9 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn) {
 
   for (let i = commercialVisitors.length - 1; i >= 0; i -= 1) {
     const v = commercialVisitors[i];
+    if (!v._vid) v._vid = `vis:${i}:${Math.round(v.x * 10)}`;
     if (v.phase === 'arriving' || v.phase === 'departing') {
-      const moving = stepVehicleKinematics(v, simDtSec);
+      const moving = stepVehicleKinematics(v, simDtSec, v._vid);
       v.group.position.set(v.x, 0.08, v.z);
       v.group.rotation.y = v.yaw;
       for (const hl of v.headlights) hl.visible = streetLightsOn || moving;
@@ -2250,7 +2436,7 @@ function renderSceneDomMarkers(state = getState()) {
         const sh = getActiveShiftStatus(car.serviceTask.roleId);
         const reason = sh.isOnBreak
           ? `${getBreakReasonLabel(sh.breakKind).toUpperCase()} (${Math.ceil(sh.breakRemainingSec)}с)`
-          : L('ПОДМЕНИТЬ ВРУЧНУЮ', 'MANUAL SERVICE');
+          : getManualBayActionLabel(car, { uppercase: true });
         upsertMarker(
           `car:${car.id}`,
           'button',
@@ -2337,7 +2523,7 @@ function renderSceneDomMarkers(state = getState()) {
         );
       } else if (!driver.isPlayer && (isDriverOnActiveBreak(driver) || driver.pendingBreakKind)) {
         const brkLabel = getDriverBreakLabel(driver) || L('ОТДЫХ', 'RESTING');
-        const rem = driver.breakKind ? ` (${Math.ceil(driver.breakRemainingSec || 0)}с)` : '';
+        const rem = driver.breakKind && !/\d+с\)/.test(brkLabel) ? ` (${Math.ceil(driver.breakRemainingSec || 0)}с)` : '';
         const fullLbl = `${brkLabel.toUpperCase()}${rem}`;
         upsertMarker(
           `car:${car.id}`,
@@ -2724,6 +2910,7 @@ export function renderTerritoryFrame(realDtSec) {
   }
 
   if (simDt > 0 || sceneDirty) {
+    if (simDt > 0) rebuildFrameVehicles(state);
     updateFleetActors(state, simDt, light.streetLights);
     updateSupplyDeliveries(state, simDt);
     tickCommercialVisitors(state, simDt, light.streetLights);
@@ -2771,12 +2958,55 @@ export function renderTerritoryFrame(realDtSec) {
       ca.dustMesh.scale.setScalar(0.65 + dp * 0.9);
       ca.dustMesh.rotation.y += simDt * 1.6;
     }
-    for (const tv of ambientTraffic) {
-      const dist = tv.speed * simDt;
+    for (const ia of inflatableAnimators) {
+      const t = animClock * 4.2 + ia.phase;
+      if (ia.segs[0]) {
+        ia.segs[0].rotation.z = Math.sin(t) * 0.16;
+        ia.segs[0].rotation.x = Math.cos(t * 0.85) * 0.12;
+      }
+      if (ia.segs[1]) {
+        ia.segs[1].rotation.z = Math.sin(t + 1.1) * 0.24;
+        ia.segs[1].rotation.x = Math.cos(t * 1.15 + 0.7) * 0.18;
+      }
+      if (ia.segs[2]) {
+        ia.segs[2].rotation.z = Math.sin(t + 2.2) * 0.28;
+        ia.segs[2].rotation.x = Math.cos(t * 1.4 + 1.3) * 0.22;
+      }
+      if (ia.leftArm) {
+        ia.leftArm.rotation.z = 0.65 + Math.sin(t * 1.9 + 0.4) * 0.75;
+        ia.leftArm.rotation.x = Math.cos(t * 1.4) * 0.35;
+      }
+      if (ia.rightArm) {
+        ia.rightArm.rotation.z = -0.65 - Math.sin(t * 1.85 + 1.7) * 0.75;
+        ia.rightArm.rotation.x = Math.sin(t * 1.35) * 0.35;
+      }
+    }
+    for (let i = 0; i < ambientTraffic.length; i += 1) {
+      const tv = ambientTraffic[i];
+      const av = computeTrafficAvoidance(
+        tv.x,
+        tv.z + (tv.latOffset || 0),
+        tv.dir > 0 ? 1 : -1,
+        0,
+        `amb:${i}`,
+        true,
+        true
+      );
+      const targetSpd = tv.speed * av.speedScale;
+      tv.curSpeed = (tv.curSpeed ?? tv.speed) + (targetSpd - (tv.curSpeed ?? tv.speed)) * (1 - Math.exp(-7 * simDt));
+      const targetLat = clamp(av.steerRight * (tv.dir > 0 ? 1 : -1) * 0.75, -0.85, 0.85);
+      tv.latOffset = (tv.latOffset || 0) + (targetLat - (tv.latOffset || 0)) * (1 - Math.exp(-6 * simDt));
+      const dist = tv.curSpeed * simDt;
       tv.x += tv.dir * dist;
-      if (tv.dir > 0 && tv.x > 88) tv.x = -88;
-      if (tv.dir < 0 && tv.x < -88) tv.x = 88;
-      tv.group.position.set(tv.x, 0.08, tv.z);
+      if (tv.dir > 0 && tv.x > 88) {
+        tv.x = -88;
+        tv.latOffset = 0;
+      }
+      if (tv.dir < 0 && tv.x < -88) {
+        tv.x = 88;
+        tv.latOffset = 0;
+      }
+      tv.group.position.set(tv.x, 0.08, tv.z + tv.latOffset);
       tv.group.rotation.y = tv.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
       for (const w of tv.wheels) w.rotation.x -= dist / 0.23;
       for (const hl of tv.headlights) hl.visible = light.streetLights;

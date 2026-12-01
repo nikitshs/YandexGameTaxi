@@ -106,6 +106,9 @@ export function zoneSvg(zoneId, size = 18) {
     case 'station_kiosk': return svgIcon('clock', size);
     case 'business_lounge': return svgIcon('diamond', size);
     case 'heli_vip_pad': return svgIcon('radar', size);
+    case 'inflatable_fuel': return svgIcon('fuel', size);
+    case 'inflatable_shop': return svgIcon('megaphone', size);
+    case 'inflatable_cafe': return svgIcon('coffee', size);
     default: return svgIcon('building', size);
   }
 }

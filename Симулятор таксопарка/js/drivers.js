@@ -390,7 +390,7 @@ function isDriverCarStoppedAtParkingSpot(drv, state) {
   }
   const car = getCarById(drv.assignedCarId);
   if (!car) return true;
-  return Boolean(car.status === 'idle' && !car.inCity && car.parkedAtHomeBay);
+  return Boolean(car.status === 'idle' && !car.inCity && !car.serviceTask && car.parkedAtHomeBay === true);
 }
 
 export function getMaxConcurrentDriverBreaks(totalDrivers = getState().drivers.length) {
@@ -460,7 +460,7 @@ export function tickDrivers(dtSec, dtGameHours) {
   const inLunchWindow = (hourFloat >= 12.5 && hourFloat <= 15.0) || (hourFloat >= 0.5 && hourFloat <= 3.0);
 
   // В свёрнутом городе машины доезжают до парковочного места по таймеру
-  if (isBg) {
+  if (isBg && state.runtime.simCityId !== state.activeCityId) {
     for (const c of state.cars) {
       if (c.status === 'idle' && !c.inCity && !c.parkedAtHomeBay) {
         c.bgParkArriveSec = (c.bgParkArriveSec ?? 2.2) - dtSec;

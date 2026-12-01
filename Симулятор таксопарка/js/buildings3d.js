@@ -449,39 +449,48 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
 
 export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
   const isAcrossFuel = slotCfg.slotType === 'across_road';
-  const padW = isAcrossFuel ? 16.0 : 6.4;
-  const padD = isAcrossFuel ? 10.2 : 5.4;
+  const isInflatable = slotCfg.slotType === 'inflatable';
+  const padW = isAcrossFuel ? 16.0 : isInflatable ? 2.6 : 6.4;
+  const padD = isAcrossFuel ? 10.2 : isInflatable ? 2.6 : 5.4;
   const g = new THREE.Group();
   g.position.set(slotCfg.x, 0, slotCfg.z);
   g.rotation.y = slotCfg.yaw || 0;
 
   addBox(g, padW, 0.1, padD, '#363d47', 0, 0, 0, { castShadow: false });
-  addGroundPlane(g, padW - 0.8, padD - 0.8, '#262b33', 0, 0.11, 0);
-  addGroundPlane(g, isAcrossFuel ? 5.2 : 2.8, 0.28, '#10b981', 0, 0.12, 0);
-  addGroundPlane(g, 0.28, isAcrossFuel ? 4.2 : 2.8, '#10b981', 0, 0.12, 0);
+  addGroundPlane(g, padW - 0.5, padD - 0.5, '#262b33', 0, 0.11, 0);
+  if (isInflatable) {
+    const ring = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#10b981'));
+    ring.scale.set(0.65, 0.16, 0.65);
+    ring.position.set(0, 0.18, 0);
+    g.add(ring);
+    addSignBoard(g, L('+ ЗАЗЫВАЛА', '+ AIR DANCER'), 2.5, 0.48, '#0f172a', '#ffb800', 0, 1.05, 0, 0, ctx);
+  } else {
+    addGroundPlane(g, isAcrossFuel ? 5.2 : 2.8, 0.28, '#10b981', 0, 0.12, 0);
+    addGroundPlane(g, 0.28, isAcrossFuel ? 4.2 : 2.8, '#10b981', 0, 0.12, 0);
 
-  const cX = padW * 0.5 - 0.5;
-  const cZ = padD * 0.5 - 0.5;
-  for (const [cx, cz] of [[-cX, -cZ], [cX, -cZ], [-cX, cZ], [cX, cZ]]) {
-    addBox(g, 0.34, 0.55, 0.34, '#ffb800', cx, 0.1, cz);
+    const cX = padW * 0.5 - 0.5;
+    const cZ = padD * 0.5 - 0.5;
+    for (const [cx, cz] of [[-cX, -cZ], [cX, -cZ], [-cX, cZ], [cX, cZ]]) {
+      addBox(g, 0.34, 0.55, 0.34, '#ffb800', cx, 0.1, cz);
+    }
+    addSignBoard(
+      g,
+      isAcrossFuel
+        ? L('+ ПОСТРОИТЬ БОЛЬШУЮ АЗС У ТРАССЫ', '+ BUILD GRAND HIGHWAY FUEL PLAZA')
+        : slotCfg.slotType === 'roadside'
+          ? L('+ ПРИДОРОЖНЫЙ СЛОТ', '+ ROADSIDE SLOT')
+          : L('+ СЛОТ ЗАСТРОЙКИ', '+ BUILD SLOT'),
+      isAcrossFuel ? 6.8 : 3.8,
+      isAcrossFuel ? 0.78 : 0.58,
+      '#052e16',
+      '#34d399',
+      0,
+      isAcrossFuel ? 1.85 : 1.35,
+      0,
+      0,
+      ctx
+    );
   }
-  addSignBoard(
-    g,
-    isAcrossFuel
-      ? L('+ ПОСТРОИТЬ БОЛЬШУЮ АЗС У ТРАССЫ', '+ BUILD GRAND HIGHWAY FUEL PLAZA')
-      : slotCfg.slotType === 'roadside'
-        ? L('+ ПРИДОРОЖНЫЙ СЛОТ', '+ ROADSIDE SLOT')
-        : L('+ СЛОТ ЗАСТРОЙКИ', '+ BUILD SLOT'),
-    isAcrossFuel ? 6.8 : 3.8,
-    isAcrossFuel ? 0.78 : 0.58,
-    '#052e16',
-    '#34d399',
-    0,
-    isAcrossFuel ? 1.85 : 1.35,
-    0,
-    0,
-    ctx
-  );
 
   registerPickBox(
     g,
@@ -492,7 +501,9 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
       title: L(slotCfg.ru, slotCfg.en),
       sub: isAcrossFuel
         ? L('Участок под большую АЗС на другой стороне дороги — нажмите для постройки', 'Across-highway fuel station plot — click to build')
-        : L('Свободная площадка — нажмите для выбора здания', 'Empty slot — click to build'),
+        : isInflatable
+          ? L('Обочина под надувную фигуру-зазывалу — нажмите для установки', 'Roadside promo spot — click to install inflatable dancer')
+          : L('Свободная площадка — нажмите для выбора здания', 'Empty slot — click to build'),
       bounds: { cx: slotCfg.x, cz: slotCfg.z, w: padW + 0.4, d: padD + 0.4 }
     },
     padW,
@@ -503,7 +514,77 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx) {
   parent.add(g);
 }
 
-// --- ИНДИВИДУАЛЬНАЯ 3D-АРХИТЕКТУРА ВСЕХ 16 ЗДАНИЙ ---
+function buildInflatableFigureMesh(parent, x, z, mainHex, accentHex, scale = 1.0, ctx) {
+  const figRoot = new THREE.Group();
+  figRoot.position.set(x, 0.48, z);
+  figRoot.scale.setScalar(scale);
+
+  // Воздуходувка под фигурой
+  const blower = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#1e293b'));
+  blower.scale.set(0.46, 0.42, 0.46);
+  blower.position.set(0, -0.18, 0);
+  figRoot.add(blower);
+
+  const segHeights = [1.15, 1.1, 1.05];
+  const segs = [];
+  let curParent = figRoot;
+
+  for (let i = 0; i < segHeights.length; i += 1) {
+    const h = segHeights[i];
+    const pivot = new THREE.Group();
+    pivot.position.set(0, i === 0 ? 0.02 : segHeights[i - 1], 0);
+    const bodyCol = i === 1 ? accentHex : mainHex;
+    const cyl = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat(bodyCol));
+    const r = 0.31 - i * 0.025;
+    cyl.scale.set(r, h, r);
+    cyl.position.set(0, h * 0.5, 0);
+    cyl.castShadow = true;
+    pivot.add(cyl);
+    curParent.add(pivot);
+    segs.push(pivot);
+    curParent = pivot;
+  }
+
+  // Голова, глаза, улыбка и пучок волос на верхнем сегменте
+  const head = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat(mainHex));
+  head.scale.set(0.28, 0.62, 0.28);
+  head.position.set(0, 1.32, 0);
+  curParent.add(head);
+  addBox(curParent, 0.08, 0.1, 0.06, '#0f172a', -0.1, 1.34, 0.26, { castShadow: false });
+  addBox(curParent, 0.08, 0.1, 0.06, '#0f172a', 0.1, 1.34, 0.26, { castShadow: false });
+  addBox(curParent, 0.22, 0.06, 0.06, '#0f172a', 0, 1.18, 0.26, { castShadow: false });
+  for (const hx of [-0.12, 0, 0.12]) {
+    addBox(curParent, 0.07, 0.34, 0.07, accentHex, hx, 1.62, 0, { castShadow: false });
+  }
+
+  // Машущие рукава-руки
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.26, 0.92, 0);
+  const armCylL = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat(accentHex));
+  armCylL.scale.set(0.11, 1.15, 0.11);
+  armCylL.position.set(0, 0.52, 0);
+  leftArm.add(armCylL);
+  curParent.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.26, 0.92, 0);
+  const armCylR = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat(accentHex));
+  armCylR.scale.set(0.11, 1.15, 0.11);
+  armCylR.position.set(0, 0.52, 0);
+  rightArm.add(armCylR);
+  curParent.add(rightArm);
+
+  parent.add(figRoot);
+  ctx.inflatableAnimators?.push({
+    root: figRoot,
+    segs,
+    leftArm,
+    rightArm,
+    phase: Math.random() * Math.PI * 2
+  });
+}
+
+// --- ИНДИВИДУАЛЬНАЯ 3D-АРХИТЕКТУРА ВСЕХ ЗДАНИЙ ---
 
 export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorkerAvail, pickTargets, ctx) {
   const cityCfg = getCurrentCityConfig();
@@ -515,11 +596,12 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   const cfg = CONFIG.ZONES[zoneId];
   const title = L(cfg.ru, cfg.en);
   const sub = `${L('Уровень', 'Level')} ${level}/${cfg.maxLevel}`;
-  let w = zoneId === 'roadside_fuel' ? 16.8 : 6.6;
-  let d = zoneId === 'roadside_fuel' ? 11.4 : 5.4;
+  const isInflatable = zoneId.startsWith('inflatable_');
+  let w = zoneId === 'roadside_fuel' ? 16.8 : isInflatable ? 2.6 : 6.6;
+  let d = zoneId === 'roadside_fuel' ? 11.4 : isInflatable ? 2.6 : 5.4;
 
   // Бетонная отмостка основания для всех зданий
-  if (zoneId !== 'roadside_fuel') {
+  if (zoneId !== 'roadside_fuel' && !isInflatable) {
     addBox(g, 6.8, 0.1, 5.6, activeBuildPalette.isWorn ? '#3b3a36' : '#262b34', 0, 0, 0, { castShadow: false });
   }
 
@@ -920,6 +1002,34 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       ctx.spinningBeacons?.push({ beacon: rotor, speed: 9.2 });
 
       addSignBoard(g, 'VIP HELIPAD • SKY TAXI', 5.0, 0.62, '#090d16', '#22d3ee', 0, padY - 0.35, 2.25, 0, ctx);
+      break;
+    }
+
+    case 'inflatable_fuel':
+    case 'inflatable_shop':
+    case 'inflatable_cafe': {
+      addBox(g, 2.5, 0.12, 2.5, '#1e2430', 0, 0, 0, { castShadow: false });
+      const signText =
+        zoneId === 'inflatable_fuel'
+          ? L('АЗС 24/7 →', 'FUEL 24/7 →')
+          : zoneId === 'inflatable_shop'
+            ? L('МАРКЕТ • ЕДА', 'MARKET • FOOD')
+            : L('КАФЕ • ТАКСИ', 'CAFE • TAXI');
+      addBox(g, 2.2, 0.14, 0.55, cfg.themeColor, 0, 0.12, 0.9, { castShadow: false });
+      addSignBoard(g, signText, 2.35, 0.52, '#0f172a', cfg.themeColor, 0, 1.05, 0.95, 0, ctx);
+      if (level >= 2) {
+        addBox(g, 0.35, 0.22, 0.35, '#0f172a', -0.95, 0.12, 0.9);
+        addBox(g, 0.35, 0.22, 0.35, '#0f172a', 0.95, 0.12, 0.9);
+        addBox(g, 0.24, 0.12, 0.24, '#fef9c3', -0.95, 0.34, 0.9, { castShadow: false });
+        addBox(g, 0.24, 0.12, 0.24, '#fef9c3', 0.95, 0.34, 0.9, { castShadow: false });
+      }
+      const figScale = level === 1 ? 0.95 : level === 2 ? 1.12 : 1.18;
+      if (level >= 3) {
+        buildInflatableFigureMesh(g, -0.52, -0.25, cfg.themeColor, cfg.accentColor, figScale, ctx);
+        buildInflatableFigureMesh(g, 0.58, -0.25, cfg.accentColor, cfg.themeColor, 0.92, ctx);
+      } else {
+        buildInflatableFigureMesh(g, 0, -0.2, cfg.themeColor, cfg.accentColor, figScale, ctx);
+      }
       break;
     }
 
