@@ -508,7 +508,7 @@ export const CONFIG = Object.freeze({
       descEn: 'Western compound wing with dedicated road (3 spacious courtyard slots).',
       cost: 175000,
       slotType: 'courtyard',
-      bounds: { cx: -39.0, cz: -5.5, w: 13.4, d: 33.4 },
+      bounds: { cx: -39.0, cz: -5.5, w: 11.4, d: 33.4 },
       slotIds: ['slot_wi_1', 'slot_wi_2', 'slot_wi_3']
     },
     east_industrial: {
@@ -519,7 +519,7 @@ export const CONFIG = Object.freeze({
       descEn: 'Eastern service compound wing (2 large courtyard slots).',
       cost: 210000,
       slotType: 'courtyard',
-      bounds: { cx: 39.0, cz: -5.5, w: 13.4, d: 33.4 },
+      bounds: { cx: 39.0, cz: -5.5, w: 11.4, d: 33.4 },
       slotIds: ['slot_ei_1', 'slot_ei_2']
     }
   }),
@@ -539,17 +539,17 @@ export const CONFIG = Object.freeze({
     slot_ei_1: { id: 'slot_ei_1', sectorId: 'east_industrial', slotType: 'courtyard', lotCost: 40000, x: 39.2, z: -13.2, yaw: -Math.PI / 2, ru: 'Восточный проезд #1', en: 'East Yard #1' },
     slot_ei_2: { id: 'slot_ei_2', sectorId: 'east_industrial', slotType: 'courtyard', lotCost: 44000, x: 39.2, z: 1.8, yaw: -Math.PI / 2, ru: 'Восточный проезд #2', en: 'East Yard #2' },
     // Уличные кварталы мини-города (разбросаны вдоль внешних проспектов)
-    slot_city_nw: { id: 'slot_city_nw', sectorId: 'west_industrial', slotType: 'street', lotCost: 62000, x: -59.5, z: -24.0, yaw: Math.PI / 2, ru: 'Западный пр-т · Север', en: 'West Ave North' },
-    slot_city_sw: { id: 'slot_city_sw', sectorId: 'west_industrial', slotType: 'street', lotCost: 68000, x: -59.5, z: 11.0, yaw: Math.PI / 2, ru: 'Западный пр-т · Юг', en: 'West Ave South' },
-    slot_city_ne: { id: 'slot_city_ne', sectorId: 'east_industrial', slotType: 'street', lotCost: 65000, x: 59.5, z: -24.0, yaw: -Math.PI / 2, ru: 'Восточный пр-т · Север', en: 'East Ave North' },
-    slot_city_se: { id: 'slot_city_se', sectorId: 'east_industrial', slotType: 'street', lotCost: 72000, x: 59.5, z: 11.0, yaw: -Math.PI / 2, ru: 'Восточный пр-т · Юг', en: 'East Ave South' },
-    slot_city_n1: { id: 'slot_city_n1', sectorId: 'north_courtyard', slotType: 'street', lotCost: 78000, x: -18.0, z: -47.5, yaw: 0, ru: 'Северный бульвар #1', en: 'North Blvd #1' },
-    slot_city_n2: { id: 'slot_city_n2', sectorId: 'north_courtyard', slotType: 'street', lotCost: 85000, x: 18.0, z: -47.5, yaw: 0, ru: 'Северный бульвар #2', en: 'North Blvd #2' },
+    slot_city_nw: { id: 'slot_city_nw', sectorId: 'west_industrial', slotType: 'street', lotCost: 62000, x: -60.6, z: -24.0, yaw: Math.PI / 2, ru: 'Западный пр-т · Север', en: 'West Ave North' },
+    slot_city_sw: { id: 'slot_city_sw', sectorId: 'west_industrial', slotType: 'street', lotCost: 68000, x: -60.6, z: 11.0, yaw: Math.PI / 2, ru: 'Западный пр-т · Юг', en: 'West Ave South' },
+    slot_city_ne: { id: 'slot_city_ne', sectorId: 'east_industrial', slotType: 'street', lotCost: 65000, x: 60.6, z: -24.0, yaw: -Math.PI / 2, ru: 'Восточный пр-т · Север', en: 'East Ave North' },
+    slot_city_se: { id: 'slot_city_se', sectorId: 'east_industrial', slotType: 'street', lotCost: 72000, x: 60.6, z: 11.0, yaw: -Math.PI / 2, ru: 'Восточный пр-т · Юг', en: 'East Ave South' },
+    slot_city_n1: { id: 'slot_city_n1', sectorId: 'north_courtyard', slotType: 'street', lotCost: 78000, x: -18.0, z: -50.4, yaw: 0, ru: 'Северный бульвар #1', en: 'North Blvd #1' },
+    slot_city_n2: { id: 'slot_city_n2', sectorId: 'north_courtyard', slotType: 'street', lotCost: 85000, x: 18.0, z: -50.4, yaw: 0, ru: 'Северный бульвар #2', en: 'North Blvd #2' },
     // Через дорогу и вдоль обочин
     slot_across_fuel: { id: 'slot_across_fuel', sectorId: null, slotType: 'across_road', lotCost: 0, x: 18.0, z: 41.5, yaw: Math.PI, ru: 'АЗС через дорогу', en: 'Across-Highway Fuel' },
-    slot_infl_west: { id: 'slot_infl_west', sectorId: null, slotType: 'inflatable', lotCost: 0, x: -15.2, z: 22.6, yaw: 0, ru: 'Зазывала Запад', en: 'West Promo Spot' },
-    slot_infl_east: { id: 'slot_infl_east', sectorId: null, slotType: 'inflatable', lotCost: 0, x: 15.2, z: 22.6, yaw: 0, ru: 'Зазывала Восток', en: 'East Promo Spot' },
-    slot_infl_across: { id: 'slot_infl_across', sectorId: null, slotType: 'inflatable', lotCost: 0, x: 7.4, z: 34.2, yaw: Math.PI, ru: 'Зазывала у АЗС', en: 'Fuel Promo Spot' }
+    slot_infl_west: { id: 'slot_infl_west', sectorId: null, slotType: 'inflatable', lotCost: 0, x: -14.8, z: 19.8, yaw: 0, ru: 'Зазывала Запад', en: 'West Promo Spot' },
+    slot_infl_east: { id: 'slot_infl_east', sectorId: null, slotType: 'inflatable', lotCost: 0, x: 14.8, z: 19.8, yaw: 0, ru: 'Зазывала Восток', en: 'East Promo Spot' },
+    slot_infl_across: { id: 'slot_infl_across', sectorId: null, slotType: 'inflatable', lotCost: 0, x: 7.4, z: 36.6, yaw: Math.PI, ru: 'Зазывала у АЗС', en: 'Fuel Promo Spot' }
   }),
 
   PLOT_OPS: Object.freeze({

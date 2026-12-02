@@ -185,7 +185,7 @@ export function addGroundPlane(parent, w, d, hex, x, y, z, ry = 0) {
 
 export function addRoadArrow(parent, x, z, yaw = 0, hex = '#ffb800') {
   const grp = new THREE.Group();
-  grp.position.set(x, 0.035, z);
+  grp.position.set(x, 0.095, z);
   grp.rotation.y = yaw;
   addGroundPlane(grp, 0.34, 1.5, hex, 0, 0, 0.25);
   const tip = new THREE.Mesh(SHARED_GEOS.UNIT_CONE_ARROW, getLambertMat(hex));
@@ -436,21 +436,27 @@ function addRoofHvac(g, x, y, z) {
 }
 
 // Карман гостевой парковки перед зданиями (размеченные места + тротуар + бордюр + знак P)
-export function addShopParkingPocket(grp, localZ = 4.4, bays = 2) {
-  const pocketW = Math.min(5.8, bays * 2.85 + 0.4);
-  addBox(grp, pocketW + 0.32, 0.075, 4.3, '#475569', 0, 0.005, localZ, { castShadow: false });
-  addBox(grp, pocketW, 0.085, 4.15, '#1b1f26', 0, 0.01, localZ, { castShadow: false });
-  addGroundPlane(grp, 1.65, 1.9, '#64748b', 0, 0.094, localZ - 2.25); // тротуар ко входу
+export function addShopParkingPocket(grp, localZ = 4.75, bays = 2, pocketD = 3.8) {
+  const pocketW = Math.min(5.5, bays * 2.75);
+  const curbD = pocketD + 0.14;
+  addBox(grp, pocketW + 0.28, 0.072, curbD, '#475569', 0, 0.005, localZ, { castShadow: false });
+  addBox(grp, pocketW, 0.074, pocketD, '#1b1f26', 0, 0.008, localZ, { castShadow: false });
+  // Дорожка от парковки ко входу (поверх асфальта кармана, стыкуется с отмосткой здания)
+  addGroundPlane(grp, 1.65, 1.4, '#64748b', 0, 0.090, localZ - pocketD * 0.5 - 0.1);
+  const stripeLen = Math.max(1.8, pocketD - 0.7);
+  const stopZ = localZ - pocketD * 0.36;
   for (let i = 0; i < bays; i += 1) {
-    const bx = (i - (bays - 1) * 0.5) * 2.75;
-    addGroundPlane(grp, 0.1, 3.15, '#f8fafc', bx - 1.24, 0.096, localZ);
-    addGroundPlane(grp, 0.1, 3.15, '#f8fafc', bx + 1.24, 0.096, localZ);
-    addBox(grp, 1.75, 0.11, 0.16, '#ffb800', bx, 0.08, localZ - 1.42, { castShadow: false });
+    const bx = (i - (bays - 1) * 0.5) * 2.65;
+    addGroundPlane(grp, 0.1, stripeLen, '#f8fafc', bx - 1.18, 0.088, localZ);
+    addGroundPlane(grp, 0.1, stripeLen, '#f8fafc', bx + 1.18, 0.088, localZ);
+    addBox(grp, 1.65, 0.09, 0.14, '#ffb800', bx, 0.080, stopZ, { castShadow: false });
   }
   // Знак парковки P на краю кармана
-  addBox(grp, 0.08, 1.55, 0.08, '#94a3b8', -pocketW * 0.5 + 0.2, 0.08, localZ - 1.55, { castShadow: false });
-  addBox(grp, 0.48, 0.48, 0.07, '#2563eb', -pocketW * 0.5 + 0.2, 1.55, localZ - 1.55, { castShadow: false });
-  addBox(grp, 0.22, 0.28, 0.09, '#f8fafc', -pocketW * 0.5 + 0.2, 1.66, localZ - 1.55, { castShadow: false });
+  const signX = -pocketW * 0.5 + 0.22;
+  const signZ = localZ - pocketD * 0.42;
+  addBox(grp, 0.08, 1.55, 0.08, '#94a3b8', signX, 0.08, signZ, { castShadow: false });
+  addBox(grp, 0.48, 0.48, 0.07, '#2563eb', signX, 1.55, signZ, { castShadow: false });
+  addBox(grp, 0.22, 0.28, 0.09, '#f8fafc', signX, 1.66, signZ, { castShadow: false });
 }
 
 // Благоустройство территории вокруг любого участка: отмостка, парковка, подъезд, фонарь, скамейка, клумбы и техблок
@@ -466,20 +472,25 @@ function addBuildingSiteGrounds(g, slotCfg, opts = {}) {
   addBox(g, 7.36, 0.07, 5.86, trimColor, 0, 0, 0, { castShadow: false });
   addGroundPlane(g, 6.4, 1.25, walkColor, 0, 0.105, 2.25);
 
-  if (slotCfg.slotType === 'roadside' || slotCfg.slotType === 'street') {
-    addShopParkingPocket(g, 4.4, 2);
-    const apronD = slotCfg.slotType === 'street' ? 3.2 : 2.6;
-    const apronZ = slotCfg.slotType === 'street' ? 7.15 : 6.9;
-    addBox(g, 5.6, 0.075, apronD, '#1b1f26', 0, 0.008, apronZ, { castShadow: false });
+  if (slotCfg.slotType === 'roadside') {
+    addShopParkingPocket(g, 4.45, 2, 3.2);
+    // Асфальтовый выезд до кромки шоссе (Z = 23.2, без заезда на проезжую часть)
+    addBox(g, 5.5, 0.073, 0.8, '#1b1f26', 0, 0.004, 6.0, { castShadow: false });
+  } else if (slotCfg.slotType === 'street') {
+    addShopParkingPocket(g, 4.75, 2, 3.8);
+    // Точный асфальтовый выезд до кромки проспекта (51.4 по X, -41.4 по Z)
+    const roadDist = Math.abs(slotCfg.x) > 50 ? 9.2 : 9.0;
+    const apronD = Math.max(0.8, roadDist - 6.5);
+    const apronZ = (6.5 + roadDist) * 0.5;
+    addBox(g, 5.5, 0.073, apronD, '#1b1f26', 0, 0.004, apronZ, { castShadow: false });
   } else {
-    // Компактный парковочный карман и заезд со внутреннего проезда для дворовых слотов
-    addBox(g, 5.4, 0.08, 2.35, '#1b1f26', 0, 0.008, 3.35, { castShadow: false });
+    // Компактный парковочный карман и стык со внутренним проездом для дворовых слотов
+    addBox(g, 5.4, 0.078, 1.55, '#1b1f26', 0, 0.008, 3.625, { castShadow: false });
     for (const bx of [-1.35, 1.35]) {
-      addGroundPlane(g, 0.09, 1.9, '#e2e8f0', bx - 1.0, 0.092, 3.35);
-      addGroundPlane(g, 0.09, 1.9, '#e2e8f0', bx + 1.0, 0.092, 3.35);
-      addBox(g, 1.4, 0.1, 0.14, '#ffb800', bx, 0.08, 2.45, { castShadow: false });
+      addGroundPlane(g, 0.09, 1.25, '#e2e8f0', bx - 1.0, 0.092, 3.625);
+      addGroundPlane(g, 0.09, 1.25, '#e2e8f0', bx + 1.0, 0.092, 3.625);
+      addBox(g, 1.4, 0.09, 0.14, '#ffb800', bx, 0.08, 2.98, { castShadow: false });
     }
-    addBox(g, 4.2, 0.072, 1.4, '#1b1f26', 0, 0.006, 4.85, { castShadow: false });
   }
 
   // Живые детали вокруг здания: фонарь, клумбы, скамейка, урна и внешний блок кондиционера
@@ -1619,14 +1630,14 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   const canopyLvl = Math.max(1, state.zones.parking_canopy?.level || 1);
   const palCanopy = getVisualTierPalette(tier, canopyLvl);
   const baysCount = CONFIG.ZONES.parking_canopy.baysByLevel[canopyLvl] || 3;
-  const frontSpanW = canopyLvl === 1 ? 9.6 : canopyLvl <= 3 ? 17.8 : 23.0;
+  const frontSpanW = canopyLvl === 1 ? 9.6 : canopyLvl <= 3 ? 17.8 : 21.4;
   const frontCenterX = canopyLvl === 1 ? -4.0 : 0.0;
   const frontPillarXs =
     canopyLvl === 1
       ? [-8.4, -5.5, -2.5, 0.5]
       : canopyLvl <= 3
         ? [-8.4, -2.8, 2.8, 8.4]
-        : [-11.0, -5.5, 0.0, 5.5, 11.0];
+        : [-10.2, -5.1, 0.0, 5.1, 10.2];
 
   const canopyGrp = new THREE.Group();
   canopyGrp.position.set(dCanopy.dx, 0, dCanopy.dz);
@@ -1706,7 +1717,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   activeBuildPalette = getVisualTierPalette(tier, fuelLvl);
   const fuelGrp = new THREE.Group();
   fuelGrp.position.set(dFuel.dx, 0, dFuel.dz);
-  addBox(fuelGrp, 10.2, 0.08, 12.2, activeBuildPalette.isWorn ? '#363430' : '#1c2028', -19.5, 0.06, -6.0, { castShadow: false });
+  addBox(fuelGrp, 10.2, 0.075, 10.6, activeBuildPalette.isWorn ? '#363430' : '#1c2028', -19.5, 0.005, -6.35, { castShadow: false });
   addArchitecturalBlock(
     fuelGrp,
     fuelLvl >= 2 ? 3.4 : 2.2,
@@ -1786,7 +1797,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   activeBuildPalette = getVisualTierPalette(tier, washLvl);
   const washGrp = new THREE.Group();
   washGrp.position.set(dWash.dx, 0, dWash.dz);
-  addBox(washGrp, 9.2, 0.08, 8.0, activeBuildPalette.isWorn ? '#363430' : '#1c232d', 19.5, 0.06, 1.0, { castShadow: false });
+  addBox(washGrp, 9.2, 0.075, 7.2, activeBuildPalette.isWorn ? '#363430' : '#1c232d', 19.5, 0.005, 0.8, { castShadow: false });
 
   if (washLvl === 1) {
     addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 16.4, 0.1, 1.0);
@@ -1837,7 +1848,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   activeBuildPalette = getVisualTierPalette(tier, wsLvl);
   const wsGrp = new THREE.Group();
   wsGrp.position.set(dWs.dx, 0, dWs.dz);
-  addBox(wsGrp, 10.2, 0.08, 8.2, activeBuildPalette.isWorn ? '#363430' : '#1d2129', 18.5, 0.06, -10.5, { castShadow: false });
+  addBox(wsGrp, 10.2, 0.075, 7.4, activeBuildPalette.isWorn ? '#363430' : '#1d2129', 18.5, 0.005, -10.9, { castShadow: false });
 
   if (wsLvl === 1) {
     addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 15.6, 0.1, -10.5);

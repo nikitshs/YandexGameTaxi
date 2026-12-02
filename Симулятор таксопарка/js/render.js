@@ -113,6 +113,7 @@ let hoverHighlightMesh = null;
 let carHoverHighlightRig = null;
 let carSelectedHighlightRig = null;
 let zonesSignature = '';
+let lastStreetCutoutSig = '';
 let zonesDirty = true;
 
 const taxiActors = new Map();
@@ -621,7 +622,7 @@ export function getCompoundFenceRegions(state = getState(), cityCfg = getCurrent
     const wiBounds = getSectorBounds(CONFIG.LAND_SECTORS.west_industrial, cityCfg);
     regions.push({
       id: 'west',
-      minX: -46.0,
+      minX: -44.8,
       maxX: baseW,
       minZ: Math.min(baseN, wiBounds.cz - wiBounds.d * 0.5 - 0.3),
       maxZ: Math.max(frontZ, wiBounds.cz + wiBounds.d * 0.5 + 0.3)
@@ -632,7 +633,7 @@ export function getCompoundFenceRegions(state = getState(), cityCfg = getCurrent
     regions.push({
       id: 'east',
       minX: baseE,
-      maxX: 46.0,
+      maxX: 44.8,
       minZ: Math.min(baseN, eiBounds.cz - eiBounds.d * 0.5 - 0.3),
       maxZ: Math.max(frontZ, eiBounds.cz + eiBounds.d * 0.5 + 0.3)
     });
@@ -1709,8 +1710,8 @@ function getAmbientRoadsideShopsForCity(cityCfg = getCurrentCityConfig()) {
   const x1 = fuelRight ? -24.0 : 24.0;
   const x2 = fuelRight ? 38.5 : -38.5;
   return [
-    { id: 'amb_shop_1', x: x1, z: 40.6, yaw: Math.PI, ...pair[0] },
-    { id: 'amb_shop_2', x: x2, z: 40.6, yaw: Math.PI, ...pair[1] }
+    { id: 'amb_shop_1', x: x1, z: 41.6, yaw: Math.PI, ...pair[0] },
+    { id: 'amb_shop_2', x: x2, z: 41.6, yaw: Math.PI, ...pair[1] }
   ];
 }
 
@@ -1720,9 +1721,9 @@ function buildAmbientRoadsideShop3D(parent, shopSpec) {
   g.rotation.y = shopSpec.yaw || Math.PI;
 
   addBox(g, 7.2, 0.1, 5.4, '#272c35', 0, 0, 0, { castShadow: false });
-  addShopParkingPocket(g, 4.4, 2); // Парковка у магазина на 2 авто + дорожка ко входу
-  // Сплошной асфальтовый съезд с шоссе к парковке магазина
-  addBox(g, 7.2, 0.072, 3.0, '#1b1f26', 0, 0.01, 6.9, { castShadow: false });
+  addShopParkingPocket(g, 4.65, 2, 3.8); // Парковка за южным тротуаром (worldZ 35.05..38.85)
+  // Сплошной асфальтовый съезд от шоссе (worldZ 32.8..35.2) без заезда на проезжую часть
+  addBox(g, 5.8, 0.073, 2.4, '#1b1f26', 0, 0.004, 7.6, { castShadow: false });
 
   addBox(g, 5.8, 2.8, 3.4, shopSpec.wall, 0, 0.1, -0.4);
   addBox(g, 6.05, 0.24, 3.65, '#11161f', 0, 2.9, -0.4);
@@ -1917,11 +1918,11 @@ export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
       yaw: Math.PI,
       hasParking: i > 0,
       hasBench: true,
-      roadSideZ: 34.4
+      roadSideZ: 35.0
     });
   }
 
-  // 2. Вдоль Северной улицы (z = -50.2, фасад к тротуару z = -42.2 — вне slot_city_n1 (-18) и n2 (+18))
+  // 2. Вдоль Северной улицы (z = -50.4, фасад к тротуару z = -43.6 — вне slot_city_n1 (-18) и n2 (+18))
   if (streetsLvl >= 2) {
     const northXs = [-63.5, -35.0, 0.0, 35.0, 63.5];
     for (let i = 0; i < northXs.length; i += 1) {
@@ -1936,11 +1937,11 @@ export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
         yaw: 0,
         hasParking: i % 2 === 1,
         hasBench: true,
-        roadSideZ: -42.8
+        roadSideZ: -43.6
       });
     }
 
-    // Вдоль Западного проспекта (x = -62.5 — строго между slot_city_nw (-24) и slot_city_sw (+11))
+    // Вдоль Западного проспекта (x = -63.0 — строго между slot_city_nw (-24) и slot_city_sw (+11))
     specs.push({
       ...pal,
       x: -63.0,
@@ -1951,7 +1952,7 @@ export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
       yaw: Math.PI / 2,
       hasParking: true,
       hasBench: true,
-      roadSideX: -53.2
+      roadSideX: -53.6
     });
   }
 
@@ -1967,7 +1968,7 @@ export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
       yaw: -Math.PI / 2,
       hasParking: true,
       hasBench: true,
-      roadSideX: 53.2
+      roadSideX: 53.6
     });
   }
 
@@ -1984,7 +1985,7 @@ export function getRoadAlignedBuildingSpecs(cityCfg = getCurrentCityConfig()) {
         yaw: Math.PI,
         hasParking: Math.abs(sx) < 20,
         hasBench: true,
-        roadSideZ: 56.0
+        roadSideZ: 56.6
       });
     }
   }
@@ -2001,9 +2002,16 @@ function buildRoadAlignedBuilding3D(parent, spec, theme, seasonIndex) {
   const bw = isRotated ? spec.d : spec.w;
   const bd = isRotated ? spec.w : spec.d;
 
-  // Отмостка и дорожка ко входу (+Z локальная сторона)
+  // Отмостка и точная дорожка до внешнего края тротуара (+Z локальная сторона)
+  const rawWalk =
+    spec.roadSideZ != null
+      ? Math.abs(spec.z - spec.roadSideZ) - bd * 0.5
+      : spec.roadSideX != null
+        ? Math.abs(spec.x - spec.roadSideX) - bd * 0.5
+        : 3.4;
+  const walkLen = Math.max(1.2, rawWalk);
   addBox(g, bw + 1.4, 0.08, bd + 2.4, '#272c35', 0, 0.01, 0.6, { castShadow: false });
-  addGroundPlane(g, 2.2, 4.4, theme.walkHex, 0, 0.095, bd * 0.5 + 2.2);
+  addGroundPlane(g, 2.2, walkLen, theme.walkHex, 0, 0.093, bd * 0.5 + walkLen * 0.5);
 
   // Основное здание, цоколь, кровля и светящиеся окна
   addSurroundingBuilding(g, bw, spec.h, bd, spec.wall, spec.trim, 0, 0, spec.floors, spec.win, spec.h >= 12);
@@ -2044,7 +2052,71 @@ function buildRoadAlignedBuilding3D(parent, spec, theme, seasonIndex) {
   );
 }
 
-function buildStreetInfrastructure(parent, cityCfg, seasonIndex) {
+function subtractIntervals(minV, maxV, gaps) {
+  let spans = [[minV, maxV]];
+  for (const [gMin, gMax] of gaps) {
+    if (gMax <= gMin) continue;
+    const next = [];
+    for (const [a, b] of spans) {
+      if (gMax <= a || gMin >= b) {
+        next.push([a, b]);
+      } else {
+        if (gMin > a + 0.05) next.push([a, gMin]);
+        if (gMax < b - 0.05) next.push([gMax, b]);
+      }
+    }
+    spans = next;
+  }
+  return spans.filter(([a, b]) => b - a > 0.25);
+}
+
+function isInGaps(val, halfLen, gaps) {
+  for (const [gMin, gMax] of gaps) {
+    if (val + halfLen > gMin && val - halfLen < gMax) return true;
+  }
+  return false;
+}
+
+function addSegmentedLine(parent, axis, fixedCoord, minC, maxC, thickness, hex, y, gaps) {
+  for (const [a, b] of subtractIntervals(minC, maxC, gaps)) {
+    const len = b - a;
+    const c = (a + b) * 0.5;
+    if (axis === 'x') {
+      addGroundPlane(parent, len, thickness, hex, c, y, fixedCoord);
+    } else {
+      addGroundPlane(parent, thickness, len, hex, fixedCoord, y, c);
+    }
+  }
+}
+
+function addZebraCrosswalk(parent, cx, cz, axis, roadSpan, depth = 2.0, y = 0.096) {
+  const stripeW = 0.42;
+  const count = roadSpan >= 8.0 ? 9 : 6;
+  const pitch = roadSpan >= 8.0 ? 0.94 : 0.90;
+  const start = -((count - 1) * pitch) * 0.5;
+  for (let i = 0; i < count; i += 1) {
+    const off = start + i * pitch;
+    if (axis === 'x') {
+      addGroundPlane(parent, stripeW, depth, '#f8fafc', cx + off, y, cz);
+    } else {
+      addGroundPlane(parent, depth, stripeW, '#f8fafc', cx, y, cz + off);
+    }
+  }
+}
+
+function computeStreetCutoutSignature(state = getState(), cityCfg = getCurrentCityConfig()) {
+  const built = [];
+  for (const sid of getCityLotIds(cityCfg)) {
+    const sc = getSlotConfig(sid, cityCfg);
+    if (!sc || (sc.slotType !== 'roadside' && sc.slotType !== 'street')) continue;
+    const zId = state?.buildSlots?.[sid]?.buildingId;
+    if (zId && (state?.zones?.[zId]?.level || 0) >= 1) built.push(sid);
+  }
+  built.sort();
+  return `${cityCfg?.id || ''}|${built.join(',')}`;
+}
+
+function buildStreetInfrastructure(parent, cityCfg, seasonIndex, state = getState()) {
   const lay = cityCfg.layout;
   const streetsLvl = lay.streetsLevel || 1;
   const theme = getBiomeStreetTheme(cityCfg, seasonIndex);
@@ -2053,118 +2125,289 @@ function buildStreetInfrastructure(parent, cityCfg, seasonIndex) {
   const afX = lay.acrossFuelX ?? 18.0;
   const fuelRight = afX > 0;
   const stopX = fuelRight ? -3.2 : 3.2;
-
-  const addSidewalkStrip = (x, z, w, d) => {
-    addGroundPlane(parent, w, d, theme.walkHex, x, 0.096, z);
-    addBox(parent, w, 0.14, 0.24, theme.curbHex, x, 0.02, z - d * 0.5, { castShadow: false });
-    addBox(parent, w, 0.14, 0.24, theme.curbHex, x, 0.02, z + d * 0.5, { castShadow: false });
-  };
-  const addVerticalSidewalk = (x, z, w, d) => {
-    addGroundPlane(parent, w, d, theme.walkHex, x, 0.096, z);
-    addBox(parent, 0.24, 0.14, d, theme.curbHex, x - w * 0.5, 0.02, z, { castShadow: false });
-    addBox(parent, 0.24, 0.14, d, theme.curbHex, x + w * 0.5, 0.02, z, { castShadow: false });
-  };
-
-  // 1. Южный тротуар вдоль шоссе (z = 33.4) — по нему всегда гуляют горожане
-  addSidewalkStrip(0, 33.4, 240, 2.7);
-  // Скамейки, урны, фонари и деревья вдоль южного тротуара (вдали от въездов на АЗС и в магазины)
-  const blockedSouthXs = [afX, fuelRight ? -24 : 24, fuelRight ? 38.5 : -38.5, stopX];
-  const isClearSouthX = (px) => blockedSouthXs.every((bx) => Math.abs(px - bx) > 8.6);
-  for (let px = -78; px <= 78; px += 16) {
-    if (!isClearSouthX(px)) continue;
-    addStreetBench(parent, px, 34.4, Math.PI, theme.benchHex);
-    addLampPost(parent, px + 4.8, 34.7, Math.PI, { warmHex: theme.lampHex, poleHex: theme.poleHex });
-    addUrbanTree(parent, px - 4.2, 35.6, 0.92, seasonIndex);
-  }
-
-  // 2. Северная сторона шоссе (z = 22.8, разрывы у ворот)
-  const midStart = leftGate + 2.9;
-  const midEnd = rightGate - 2.9;
-  if (midEnd > midStart + 0.6) {
-    addSidewalkStrip((midStart + midEnd) * 0.5, 22.7, midEnd - midStart, 1.8);
-  }
-  addSidewalkStrip(-92, 22.7, 130, 1.8);
-  addSidewalkStrip(92, 22.7, 130, 1.8);
-
-  // 3. Западный проспект (x = -52.4) и Северная улица (z = -42.2)
   const isAirportBiome = cityCfg.biome === 'airport';
-  const sideWalkMinZ = isAirportBiome ? -56 : streetsLvl >= 4 ? -110 : -114;
-  const sideWalkMaxZ = streetsLvl >= 4 ? 110 : 26;
-  const sideWalkCz = (sideWalkMinZ + sideWalkMaxZ) * 0.5;
-  const sideWalkLen = sideWalkMaxZ - sideWalkMinZ;
-  if (streetsLvl >= 2) {
-    addSidewalkStrip(0, -42.2, 240, 2.6);
-    addVerticalSidewalk(-52.4, sideWalkCz, 2.6, sideWalkLen);
+  const curbT = 0.24;
 
-    for (const nx of [-74, -52, -31, -6, 6, 31, 52, 74]) {
-      addLampPost(parent, nx, -43.2, 0, { warmHex: theme.lampHex, poleHex: theme.poleHex });
-      if (Math.abs(nx - (-18)) > 7 && Math.abs(nx - 18) > 7 && Math.abs(nx) > 10) {
-        addStreetBench(parent, nx + 2.4, -43.0, 0, theme.benchHex);
-      }
+  // Встроенные бордюры лежат строго внутри полосы тротуара, не вылезая на асфальт
+  const addSidewalkStripH = (x1, x2, z, d) => {
+    const w = x2 - x1;
+    if (w < 0.4) return;
+    const cx = (x1 + x2) * 0.5;
+    const off = d * 0.5 - curbT * 0.5;
+    addGroundPlane(parent, w, d, theme.walkHex, cx, 0.096, z);
+    addBox(parent, w, 0.13, curbT, theme.curbHex, cx, 0.02, z - off, { castShadow: false });
+    addBox(parent, w, 0.13, curbT, theme.curbHex, cx, 0.02, z + off, { castShadow: false });
+  };
+  const addSidewalkStripV = (z1, z2, x, w) => {
+    const d = z2 - z1;
+    if (d < 0.4) return;
+    const cz = (z1 + z2) * 0.5;
+    const off = w * 0.5 - curbT * 0.5;
+    addGroundPlane(parent, w, d, theme.walkHex, x, 0.096, cz);
+    addBox(parent, curbT, 0.13, d, theme.curbHex, x - off, 0.02, cz, { castShadow: false });
+    addBox(parent, curbT, 0.13, d, theme.curbHex, x + off, 0.02, cz, { castShadow: false });
+  };
+  const addSegmentedSidewalkH = (xMin, xMax, z, d, gaps) => {
+    for (const [a, b] of subtractIntervals(xMin, xMax, gaps)) {
+      addSidewalkStripH(a, b, z, d);
     }
-    for (const wz of [-34, -14, 2, 20]) {
-      addLampPost(parent, -53.2, wz, Math.PI / 2, { warmHex: theme.lampHex, poleHex: theme.poleHex });
-      if (Math.abs(wz + 24) > 7 && Math.abs(wz - 11) > 7) {
-        addStreetBench(parent, -53.3, wz + 3.0, Math.PI / 2, theme.benchHex);
-      }
+  };
+  const addSegmentedSidewalkV = (zMin, zMax, x, w, gaps) => {
+    for (const [a, b] of subtractIntervals(zMin, zMax, gaps)) {
+      addSidewalkStripV(a, b, x, w);
     }
-    // Светофоры и зебра на перекрёстках Западный пр. × Шоссе и Северная × Западный пр.
-    addTrafficLightPole(parent, -52.6, 22.4, 0, 'ns');
-    addTrafficLightPole(parent, -44.4, 33.4, Math.PI, 'ns');
-    addTrafficLightPole(parent, -52.6, 33.4, Math.PI / 2, 'ew');
-    addTrafficLightPole(parent, -44.4, -42.2, -Math.PI / 2, 'ew');
-    addTrafficLightPole(parent, -52.6, -34.2, 0, 'ns');
-    for (let zb = -2.0; zb <= 2.0; zb += 0.9) {
-      addGroundPlane(parent, 0.4, 2.2, '#f8fafc', -48.5 + zb, 0.095, -42.2);
-      addGroundPlane(parent, 2.2, 0.4, '#f8fafc', -52.4, 0.095, 28.0 + zb);
+  };
+  // Чистые угловые стыки тротуаров без перекрещивающихся бордюров
+  const addSidewalkCorner = (cx, cz, w, d, outerCurbs = {}) => {
+    addGroundPlane(parent, w, d, theme.walkHex, cx, 0.096, cz);
+    const hw = w * 0.5 - curbT * 0.5;
+    const hd = d * 0.5 - curbT * 0.5;
+    if (outerCurbs.n) addBox(parent, w, 0.13, curbT, theme.curbHex, cx, 0.02, cz - hd, { castShadow: false });
+    if (outerCurbs.s) addBox(parent, w, 0.13, curbT, theme.curbHex, cx, 0.02, cz + hd, { castShadow: false });
+    if (outerCurbs.w) addBox(parent, curbT, 0.13, d, theme.curbHex, cx - hw, 0.02, cz, { castShadow: false });
+    if (outerCurbs.e) addBox(parent, curbT, 0.13, d, theme.curbHex, cx + hw, 0.02, cz, { castShadow: false });
+  };
+
+  // Застроенные придорожные и уличные слоты, чьи выезды пересекают тротуар
+  const roadsideCutoutsX = [];
+  const northAveCutoutsX = [];
+  const westAveCutoutsZ = [];
+  const eastAveCutoutsZ = [];
+  for (const sid of getCityLotIds(cityCfg)) {
+    const sc = getSlotConfig(sid, cityCfg);
+    if (!sc) continue;
+    const zId = state?.buildSlots?.[sid]?.buildingId;
+    if (!zId || (state?.zones?.[zId]?.level || 0) < 1) continue;
+    if (sc.slotType === 'roadside') {
+      roadsideCutoutsX.push([sc.x - 2.95, sc.x + 2.95]);
+    } else if (sc.slotType === 'street') {
+      if (sc.x < -50) westAveCutoutsZ.push([sc.z - 2.95, sc.z + 2.95]);
+      else if (sc.x > 50) eastAveCutoutsZ.push([sc.z - 2.95, sc.z + 2.95]);
+      else if (sc.z < -40) northAveCutoutsX.push([sc.x - 2.95, sc.x + 2.95]);
     }
   }
 
-  // 4. Восточный проспект (x = +52.4)
-  if (streetsLvl >= 3) {
-    addVerticalSidewalk(52.4, sideWalkCz, 2.6, sideWalkLen);
-    for (const ez of [-34, -14, 2, 20]) {
-      addLampPost(parent, 53.2, ez, -Math.PI / 2, { warmHex: theme.lampHex, poleHex: theme.poleHex });
-      if (Math.abs(ez + 24) > 7 && Math.abs(ez - 11) > 7) {
-        addStreetBench(parent, 53.3, ez + 3.0, -Math.PI / 2, theme.benchHex);
-      }
-    }
-    addTrafficLightPole(parent, 52.6, 22.4, 0, 'ns');
-    addTrafficLightPole(parent, 44.4, 33.4, Math.PI, 'ns');
-    addTrafficLightPole(parent, 52.6, 33.4, -Math.PI / 2, 'ew');
-    addTrafficLightPole(parent, 44.4, -42.2, Math.PI / 2, 'ew');
-    for (let zb = -2.0; zb <= 2.0; zb += 0.9) {
-      addGroundPlane(parent, 0.4, 2.2, '#f8fafc', 48.5 + zb, 0.095, -42.2);
-      addGroundPlane(parent, 2.2, 0.4, '#f8fafc', 52.4, 0.095, 28.0 + zb);
-    }
-  }
+  const ambX1 = fuelRight ? -24.0 : 24.0;
+  const ambX2 = fuelRight ? 38.5 : -38.5;
+  const inflAcrossX = afX > 0 ? afX - 10.6 : afX + 10.6;
 
-  // 5. Южный бульвар (z = 55.2)
+  // Разрывы в тротуарах на перекрёстках, угловых плитках, въездах КПП, АЗС и магазинах
+  const westRoadAndCornerGap = [-53.6, -45.6];
+  const eastRoadAndCornerGap = [45.6, 53.6];
+  const westRoadOnlyGap = [-51.4, -45.6];
+  const eastRoadOnlyGap = [45.6, 51.4];
+
+  // 1. Южный тротуар вдоль шоссе (z = 33.9, ширина 2.2 => z 32.8..35.0, строго за кромкой шоссе 32.8)
+  const southHwyGaps = [
+    [afX - 8.1, afX - 3.1],
+    [afX + 3.1, afX + 8.1],
+    [ambX1 - 3.05, ambX1 + 3.05],
+    [ambX2 - 3.05, ambX2 + 3.05]
+  ];
   if (streetsLvl >= 4) {
-    addSidewalkStrip(0, 55.2, 240, 2.6);
-    for (const bx of [-68, -42, -18, 0, 18, 42, 68]) {
-      addLampPost(parent, bx, 56.0, Math.PI, { warmHex: theme.lampHex, poleHex: theme.poleHex });
-      addStreetBench(parent, bx + 2.8, 55.9, Math.PI, theme.benchHex);
+    southHwyGaps.push(westRoadAndCornerGap);
+    southHwyGaps.push(eastRoadAndCornerGap);
+  }
+  addSegmentedSidewalkH(-157, 157, 33.9, 2.2, southHwyGaps);
+
+  // 2. Северный тротуар вдоль шоссе (z = 22.3, ширина 1.8 => z 21.4..23.2)
+  const northHwyGaps = [
+    [leftGate - 2.75, leftGate + 2.75],
+    [rightGate - 2.75, rightGate + 2.75],
+    ...roadsideCutoutsX
+  ];
+  if (streetsLvl >= 2) northHwyGaps.push(westRoadAndCornerGap);
+  if (streetsLvl >= 3) northHwyGaps.push(eastRoadAndCornerGap);
+  addSegmentedSidewalkH(-157, 157, 22.3, 1.8, northHwyGaps);
+
+  // 3. Северная улица (z = -42.5, ширина 2.2 => z -43.6..-41.4) и Западный проспект (x = -52.5, ширина 2.2 => x -53.6..-51.4)
+  const sideWalkMinZ = isAirportBiome ? -56 : -114;
+  const sideWalkMaxZ = streetsLvl >= 4 ? 110 : 21.4;
+  if (streetsLvl >= 2) {
+    const northAveGaps = [westRoadAndCornerGap, ...northAveCutoutsX];
+    if (streetsLvl >= 3) northAveGaps.push(eastRoadAndCornerGap);
+    addSegmentedSidewalkH(-157, 157, -42.5, 2.2, northAveGaps);
+
+    const westWalkGaps = [[-43.6, -35.6], ...westAveCutoutsZ];
+    if (cityCfg.biome === 'industrial') westWalkGaps.push([-59.4, -56.6]);
+    if (streetsLvl >= 4) {
+      westWalkGaps.push([21.4, 35.0]);
+      westWalkGaps.push([48.6, 56.6]);
     }
-    addTrafficLightPole(parent, -44.4, 55.2, Math.PI, 'ns');
-    addTrafficLightPole(parent, 44.4, 55.2, Math.PI, 'ns');
+    addSegmentedSidewalkV(sideWalkMinZ, sideWalkMaxZ, -52.5, 2.2, westWalkGaps);
+
+    // Угловые плиты Западного проспекта и разметка зебр на проезжих частях (поверх асфальта, без перекрытия тротуаром!)
+    addSidewalkCorner(-52.5, -42.5, 2.2, 2.2, {});
+    addSidewalkCorner(-52.5, 22.3, 2.2, 1.8, {});
+    addZebraCrosswalk(parent, -48.5, -42.5, 'x', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, -52.5, -38.5, 'z', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, -48.5, 22.3, 'x', 5.8, 1.6, 0.096);
+    addZebraCrosswalk(parent, -52.5, 28.0, 'z', 9.6, 2.0, 0.096);
+
+    // Светофоры стоят строго на тротуаре с запасом от проезжих частей и зебр
+    addTrafficLightPole(parent, -52.2, 21.8, 0, 'ns');
+    addTrafficLightPole(parent, -44.8, 34.4, Math.PI, 'ns');
+    addTrafficLightPole(parent, -53.0, 34.4, Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, -44.8, -43.0, -Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, -53.0, -34.8, 0, 'ns');
   }
 
-  // 6. Плотная придорожная застройка с тротуарами, лавочками и парковками вдоль дорог
+  // 4. Восточный проспект (x = +52.5, ширина 2.2 => x 51.4..53.6)
+  if (streetsLvl >= 3) {
+    const eastWalkGaps = [[-43.6, -35.6], ...eastAveCutoutsZ];
+    if (streetsLvl >= 4) {
+      eastWalkGaps.push([21.4, 35.0]);
+      eastWalkGaps.push([48.6, 56.6]);
+    }
+    addSegmentedSidewalkV(sideWalkMinZ, sideWalkMaxZ, 52.5, 2.2, eastWalkGaps);
+
+    addSidewalkCorner(52.5, -42.5, 2.2, 2.2, {});
+    addSidewalkCorner(52.5, 22.3, 2.2, 1.8, {});
+    addZebraCrosswalk(parent, 48.5, -42.5, 'x', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, 52.5, -38.5, 'z', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, 48.5, 22.3, 'x', 5.8, 1.6, 0.096);
+    addZebraCrosswalk(parent, 52.5, 28.0, 'z', 9.6, 2.0, 0.096);
+
+    addTrafficLightPole(parent, 52.2, 21.8, 0, 'ns');
+    addTrafficLightPole(parent, 44.8, 34.4, Math.PI, 'ns');
+    addTrafficLightPole(parent, 53.0, 34.4, -Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, 44.8, -43.0, Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, 53.0, -34.8, 0, 'ns');
+  }
+
+  // 5. Южный бульвар (z = 55.5, ширина 2.2 => z 54.4..56.6)
+  if (streetsLvl >= 4) {
+    addSegmentedSidewalkH(-157, 157, 55.5, 2.2, [westRoadAndCornerGap, eastRoadAndCornerGap]);
+    addSidewalkCorner(-52.5, 33.9, 2.2, 2.2, {});
+    addSidewalkCorner(52.5, 33.9, 2.2, 2.2, {});
+    addSidewalkCorner(-52.5, 55.5, 2.2, 2.2, {});
+    addSidewalkCorner(52.5, 55.5, 2.2, 2.2, {});
+
+    addZebraCrosswalk(parent, -48.5, 33.9, 'x', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, 48.5, 33.9, 'x', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, -52.5, 51.5, 'z', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, 52.5, 51.5, 'z', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, -48.5, 55.5, 'x', 5.8, 2.0, 0.096);
+    addZebraCrosswalk(parent, 48.5, 55.5, 'x', 5.8, 2.0, 0.096);
+
+    addTrafficLightPole(parent, -53.0, 56.0, Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, -44.8, 56.0, Math.PI, 'ns');
+    addTrafficLightPole(parent, 53.0, 56.0, -Math.PI / 2, 'ew');
+    addTrafficLightPole(parent, 44.8, 56.0, Math.PI, 'ns');
+  } else {
+    if (streetsLvl >= 2) {
+      // На уровнях 2-3 южный тротуар проходит сплошняком мимо окончания Западного проспекта, поэтому здесь есть зебра
+      void westRoadOnlyGap;
+    }
+    if (streetsLvl >= 3) {
+      void eastRoadOnlyGap;
+    }
+  }
+
+  // 6. Придорожная застройка и единая матрица занятых зон для скамеек, фонарей и деревьев
   const alignedBuildings = getRoadAlignedBuildingSpecs(cityCfg);
   for (const bSpec of alignedBuildings) {
     buildRoadAlignedBuilding3D(parent, bSpec, theme, seasonIndex);
   }
+
+  const blockedZones = [
+    [stopX - 9.0, stopX + 7.2, 34.4, 40.0], // остановка и её дерево
+    [ambX1 - 3.8, ambX1 + 3.8, 32.8, 44.5],
+    [ambX2 - 3.8, ambX2 + 3.8, 32.8, 44.5],
+    [afX - 8.6, afX + 8.6, 32.8, 47.0],
+    [inflAcrossX - 1.8, inflAcrossX + 1.8, 34.8, 38.4]
+  ];
+  if (streetsLvl >= 2) {
+    blockedZones.push([-55.5, -43.2, -190, 190]); // Западный проспект + перекрёстки, светофоры и отступ от углов
+    blockedZones.push([-240, 240, -41.8, -35.2]); // Северная улица
+  }
+  if (streetsLvl >= 3) {
+    blockedZones.push([43.2, 55.5, -190, 190]); // Восточный проспект + перекрёстки, светофоры и отступ от углов
+  }
+  if (streetsLvl >= 4) {
+    blockedZones.push([-240, 240, 48.2, 54.8]); // Южный бульвар
+  }
+  if (cityCfg.biome === 'industrial') {
+    blockedZones.push([-105, 105, -60.2, -55.8]);
+  }
+  // Въезды застроенных уличных слотов + дорожки ко входам придорожных зданий
+  for (const [cx1, cx2] of northAveCutoutsX) blockedZones.push([cx1 - 0.6, cx2 + 0.6, -45.0, -41.0]);
+  for (const [cz1, cz2] of westAveCutoutsZ) blockedZones.push([-55.0, -51.0, cz1 - 0.6, cz2 + 0.6]);
+  for (const [cz1, cz2] of eastAveCutoutsZ) blockedZones.push([51.0, 55.0, cz1 - 0.6, cz2 + 0.6]);
+  for (const bSpec of alignedBuildings) {
+    if (bSpec.roadSideZ === 35.0) blockedZones.push([bSpec.x - 1.6, bSpec.x + 1.6, 34.0, 38.6]);
+    else if (bSpec.roadSideZ === -43.6) blockedZones.push([bSpec.x - 1.6, bSpec.x + 1.6, -47.2, -42.8]);
+    else if (bSpec.roadSideZ === 56.6) blockedZones.push([bSpec.x - 1.6, bSpec.x + 1.6, 55.6, 60.2]);
+    else if (bSpec.roadSideX === -53.6) blockedZones.push([-59.8, -52.8, bSpec.z - 1.6, bSpec.z + 1.6]);
+    else if (bSpec.roadSideX === 53.6) blockedZones.push([52.8, 59.8, bSpec.z - 1.6, bSpec.z + 1.6]);
+  }
+
+  const isAreaFree = (cx, cz, hw, hd) =>
+    blockedZones.every(([x1, x2, z1, z2]) => cx + hw <= x1 || cx - hw >= x2 || cz + hd <= z1 || cz - hd >= z2);
+
+  // Южный тротуар: скамейки, фонари, деревья (каждый объект проверяется отдельно)
+  for (let px = -78; px <= 78; px += 16) {
+    if (isAreaFree(px, 34.4, 1.4, 0.5)) {
+      addStreetBench(parent, px, 34.4, Math.PI, theme.benchHex);
+    }
+    if (isAreaFree(px + 4.8, 34.6, 0.5, 0.5)) {
+      addLampPost(parent, px + 4.8, 34.6, Math.PI, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+    }
+    if (isAreaFree(px - 4.2, 36.2, 1.0, 1.0)) {
+      addUrbanTree(parent, px - 4.2, 36.2, 0.92, seasonIndex);
+    }
+  }
+
+  if (streetsLvl >= 2) {
+    for (const nx of [-74, -60, -31, -6, 6, 31, 60, 74]) {
+      if (isAreaFree(nx, -43.2, 0.5, 0.5)) {
+        addLampPost(parent, nx, -43.2, 0, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      }
+      if (Math.abs(nx + 18) > 7 && Math.abs(nx - 18) > 7 && isAreaFree(nx + 2.4, -43.0, 1.4, 0.5)) {
+        addStreetBench(parent, nx + 2.4, -43.0, 0, theme.benchHex);
+      }
+    }
+    for (const wz of [-31, -15, -1, 16]) {
+      if (isAreaFree(-53.2, wz, 0.5, 0.5)) {
+        addLampPost(parent, -53.2, wz, Math.PI / 2, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      }
+      if (Math.abs(wz + 24) > 7 && Math.abs(wz - 11) > 7 && isAreaFree(-53.0, wz + 3.0, 0.5, 1.4)) {
+        addStreetBench(parent, -53.0, wz + 3.0, Math.PI / 2, theme.benchHex);
+      }
+    }
+  }
+
+  if (streetsLvl >= 3) {
+    for (const ez of [-31, -15, -1, 16]) {
+      if (isAreaFree(53.2, ez, 0.5, 0.5)) {
+        addLampPost(parent, 53.2, ez, -Math.PI / 2, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      }
+      if (Math.abs(ez + 24) > 7 && Math.abs(ez - 11) > 7 && isAreaFree(53.0, ez + 3.0, 0.5, 1.4)) {
+        addStreetBench(parent, 53.0, ez + 3.0, -Math.PI / 2, theme.benchHex);
+      }
+    }
+  }
+
+  if (streetsLvl >= 4) {
+    for (const bx of [-68, -38, -18, 0, 18, 38, 68]) {
+      if (isAreaFree(bx, 56.0, 0.5, 0.5)) {
+        addLampPost(parent, bx, 56.0, Math.PI, { warmHex: theme.lampHex, poleHex: theme.poleHex });
+      }
+      if (isAreaFree(bx + 2.8, 55.9, 1.4, 0.5)) {
+        addStreetBench(parent, bx + 2.8, 55.9, Math.PI, theme.benchHex);
+      }
+    }
+  }
 }
 
-function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
+function buildBiomeSurroundings(parent, cityCfg, seasonIndex, state = getState()) {
   const biome = cityCfg.biome || 'highway_rural';
 
   // Придорожные магазины вдоль трассы + уличная инфраструктура и застройка вдоль проспектов
   for (const shopSpec of getAmbientRoadsideShopsForCity(cityCfg)) {
     buildAmbientRoadsideShop3D(parent, shopSpec);
   }
-  buildStreetInfrastructure(parent, cityCfg, seasonIndex);
+  buildStreetInfrastructure(parent, cityCfg, seasonIndex, state);
 
   if (biome === 'highway_rural') {
     const fieldHex = seasonIndex === 3 ? '#cbd5e1' : seasonIndex === 2 ? '#8f7543' : '#9a8c45';
@@ -2233,7 +2476,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     addBox(parent, 3.2, 0.25, 5.5, '#92400e', 0, 0.1, -57, { castShadow: false });
     addBox(parent, 4.4, 7.2, 4.4, '#f8fafc', -26, 0.05, -64, { castShadow: false });
     addBox(parent, 2.2, 3.4, 2.2, '#eab308', -26, 7.2, -64, { castShadow: false });
-    for (const [tx, tz, sc] of [[-58, -55, 1.15], [58, -55, 1.15], [-60, 48, 1.1], [60, 48, 1.1], [18, -64, 1.15]]) {
+    for (const [tx, tz, sc] of [[-56, -59, 1.15], [56, -59, 1.15], [-60, 48, 1.1], [60, 48, 1.1], [18, -64, 1.15]]) {
       addUrbanTree(parent, tx, tz, sc, seasonIndex);
     }
   } else if (biome === 'industrial') {
@@ -2247,9 +2490,17 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
       parent.add(stack);
       addBox(parent, 1.85, 1.2, 1.85, '#dc2626', sx, 13.5, -69, { castShadow: false });
     }
-    addBox(parent, 200, 0.14, 2.8, '#292524', 0, 0.04, -58, { castShadow: false });
-    addBox(parent, 200, 0.1, 0.22, '#94a3b8', 0, 0.18, -58.7, { castShadow: false });
-    addBox(parent, 200, 0.1, 0.22, '#94a3b8', 0, 0.18, -57.3, { castShadow: false });
+    // Насыпь ж/д прерывается на переезде Западного проспекта и тротуара [-53.8..-45.4], где уложены утопленные рельсы
+    for (const [rx1, rx2] of subtractIntervals(-100, 100, [[-53.8, -45.4]])) {
+      const rLen = rx2 - rx1;
+      const rCx = (rx1 + rx2) * 0.5;
+      addBox(parent, rLen, 0.14, 2.8, '#292524', rCx, 0.04, -58, { castShadow: false });
+      addBox(parent, rLen, 0.1, 0.22, '#94a3b8', rCx, 0.18, -58.7, { castShadow: false });
+      addBox(parent, rLen, 0.1, 0.22, '#94a3b8', rCx, 0.18, -57.3, { castShadow: false });
+    }
+    addGroundPlane(parent, 8.4, 2.6, '#262b34', -49.6, 0.082, -58);
+    addGroundPlane(parent, 8.4, 0.16, '#cbd5e1', -49.6, 0.085, -58.7);
+    addGroundPlane(parent, 8.4, 0.16, '#cbd5e1', -49.6, 0.085, -57.3);
     for (const [wx, col] of [[-60.5, '#dc2626'], [-38.0, '#f59e0b'], [38.0, '#0284c7'], [60.5, '#16a34a']]) {
       addBox(parent, 11.5, 3.0, 2.5, col, wx, 0.35, -58, { castShadow: false });
     }
@@ -2273,7 +2524,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     addGroundPlane(parent, 22, 14, '#4d7c3f', 0, 0.03, -66);
     addBox(parent, 5.2, 0.45, 5.2, '#cbd5e1', 0, 0.05, -66, { castShadow: false });
     addGroundPlane(parent, 4.2, 4.2, '#38bdf8', 0, 0.51, -66);
-    for (const [tx, tz, sc] of [[-54, 38, 1.05], [4, 36, 1.05], [54, 38, 1.05], [-9, -62, 1.1], [9, -62, 1.1]]) {
+    for (const [tx, tz, sc] of [[-54, 38, 1.05], [4, 41.0, 1.05], [54, 38, 1.05], [-9, -62, 1.1], [9, -62, 1.1]]) {
       addUrbanTree(parent, tx, tz, sc, seasonIndex);
     }
   } else if (biome === 'waterfront') {
@@ -2341,7 +2592,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     addPassengerJet3D(parent, 36, -70, -0.25, '#ef4444');
     addBox(parent, 4.2, 24, 4.2, '#e2e8f0', -76, 0.06, -58, { castShadow: false });
     addBox(parent, 7.6, 3.4, 7.6, '#0284c7', -76, 24, -58, { castShadow: false });
-    addSurroundingBuilding(parent, 22, 12, 14, '#e2e8f0', '#38bdf8', 78, -58, 4, 0xbae6fd, true);
+    addSurroundingBuilding(parent, 22, 12, 14, '#e2e8f0', '#38bdf8', 84, -58, 4, 0xbae6fd, true);
     const sky = [
       [-80, -12, 12, 26, 16, '#151e30', '#38bdf8', 9],
       [-80, 12, 12, 20, 14, '#1e293b', '#10b981', 7],
@@ -2353,7 +2604,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex) {
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of sky) {
       addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0x67e8f9, true);
     }
-    addSignBoard(parent, 'SKYPORT AERO-VIP', 7.2, 0.85, '#090d16', '#38bdf8', 78, 13.5, -49.5, 0, { renderer });
+    addSignBoard(parent, 'SKYPORT AERO-VIP', 7.2, 0.85, '#090d16', '#38bdf8', 84, 13.5, -49.5, 0, { renderer });
   }
 }
 
@@ -2379,23 +2630,63 @@ function rebuildStaticEnvironment() {
   addBox(worldStaticGroup, 60.8, 0.06, 35.0, yardEdgeHex, 0, 0, -3.2, { castShadow: false });
   addBox(worldStaticGroup, 60.0, 0.07, 34.2, yardFillHex, 0, 0, -3.2, { castShadow: false });
 
-  // 2. Широкое шоссе до самого горизонта на Z = 28.0 и въезды/выезды в комплекс
-  addBox(worldStaticGroup, 480, 0.08, 9.6, cityCfg.tier <= 1 ? '#2b2d30' : '#1b1f26', 0, 0, 28.0, { castShadow: false });
-  addBox(worldStaticGroup, 5.2, 0.085, 10.4, '#1b1f26', lay.entryX, 0, 19.0, { castShadow: false });
-  addBox(worldStaticGroup, 5.2, 0.085, 10.4, '#1b1f26', lay.exitX, 0, 19.0, { castShadow: false });
-
-  // Съезды через дорогу к участку большой АЗС
+  // 2. Широкое шоссе до самого горизонта на Z = 28.0 и въезды/выезды в комплекс (чистый слоёный Y без z-fighting)
+  const streetsLvl = lay.streetsLevel || 1;
   const afX = lay.acrossFuelX ?? 18.0;
-  addBox(worldStaticGroup, 4.6, 0.082, 5.6, '#1b1f26', afX - 5.6, 0, 34.8, { castShadow: false, ry: -0.22 });
-  addBox(worldStaticGroup, 4.6, 0.082, 5.6, '#1b1f26', afX + 5.6, 0, 34.8, { castShadow: false, ry: 0.22 });
+  const fuelRight = afX > 0;
+  const ambX1 = fuelRight ? -24.0 : 24.0;
+  const ambX2 = fuelRight ? 38.5 : -38.5;
+  const leftGate = Math.min(lay.entryX, lay.exitX);
+  const rightGate = Math.max(lay.entryX, lay.exitX);
+
+  addBox(worldStaticGroup, 480, 0.080, 9.6, cityCfg.tier <= 1 ? '#2b2d30' : '#1b1f26', 0, 0, 28.0, { castShadow: false });
+  addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#1b1f26', lay.entryX, 0, 18.5, { castShadow: false });
+  addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#1b1f26', lay.exitX, 0, 18.5, { castShadow: false });
+
+  // Съезды через дорогу к участку большой АЗС (останавливаются ровно на южной кромке шоссе Z = 32.8)
+  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#1b1f26', afX - 5.6, 0, 34.7, { castShadow: false, ry: -0.14 });
+  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#1b1f26', afX + 5.6, 0, 34.7, { castShadow: false, ry: 0.14 });
   addRoadArrow(worldStaticGroup, afX - 5.6, 34.6, Math.PI, '#10b981');
   addRoadArrow(worldStaticGroup, afX + 5.6, 34.6, 0, '#ffb800');
 
+  const hwyDashGaps = [];
+  if (streetsLvl >= 2) hwyDashGaps.push([-54.8, -44.2]);
+  if (streetsLvl >= 3) hwyDashGaps.push([44.2, 54.8]);
   for (let rx = -210; rx <= 210; rx += 6.0) {
-    addGroundPlane(worldStaticGroup, 2.8, 0.22, '#e2e8f0', rx, 0.095, 28.0);
+    if (isInGaps(rx, 1.5, hwyDashGaps)) continue;
+    addGroundPlane(worldStaticGroup, 2.8, 0.22, '#e2e8f0', rx, 0.090, 28.0);
   }
-  addGroundPlane(worldStaticGroup, 460, 0.14, cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800', 0, 0.094, 24.0);
-  addGroundPlane(worldStaticGroup, 460, 0.14, '#cbd5e1', 0, 0.094, 32.0);
+
+  // Сегментированные краевые линии шоссе с разрывами на всех перекрёстках, КПП, заправках и магазинах
+  const builtRoadsideGaps = [];
+  for (const sid of getCityLotIds(cityCfg)) {
+    const sc = getSlotConfig(sid, cityCfg);
+    if (!sc || sc.slotType !== 'roadside') continue;
+    const zId = state.buildSlots?.[sid]?.buildingId;
+    if (zId && (state.zones?.[zId]?.level || 0) >= 1) {
+      builtRoadsideGaps.push([sc.x - 3.0, sc.x + 3.0]);
+    }
+  }
+  const northEdgeGaps = [
+    [leftGate - 2.8, leftGate + 2.8],
+    [rightGate - 2.8, rightGate + 2.8],
+    ...builtRoadsideGaps
+  ];
+  if (streetsLvl >= 2) northEdgeGaps.push([-54.2, -45.2]);
+  if (streetsLvl >= 3) northEdgeGaps.push([45.2, 54.2]);
+  addSegmentedLine(worldStaticGroup, 'x', 24.0, -230, 230, 0.14, cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800', 0.088, northEdgeGaps);
+
+  const southEdgeGaps = [
+    [afX - 8.1, afX - 3.1],
+    [afX + 3.1, afX + 8.1],
+    [ambX1 - 3.0, ambX1 + 3.0],
+    [ambX2 - 3.0, ambX2 + 3.0]
+  ];
+  if (streetsLvl >= 4) southEdgeGaps.push([-54.2, -45.2]);
+  else if (streetsLvl >= 2) southEdgeGaps.push([-54.0, -51.0]);
+  if (streetsLvl >= 4) southEdgeGaps.push([45.2, 54.2]);
+  else if (streetsLvl >= 3) southEdgeGaps.push([51.0, 54.0]);
+  addSegmentedLine(worldStaticGroup, 'x', 32.0, -230, 230, 0.14, '#cbd5e1', 0.088, southEdgeGaps);
 
   // Дорожные стрелки на въезде и выезде комплекса
   addRoadArrow(worldStaticGroup, lay.entryX, 18.5, 0, '#ffb800');
@@ -2423,23 +2714,37 @@ function rebuildStaticEnvironment() {
   addBox(barrierArmPivot, 0.85, 0.15, 0.15, '#ffb800', armSign * 3.0, -0.07, 0, { castShadow: false });
   worldStaticGroup.add(barrierArmPivot);
 
-  // 4. Автобусная остановка на другой стороне дороги
-  const stopX = afX > 0 ? -3.2 : 3.2;
-  addBox(worldStaticGroup, 13.5, 0.14, 5.2, cityCfg.tier <= 1 ? '#57534e' : '#475569', stopX, 0.02, 35.6, { castShadow: false });
-  addBox(worldStaticGroup, 5.6, 2.4, 0.14, cityCfg.tier <= 1 ? '#7c5333' : '#38bdf8', stopX, 0.16, 35.2);
-  addBox(worldStaticGroup, 6.0, 0.24, 2.1, '#181b22', stopX, 2.56, 34.4);
-  addBox(worldStaticGroup, 3.8, 0.45, 0.55, '#92400e', stopX, 0.16, 34.7);
-  addUrbanTree(worldStaticGroup, stopX - 5.4, 36.2, 0.95, state.gameTime.seasonIndex);
-  addGroundLightPool(worldStaticGroup, stopX, 34.4, 4.6, 0xffe58f, 0.34, 0.114);
+  // 4. Автобусная остановка строго за южным тротуаром (Z >= 35.0, дерево вынесено за край навеса)
+  const stopX = fuelRight ? -3.2 : 3.2;
+  addBox(worldStaticGroup, 13.5, 0.12, 4.4, cityCfg.tier <= 1 ? '#57534e' : '#475569', stopX, 0.02, 37.2, { castShadow: false });
+  addBox(worldStaticGroup, 5.6, 2.4, 0.14, cityCfg.tier <= 1 ? '#7c5333' : '#38bdf8', stopX, 0.14, 36.8);
+  addBox(worldStaticGroup, 6.0, 0.24, 2.1, '#181b22', stopX, 2.54, 36.0);
+  addBox(worldStaticGroup, 3.8, 0.45, 0.55, '#92400e', stopX, 0.14, 36.3);
+  addUrbanTree(worldStaticGroup, stopX - 7.8, 36.8, 0.95, state.gameTime.seasonIndex);
+  addGroundLightPool(worldStaticGroup, stopX, 35.4, 4.6, 0xffe58f, 0.34, 0.114);
 
-  // 5. Мачты освещения по территории комплекса и вдоль трассы (со световыми пятнами на земле)
+  // 5. Мачты освещения по территории комплекса и вдоль трассы (строго вне проезжих частей, выездов и зазывал)
   const lampHex = cityCfg.tier >= 5 ? 0xbae6fd : 0xffe58f;
   const poleHex = cityCfg.tier <= 1 ? '#4b453f' : '#1e222b';
-  const lampPositions = [
-    [-26, 21.8, 0], [-13, 21.8, 0], [13, 21.8, 0], [26, 21.8, 0],
-    [-28.5, -2.5, Math.PI / 2], [28.5, -2.5, -Math.PI / 2],
-    [-14.2, -16.5, 0], [14.2, -16.5, 0]
+  const inflXs = ['slot_infl_west', 'slot_infl_east']
+    .map((id) => getSlotConfig(id, cityCfg))
+    .filter(Boolean)
+    .map((sc) => [sc.x - 1.6, sc.x + 1.6]);
+  const frontBlockedX = [
+    [leftGate - 3.1, leftGate + 3.1],
+    [rightGate - 3.1, rightGate + 3.1],
+    ...builtRoadsideGaps.map(([a, b]) => [a - 0.5, b + 0.5]),
+    ...inflXs
   ];
+  const lampPositions = [
+    [-28.5, -2.5, Math.PI / 2], [28.5, -2.5, -Math.PI / 2],
+    [-28.5, -19.6, 0], [28.5, -19.6, 0]
+  ];
+  for (const fx of [leftGate - 3.3, rightGate + 3.3, -35.5, 35.5]) {
+    if (!isInGaps(fx, 0.5, frontBlockedX)) {
+      lampPositions.push([fx, 21.6, 0]);
+    }
+  }
   for (const [lx, lz, lyaw] of lampPositions) {
     addLampPost(worldStaticGroup, lx, lz, lyaw, { warmHex: lampHex, poleHex });
   }
@@ -2514,13 +2819,17 @@ function rebuildStaticEnvironment() {
   courtyardBreakSpots.lunchFallback = { x: rsX, z: 11.45 };
 
   // 6. Окружение выбранного города/местности и сетка городских улиц мини-города
-  const streetsLvl = lay.streetsLevel || 1;
   const stRoadHex = cityCfg.tier >= 5 ? '#151a24' : '#1b1f26';
   const stDashHex = cityCfg.tier >= 5 ? '#38bdf8' : '#e2e8f0';
+  const nsDashGaps = [[-44.6, -34.6], [20.6, 36.0]];
+  if (streetsLvl >= 4) nsDashGaps.push([47.6, 57.6]);
+  if (cityCfg.biome === 'industrial') nsDashGaps.push([-60.5, -55.5]);
+
   if (streetsLvl >= 2) {
     // Северная улица (z = -38.5) до горизонта
-    addBox(worldStaticGroup, 480, 0.075, 5.8, stRoadHex, 0, 0, -38.5, { castShadow: false });
+    addBox(worldStaticGroup, 480, 0.076, 5.8, stRoadHex, 0, 0, -38.5, { castShadow: false });
     for (let rx = -210; rx <= 210; rx += 6.5) {
+      if (isInGaps(rx, 1.4, hwyDashGaps)) continue;
       addGroundPlane(worldStaticGroup, 2.6, 0.18, stDashHex, rx, 0.088, -38.5);
     }
     // Западный проспект (x = -48.5) до горизонта (в Аэропорту не пересекает северную ВПП z=-70)
@@ -2529,33 +2838,32 @@ function rebuildStaticEnvironment() {
     const westLen = westEndZ - westStartZ;
     addBox(worldStaticGroup, 5.8, 0.078, westLen, stRoadHex, -48.5, 0, (westStartZ + westEndZ) * 0.5, { castShadow: false });
     for (let rz = westStartZ + 10; rz <= westEndZ - 4; rz += 6.5) {
+      if (isInGaps(rz, 1.3, nsDashGaps)) continue;
       addGroundPlane(worldStaticGroup, 0.18, 2.4, stDashHex, -48.5, 0.088, rz);
     }
   }
   if (streetsLvl >= 3) {
-    // Восточный проспект (x = 48.5) до горизонта + зебры (в Аэропорту не пересекает северную ВПП z=-70)
+    // Восточный проспект (x = 48.5) до горизонта (в Аэропорту не пересекает северную ВПП z=-70)
     const eastStartZ = cityCfg.biome === 'airport' ? -56 : -180;
     const eastEndZ = streetsLvl >= 4 ? 180 : 32;
     const eastLen = eastEndZ - eastStartZ;
     addBox(worldStaticGroup, 5.8, 0.078, eastLen, stRoadHex, 48.5, 0, (eastStartZ + eastEndZ) * 0.5, { castShadow: false });
     for (let rz = eastStartZ + 10; rz <= eastEndZ - 4; rz += 6.5) {
+      if (isInGaps(rz, 1.3, nsDashGaps)) continue;
       addGroundPlane(worldStaticGroup, 0.18, 2.4, stDashHex, 48.5, 0.088, rz);
-    }
-    for (const cx of [-48.5, 48.5]) {
-      for (let zb = -2.0; zb <= 2.0; zb += 0.9) {
-        addGroundPlane(worldStaticGroup, 0.4, 2.2, '#f8fafc', cx + zb, 0.095, 22.8);
-      }
     }
   }
   if (streetsLvl >= 4) {
     // Южный проспект/бульвар (z = 51.5) до горизонта
-    addBox(worldStaticGroup, 480, 0.075, 5.8, stRoadHex, 0, 0, 51.5, { castShadow: false });
+    addBox(worldStaticGroup, 480, 0.076, 5.8, stRoadHex, 0, 0, 51.5, { castShadow: false });
     for (let rx = -210; rx <= 210; rx += 6.5) {
+      if (isInGaps(rx, 1.4, hwyDashGaps)) continue;
       addGroundPlane(worldStaticGroup, 2.6, 0.18, stDashHex, rx, 0.088, 51.5);
     }
   }
 
-  buildBiomeSurroundings(worldStaticGroup, cityCfg, state.gameTime.seasonIndex);
+  buildBiomeSurroundings(worldStaticGroup, cityCfg, state.gameTime.seasonIndex, state);
+  lastStreetCutoutSig = computeStreetCutoutSignature(state, cityCfg);
   rebuildCityLifeActors(cityCfg, Boolean(state.settings?.lowGraphics));
 
   // Позиционируем 3 лёгких динамических источника света под ночной режим
@@ -2624,9 +2932,24 @@ function buildCompoundRoadNetwork(parent, state, cityCfg) {
   const laneZ = lay.laneZ || 7.2;
 
   // Главная поперечная магистраль двора и подъезды к воротам
-  addInternalRoadStrip(parent, -27.2, laneZ, 27.2, laneZ, 4.1, roadHex, curbHex, true);
+  addInternalRoadStrip(parent, -27.2, laneZ, 27.2, laneZ, 4.1, roadHex, curbHex, false);
   addInternalRoadStrip(parent, lay.entryX, laneZ, lay.entryX, 14.2, 4.2, roadHex, curbHex, false);
   addInternalRoadStrip(parent, lay.exitX, laneZ, lay.exitX, 14.2, 4.2, roadHex, curbHex, false);
+
+  // Жёлтая пунктирная осевая магистрали двора (с разрывами у КПП-зебры, въезда, выезда и продольных проездов)
+  const kppX = lay.kpp?.x ?? 0;
+  for (let dx = -25.4; dx <= 25.4; dx += 3.6) {
+    if (
+      Math.abs(dx - kppX) < 1.8 ||
+      Math.abs(dx - lay.entryX) < 2.2 ||
+      Math.abs(dx - lay.exitX) < 2.2 ||
+      Math.abs(dx + 14.0) < 1.9 ||
+      Math.abs(dx - 14.0) < 1.9
+    ) {
+      continue;
+    }
+    addGroundPlane(parent, 1.4, 0.12, '#eab308', dx, 0.091, laneZ);
+  }
 
   // Два продольных проезда между парковочным терминалом и сервисными зданиями
   addInternalRoadStrip(parent, -14.0, -18.2, -14.0, laneZ, 3.8, roadHex, curbHex, true);
@@ -2643,12 +2966,12 @@ function buildCompoundRoadNetwork(parent, state, cityCfg) {
     }
   }
 
-  // Зебра пешеходного перехода у КПП
-  for (let zx = -1.5; zx <= 1.5; zx += 0.6) {
-    addGroundPlane(parent, 0.32, 1.7, '#e2e8f0', lay.kpp.x + zx, 0.092, laneZ + 2.8);
+  // Чёткая зебра пешеходного перехода прямо по проезду двора напротив КПП
+  for (const dz of [-1.4, -0.7, 0.0, 0.7, 1.4]) {
+    addGroundPlane(parent, 1.8, 0.34, '#e2e8f0', kppX, 0.093, laneZ + dz);
   }
 
-  // Дороги к открытым/купленным участкам (точечно для каждой площадки)
+  // Дороги к открытым/купленным дворовым участкам
   const ownedLots = new Set(getCityLotIds(cityCfg).filter((sid) => isSlotOwned(sid) || state.buildSlots?.[sid]?.buildingId));
   const hasNorthAny = ['slot_nc_1', 'slot_nc_2', 'slot_nc_3'].some((sid) => ownedLots.has(sid));
   if (hasNorthAny) {
@@ -2658,7 +2981,7 @@ function buildCompoundRoadNetwork(parent, state, cityCfg) {
     for (const sid of ['slot_nc_1', 'slot_nc_2', 'slot_nc_3']) {
       if (!ownedLots.has(sid)) continue;
       const sc = getSlotConfig(sid, cityCfg);
-      if (sc) addInternalRoadStrip(parent, sc.x, -25.4, sc.x, -22.0, 3.0, roadHex, curbHex, false);
+      if (sc) addGroundPlane(parent, 3.2, 2.4, roadHex, sc.x, 0.085, -24.4);
     }
   }
   const hasWestAny = ['slot_wi_1', 'slot_wi_2', 'slot_wi_3'].some((sid) => ownedLots.has(sid));
@@ -2668,7 +2991,7 @@ function buildCompoundRoadNetwork(parent, state, cityCfg) {
     for (const sid of ['slot_wi_1', 'slot_wi_2', 'slot_wi_3']) {
       if (!ownedLots.has(sid)) continue;
       const sc = getSlotConfig(sid, cityCfg);
-      if (sc) addInternalRoadStrip(parent, -36.0, sc.z, -32.6, sc.z, 3.0, roadHex, curbHex, false);
+      if (sc) addGroundPlane(parent, 2.4, 3.2, roadHex, -35.2, 0.085, sc.z);
     }
   }
   const hasEastAny = ['slot_ei_1', 'slot_ei_2'].some((sid) => ownedLots.has(sid));
@@ -2678,22 +3001,8 @@ function buildCompoundRoadNetwork(parent, state, cityCfg) {
     for (const sid of ['slot_ei_1', 'slot_ei_2']) {
       if (!ownedLots.has(sid)) continue;
       const sc = getSlotConfig(sid, cityCfg);
-      if (sc) addInternalRoadStrip(parent, 32.6, sc.z, 36.0, sc.z, 3.0, roadHex, curbHex, false);
+      if (sc) addGroundPlane(parent, 2.4, 3.2, roadHex, 35.2, 0.085, sc.z);
     }
-  }
-  // Подъезды и асфальтовые заезды с трассы ко всем купленным/застроенным придорожным участкам
-  for (const sid of ['slot_rw_1', 'slot_rw_2', 'slot_re_1', 'slot_re_2']) {
-    if (!ownedLots.has(sid)) continue;
-    const sc = getSlotConfig(sid, cityCfg);
-    if (sc) addInternalRoadStrip(parent, sc.x, sc.z + 2.6, sc.x, 24.4, 5.8, roadHex, curbHex, false);
-  }
-  // Подъезды к уличным городским участкам (привязаны к проспектам мини-города)
-  for (const sid of getCityLotIds(cityCfg)) {
-    const sc = getSlotConfig(sid, cityCfg);
-    if (!sc || sc.slotType !== 'street') continue;
-    if (sc.x < -50) addInternalRoadStrip(parent, -56.0, sc.z, -48.5, sc.z, 5.4, roadHex, curbHex, false);
-    else if (sc.x > 50) addInternalRoadStrip(parent, 48.5, sc.z, 56.0, sc.z, 5.4, roadHex, curbHex, false);
-    else if (sc.z < -40) addInternalRoadStrip(parent, sc.x, -44.6, sc.x, -38.5, 5.4, roadHex, curbHex, false);
   }
 }
 
@@ -2763,8 +3072,8 @@ function buildProgressivePerimeterFence(parent, state, cityCfg) {
   const baseN = -20.5;
   const frontZ = 13.8;
 
-  const westOuterX = -46.0;
-  const eastOuterX = 46.0;
+  const westOuterX = -44.8;
+  const eastOuterX = 44.8;
   const northOuterZ = -34.0;
   const ncBounds = getSectorBounds(CONFIG.LAND_SECTORS.north_courtyard, cityCfg);
   const ncW = ncBounds.cx - ncBounds.w * 0.5 - 0.3;
@@ -3917,19 +4226,19 @@ function collectCommercialDestinations(state) {
   // 2. Придорожные магазины вдоль трассы (на другой стороне дороги)
   const ambShops = getAmbientRoadsideShopsForCity(cityCfg);
   for (const sh of ambShops) {
-    for (const [bIdx, offX] of [[0, -1.45], [1, 1.45]]) {
+    for (const [bIdx, offX] of [[0, -1.325], [1, 1.325]]) {
       list.push({
         key: `${sh.id}_bay_${bIdx}`,
         kind: 'shop',
         weight: 1.5,
         side: 'across',
-        entryX: sh.x - 2.2,
-        exitX: sh.x + 2.2,
+        entryX: sh.x - 1.5,
+        exitX: sh.x + 1.5,
         bayX: sh.x + offX,
-        bayZ: 36.2,
+        bayZ: 36.95,
         bayYaw: Math.PI,
         doorX: sh.x,
-        doorZ: 39.2
+        doorZ: 40.3
       });
     }
   }
@@ -3940,16 +4249,16 @@ function collectCommercialDestinations(state) {
     if (z.id.startsWith('inflatable_') || z.id === 'promo_plaza' || z.id === 'city_billboard_hub') continue;
     const sCfg = getSlotConfig(z.slotId, cityCfg);
     if (!sCfg || sCfg.slotType !== 'roadside') continue;
-    for (const [bIdx, offX] of [[0, -1.45], [1, 1.45]]) {
+    for (const [bIdx, offX] of [[0, -1.325], [1, 1.325]]) {
       list.push({
         key: `${z.id}_bay_${bIdx}`,
         kind: 'shop',
         weight: 2.6,
         side: 'near',
-        entryX: sCfg.x + 2.2,
-        exitX: sCfg.x - 2.2,
+        entryX: sCfg.x + 1.5,
+        exitX: sCfg.x - 1.5,
         bayX: sCfg.x + offX,
-        bayZ: 21.2,
+        bayZ: 21.25,
         bayYaw: 0,
         doorX: sCfg.x,
         doorZ: 18.2
@@ -4182,17 +4491,17 @@ function tickCommercialVisitors(state, simDtSec, streetLightsOn, lowGfx = false)
 }
 
 export function getPedestrianWalkRoutes(streetsLvl = 1) {
-  // Пешеходы ходят строго по внешним тротуарам вне периметра забора (|x| > 46, z < -35 или z > 32.5)
-  const list = [{ x1: -42, z1: 33.4, x2: 42, z2: 33.4, minStreets: 1 }];
+  // Пешеходы ходят строго по ровным тротуарам вне периметра забора (без прохода сквозь АЗС-съезды на Z=33.9 за ±10)
+  const list = [{ x1: -42, z1: 33.9, x2: 42, z2: 33.9, minStreets: 1 }];
   if (streetsLvl >= 2) {
-    list.push({ x1: -52.4, z1: -34, x2: -52.4, z2: 22, minStreets: 2 });
-    list.push({ x1: -42, z1: -42.2, x2: 42, z2: -42.2, minStreets: 2 });
+    list.push({ x1: -52.5, z1: -34, x2: -52.5, z2: 20.5, minStreets: 2 });
+    list.push({ x1: -42, z1: -42.5, x2: 42, z2: -42.5, minStreets: 2 });
   }
   if (streetsLvl >= 3) {
-    list.push({ x1: 52.4, z1: -34, x2: 52.4, z2: 22, minStreets: 3 });
+    list.push({ x1: 52.5, z1: -34, x2: 52.5, z2: 20.5, minStreets: 3 });
   }
   if (streetsLvl >= 4) {
-    list.push({ x1: -42, z1: 55.2, x2: 42, z2: 55.2, minStreets: 4 });
+    list.push({ x1: -42, z1: 55.5, x2: 42, z2: 55.5, minStreets: 4 });
   }
   return list;
 }
@@ -5845,6 +6154,10 @@ export function renderTerritoryFrame(realDtSec) {
     const sig = computeZonesSignature(state);
     if (sig !== zonesSignature) {
       zonesSignature = sig;
+      const scSig = computeStreetCutoutSignature(state, getCurrentCityConfig());
+      if (scSig !== lastStreetCutoutSig) {
+        rebuildStaticEnvironment();
+      }
       rebuildDynamicZones();
     }
   }
