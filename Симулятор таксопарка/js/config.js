@@ -9,7 +9,7 @@ export const CONFIG = Object.freeze({
   LEADERBOARD_NAME: 'park_valuation',
 
   DEV_CHEATS: Object.freeze({
-    ENABLED: false,
+    ENABLED: true,
     INFINITE_BALANCE: 999999999
   }),
 
@@ -41,8 +41,8 @@ export const CONFIG = Object.freeze({
     START_MINUTE_OF_DAY: 480, // 08:00
     CAR: Object.freeze({
       modelKey: 'econ_sedan_old',
-      nameRu: 'Лада Гранта (б/у)',
-      nameEn: 'Lada Granta (Used)',
+      nameRu: 'Ладия Гранто (б/у)',
+      nameEn: 'Ladia Granto (Used)',
       carClass: 'economy',
       engine: 72,
       suspension: 70,
@@ -1338,25 +1338,25 @@ export const CONFIG = Object.freeze({
       heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', isEv: false, isHeli: true, basePrice: 2400000, dailyUpkeep: 4200, fuelPerKm: 1.35, wearEnginePerKm: 0.14, wearSuspensionPerKm: 0.04, wearTiresPerKm: 0, dirtPerKm: 0.16, color: '#06b6d4' }
     }),
     CATALOG: Object.freeze([
-      { key: 'econ_logan', ru: 'Рено Логан', en: 'Renault Logan', carClass: 'economy', price: 155000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
-      { key: 'econ_sedan_old', ru: 'Лада Гранта', en: 'Lada Granta', carClass: 'economy', price: 185000, bodyStyle: 'sedan_compact', bodyRu: 'Седан', bodyEn: 'Sedan' },
-      { key: 'econ_largus', ru: 'Лада Ларгус', en: 'Lada Largus', carClass: 'economy', price: 210000, bodyStyle: 'wagon', bodyRu: 'Универсал', bodyEn: 'Wagon' },
-      { key: 'econ_polo', ru: 'Фольксваген Поло', en: 'VW Polo', carClass: 'economy', price: 225000, bodyStyle: 'liftback', bodyRu: 'Лифтбэк', bodyEn: 'Liftback' },
-      { key: 'econ_solaris', ru: 'Хёндэ Солярис', en: 'Hyundai Solaris', carClass: 'economy', price: 255000, bodyStyle: 'sedan_sleek', bodyRu: 'Седан', bodyEn: 'Sedan' },
-      { key: 'comf_octavia', ru: 'Шкода Октавия', en: 'Skoda Octavia', carClass: 'comfort', price: 410000, bodyStyle: 'liftback', bodyRu: 'Лифтбэк', bodyEn: 'Liftback' },
-      { key: 'comf_k5', ru: 'Киа К5', en: 'Kia K5', carClass: 'comfort', price: 465000, bodyStyle: 'fastback', bodyRu: 'Фастбэк', bodyEn: 'Fastback' },
-      { key: 'comf_jolion', ru: 'Haval Jolion', en: 'Haval Jolion', carClass: 'comfort', price: 485000, bodyStyle: 'crossover', bodyRu: 'Кроссовер', bodyEn: 'Crossover' },
-      { key: 'comf_camry', ru: 'Тойота Камри', en: 'Toyota Camry', carClass: 'comfort', price: 510000, bodyStyle: 'sedan_wide', bodyRu: 'Бизнес-седан', bodyEn: 'Large Sedan' },
-      { key: 'ev_moskvich', ru: 'Москвич 3е (EV)', en: 'Moskvich 3e (EV)', carClass: 'electro', price: 540000, bodyStyle: 'crossover_ev', bodyRu: 'Электро-кросс', bodyEn: 'EV Crossover' },
-      { key: 'ev_evolute', ru: 'Evolute i-PRO (EV)', en: 'Evolute i-PRO (EV)', carClass: 'electro', price: 630000, bodyStyle: 'sedan_ev', bodyRu: 'Электро-седан', bodyEn: 'EV Sedan' },
-      { key: 'ev_byd_song', ru: 'BYD Song Plus (EV)', en: 'BYD Song Plus (EV)', carClass: 'electro', price: 760000, bodyStyle: 'crossover_ev_lux', bodyRu: 'Кроссовер EV', bodyEn: 'EV SUV' },
-      { key: 'ev_zeekr', ru: 'Zeekr 001 (EV)', en: 'Zeekr 001 (EV)', carClass: 'electro', price: 1050000, bodyStyle: 'shooting_brake', bodyRu: 'Шутинг-брейк EV', bodyEn: 'Shooting Brake EV' },
-      { key: 'biz_eclass', ru: 'Мерседес E-Класс', en: 'Mercedes E-Class', carClass: 'business', price: 960000, bodyStyle: 'exec_sedan', bodyRu: 'Представительский седан', bodyEn: 'Executive Sedan' },
-      { key: 'biz_bmw5', ru: 'БМВ 5-серии', en: 'BMW 5-Series', carClass: 'business', price: 1100000, bodyStyle: 'exec_sedan_sport', bodyRu: 'Спорт-седан Бизнес', bodyEn: 'Sport Executive Sedan' },
-      { key: 'biz_vclass', ru: 'Мерседес V-Класс', en: 'Mercedes V-Class', carClass: 'business', price: 1240000, bodyStyle: 'minivan_vip', bodyRu: 'VIP-минивэн', bodyEn: 'VIP Minivan' },
-      { key: 'biz_bmw_x5', ru: 'БМВ X5', en: 'BMW X5', carClass: 'business', price: 1380000, bodyStyle: 'luxury_suv', bodyRu: 'Люкс-внедорожник', bodyEn: 'Luxury SUV' },
-      { key: 'heli_robinson', ru: 'Robinson R44 SkyTaxi', en: 'Robinson R44 SkyTaxi', carClass: 'heli', price: 2400000, bodyStyle: 'helicopter', bodyRu: 'Вертолёт (3 места)', bodyEn: 'Helicopter (3-seat)' },
-      { key: 'heli_airbus_h130', ru: 'Airbus H130 VIP', en: 'Airbus H130 VIP', carClass: 'heli', price: 4800000, bodyStyle: 'helicopter_vip', bodyRu: 'VIP-вертолёт (6 мест)', bodyEn: 'VIP Helicopter (6-seat)' }
+      { key: 'econ_logan', ru: 'Ренард Логэн', en: 'Renard Logen', carClass: 'economy', price: 155000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'econ_sedan_old', ru: 'Ладия Гранто', en: 'Ladia Granto', carClass: 'economy', price: 185000, bodyStyle: 'sedan_compact', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'econ_largus', ru: 'Ладия Ларгос', en: 'Ladia Largos', carClass: 'economy', price: 210000, bodyStyle: 'wagon', bodyRu: 'Универсал', bodyEn: 'Wagon' },
+      { key: 'econ_polo', ru: 'Волькс Полло', en: 'Volks Pollo', carClass: 'economy', price: 225000, bodyStyle: 'liftback', bodyRu: 'Лифтбэк', bodyEn: 'Liftback' },
+      { key: 'econ_solaris', ru: 'Хенда Соларио', en: 'Henda Solario', carClass: 'economy', price: 255000, bodyStyle: 'sedan_sleek', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'comf_octavia', ru: 'Шкорда Октава', en: 'Skorda Oktava', carClass: 'comfort', price: 410000, bodyStyle: 'liftback', bodyRu: 'Лифтбэк', bodyEn: 'Liftback' },
+      { key: 'comf_k5', ru: 'Кио К5S', en: 'Kio K5S', carClass: 'comfort', price: 465000, bodyStyle: 'fastback', bodyRu: 'Фастбэк', bodyEn: 'Fastback' },
+      { key: 'comf_jolion', ru: 'Хавелл Джоли', en: 'Havell Joli', carClass: 'comfort', price: 485000, bodyStyle: 'crossover', bodyRu: 'Кроссовер', bodyEn: 'Crossover' },
+      { key: 'comf_camry', ru: 'Тойора Камро', en: 'Toyora Kamro', carClass: 'comfort', price: 510000, bodyStyle: 'sedan_wide', bodyRu: 'Бизнес-седан', bodyEn: 'Large Sedan' },
+      { key: 'ev_moskvich', ru: 'Московит 3e (EV)', en: 'Moskovit 3e (EV)', carClass: 'electro', price: 540000, bodyStyle: 'crossover_ev', bodyRu: 'Электро-кросс', bodyEn: 'EV Crossover' },
+      { key: 'ev_evolute', ru: 'Эволайт i-Pro (EV)', en: 'Evolite i-Pro (EV)', carClass: 'electro', price: 630000, bodyStyle: 'sedan_ev', bodyRu: 'Электро-седан', bodyEn: 'EV Sedan' },
+      { key: 'ev_byd_song', ru: 'Байд Санг Плюс (EV)', en: 'Baid Sang Plus (EV)', carClass: 'electro', price: 760000, bodyStyle: 'crossover_ev_lux', bodyRu: 'Кроссовер EV', bodyEn: 'EV SUV' },
+      { key: 'ev_zeekr', ru: 'Зикер 01 (EV)', en: 'Ziker 01 (EV)', carClass: 'electro', price: 1050000, bodyStyle: 'shooting_brake', bodyRu: 'Шутинг-брейк EV', bodyEn: 'Shooting Brake EV' },
+      { key: 'biz_eclass', ru: 'Мерцель E-Серия', en: 'Merzel E-Series', carClass: 'business', price: 960000, bodyStyle: 'exec_sedan', bodyRu: 'Представительский седан', bodyEn: 'Executive Sedan' },
+      { key: 'biz_bmw5', ru: 'БМР 5-серии', en: 'BMR 5-Series', carClass: 'business', price: 1100000, bodyStyle: 'exec_sedan_sport', bodyRu: 'Спорт-седан Бизнес', bodyEn: 'Sport Executive Sedan' },
+      { key: 'biz_vclass', ru: 'Мерцель V-Серия', en: 'Merzel V-Series', carClass: 'business', price: 1240000, bodyStyle: 'minivan_vip', bodyRu: 'VIP-минивэн', bodyEn: 'VIP Minivan' },
+      { key: 'biz_bmw_x5', ru: 'БМР X-5', en: 'BMR X-5', carClass: 'business', price: 1380000, bodyStyle: 'luxury_suv', bodyRu: 'Люкс-внедорожник', bodyEn: 'Luxury SUV' },
+      { key: 'heli_robinson', ru: 'Робинс R44 SkyTaxi', en: 'Robins R44 SkyTaxi', carClass: 'heli', price: 2400000, bodyStyle: 'helicopter', bodyRu: 'Вертолёт (3 места)', bodyEn: 'Helicopter (3-seat)' },
+      { key: 'heli_airbus_h130', ru: 'Скайбас H130 VIP', en: 'Skybas H130 VIP', carClass: 'heli', price: 4800000, bodyStyle: 'helicopter_vip', bodyRu: 'VIP-вертолёт (6 мест)', bodyEn: 'VIP Helicopter (6-seat)' }
     ]),
     USED_MARKET: Object.freeze({
       OFFERS_COUNT: 4,

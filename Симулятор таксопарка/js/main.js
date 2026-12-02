@@ -7,6 +7,7 @@ import { L } from './i18n.js';
 import {
   getState,
   setPauseReason,
+  setMainMenuOpen,
   recordDirectorActivity,
   tickFloatingFeedbacks,
   forEachUnlockedPark,
@@ -230,6 +231,16 @@ async function bootstrapGame() {
       console.error('3D renderer init failed:', err);
     }
 
+    const bootSt = getState();
+    const hasSave = Boolean(
+      saveRes.loaded &&
+      (bootSt.hasNamedStarterPark ||
+        (bootSt.lifetimeStats?.totalTripsCompleted || 0) > 0 ||
+        (bootSt.gameTime?.day || 1) > 1 ||
+        (bootSt.cars?.length || 0) > 1)
+    );
+    setMainMenuOpen(true, { hasSave });
+
     initMiniGames();
     initFinesOverlay();
     initUi();
@@ -251,10 +262,6 @@ async function bootstrapGame() {
         bootLoader.remove();
       }
     };
-
-    if (saveRes.loaded) {
-      showToast(L('Прогресс загружен', 'Progress loaded'), 'good');
-    }
 
     hideBootLoader();
     notifyLoadingReady();

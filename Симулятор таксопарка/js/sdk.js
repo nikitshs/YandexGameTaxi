@@ -531,6 +531,7 @@ export function tryShowInterstitialAd() {
   if (!ysdk?.adv?.showFullscreenAdv) return Promise.resolve(false);
   if (state.lifetimeStats.totalTripsCompleted < 2) return Promise.resolve(false);
   if (
+    rt.mainMenuOpen ||
     rt.activeMiniGame ||
     rt.namingModalMode ||
     rt.tutorialOpen ||
@@ -605,29 +606,36 @@ export async function submitParkValuationLeaderboard(valuationRubles, { force = 
 
 export async function fetchParkLeaderboardEntries() {
   if (!ysdk?.leaderboards?.getEntries) {
-    return { available: false, entries: [], userRank: null };
+    return { available: false, reason: 'no_sdk', entries: [], userRank: null };
   }
   if (!(await isSdkMethodAvailable('leaderboards.getEntries'))) {
-    return { available: false, entries: [], userRank: null };
+    return { available: false, reason: 'unavailable', entries: [], userRank: null };
   }
   try {
     const includeUser = isYandexAuthorized();
-    const res = await ysdk.leaderboards.getEntries(CONFIG.LEADERBOARD_NAME, {
-      quantityTop: 8,
-      includeUser,
-      quantityAround: includeUser ? 2 : 0
-    });
+    const opts = includeUser
+      ? { quantityTop: 10, includeUser: true, quantityAround: 2 }
+      : { quantityTop: 10, includeUser: false };
+    const res = await ysdk.leaderboards.getEntries(CONFIG.LEADERBOARD_NAME, opts);
 
-    const entries = (res?.entries || []).map((item) => ({
-      rank: item.rank,
-      score: item.score,
-      name: item.player?.publicName || L('Владелец парка', 'Fleet Owner'),
-      isCurrentUser: Boolean(
-        includeUser && getState().runtime.auth.uniqueId && item.player?.uniqueID === getState().runtime.auth.uniqueId
-      )
-    }));
-    return { available: true, entries, userRank: res?.userRank || null };
+    const myUid = getState().runtime.auth.uniqueId || '';
+    const entries = (res?.entries || []).map((item) => {
+      const uid = item.player?.uniqueID || '';
+      const isCurrentUser = Boolean(includeUser && myUid && uid === myUid);
+      const rawName = String(item.player?.publicName || '').trim();
+      const name = rawName || (isCurrentUser ? (getState().runtime.auth.playerName || L('Вы', 'You')) : L('Игрок', 'Player'));
+      let avatar = '';
+      try { avatar = item.player?.getAvatarSrc?.('small') || ''; } catch { avatar = ''; }
+      return {
+        rank: item.rank,
+        score: item.score,
+        name,
+        avatar,
+        isCurrentUser
+      };
+    });
+    return { available: true, reason: 'ok', entries, userRank: res?.userRank || null };
   } catch {
-    return { available: false, entries: [], userRank: null };
+    return { available: false, reason: 'error', entries: [], userRank: null };
   }
 }

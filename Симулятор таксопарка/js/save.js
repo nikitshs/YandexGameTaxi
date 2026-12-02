@@ -287,7 +287,7 @@ export async function loadInitialGameSave() {
 
   if (isYandexAuthorized() && source === 'local') {
     await saveGame({ flushCloud: true });
-  } else {
+  } else if (chosen) {
     writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
   }
 

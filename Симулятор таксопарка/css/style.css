@@ -1132,6 +1132,14 @@ input:focus-visible {
 .lb-rank.r1 { background: #ffb800; color: #121316; }
 .lb-rank.r2 { background: #cbd5e1; color: #121316; }
 .lb-rank.r3 { background: #d97706; color: #121316; }
+.lb-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+}
 
 /* Таблица P&L и почасовой график */
 .pnl-list {
@@ -2630,6 +2638,176 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* --- ГЛАВНОЕ МЕНЮ И ОБЛОЖКА ИГРЫ --- */
+#main-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-left));
+  overflow: hidden;
+  background: #0d1017;
+}
+#settings-overlay {
+  z-index: 130;
+}
+#toast-banner {
+  z-index: 150;
+}
+.main-menu-bg {
+  position: absolute;
+  inset: 0;
+  /* Готовый слой под обложку игры: когда пришлёте файл обложки, достаточно указать url('../assets/cover.jpg') */
+  background-image:
+    var(--menu-cover-url, none),
+    radial-gradient(circle at 74% 38%, rgba(255, 184, 0, 0.24) 0%, rgba(255, 184, 0, 0.05) 38%, transparent 65%),
+    radial-gradient(circle at 60% 80%, rgba(56, 189, 248, 0.14) 0%, transparent 50%),
+    linear-gradient(135deg, #0b0e14 0%, #151c28 52%, #1d2432 100%);
+  background-size: cover;
+  background-position: center;
+  z-index: 0;
+}
+.main-menu-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 10, 14, 0.72) 0%, rgba(8, 10, 14, 0.24) 48%, rgba(8, 10, 14, 0.08) 100%);
+  z-index: 1;
+  pointer-events: none;
+}
+.main-menu-card {
+  position: relative;
+  z-index: 2;
+  width: min(296px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(18, 19, 22, 0.90);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(255, 184, 0, 0.45);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72);
+}
+.main-menu-card.news-view {
+  width: min(370px, calc(100vw - 24px));
+}
+.main-menu-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.main-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.main-menu-head h1,
+.main-menu-head h2 {
+  margin: 2px 0 0;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 900;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.main-menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.menu-btn {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  gap: 10px;
+  min-height: 44px;
+}
+.menu-btn-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
+.menu-btn-copy strong {
+  font-size: 13.5px;
+  line-height: 1.2;
+}
+.menu-btn-copy small {
+  font-size: 11px;
+  opacity: 0.78;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.menu-news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 330px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.menu-news-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+.menu-news-item strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.menu-news-item p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+@media (max-width: 640px) {
+  #main-menu-overlay {
+    justify-content: center;
+    padding: 12px;
+  }
+  .main-menu-vignette {
+    background: linear-gradient(180deg, rgba(8, 10, 14, 0.32) 0%, rgba(8, 10, 14, 0.65) 100%);
+  }
+  .main-menu-card {
+    width: min(296px, calc(100vw - 24px));
+  }
+  .main-menu-head h1,
+  .main-menu-head h2 {
+    font-size: 18px;
+  }
+}
+@media (max-height: 520px) {
+  #main-menu-overlay {
+    padding: 10px 18px;
+  }
+  .main-menu-body {
+    padding: 12px;
+    gap: 8px;
+  }
+  .menu-btn {
+    padding: 8px 10px;
+    min-height: 38px;
+  }
 }
 
 .settings-card {

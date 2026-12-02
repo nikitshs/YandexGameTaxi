@@ -23,6 +23,8 @@ import {
   completeTutorial,
   setStateMapOpen,
   setSettingsOpen,
+  setMainMenuOpen,
+  setMainMenuSubView,
   subscribe,
   setSimSpeed,
   setPauseReason,
@@ -220,6 +222,7 @@ import {
 import {
   openYandexAuthDialog,
   fetchParkLeaderboardEntries,
+  submitParkValuationLeaderboard,
   isPaymentsCatalogAvailable,
   getCatalogProductInfo,
   getProductPriceLabel,
@@ -252,7 +255,7 @@ let lastHudPodBottomPx = -1;
 let lastHudBannerTopPx = -1;
 let hudLayoutRafPending = false;
 let mobileDockMenuOpen = false;
-let cachedLeaderboard = { loading: false, entries: [] };
+let cachedLeaderboard = { loading: false, loaded: false, available: false, reason: '', entries: [], userRank: null };
 let lastConsoleKey = '';
 let lastConsoleHeadHtml = '';
 let lastConsoleTabsHtml = '';
@@ -512,6 +515,7 @@ export function renderTopNotifications() {
   syncHudBannerTopOffset();
   const state = getState();
   const hasBlockingOverlay = Boolean(
+    state.runtime.mainMenuOpen ||
     state.runtime.daySummaryReport ||
     state.runtime.pendingWaybillId ||
     state.runtime.activeMiniGame ||
@@ -763,6 +767,7 @@ export function renderZeroMoneyOverlay() {
   const state = getState();
   const shouldShow = Boolean(
     state.runtime.pendingZeroMoneyOffer &&
+    !state.runtime.mainMenuOpen &&
     !state.runtime.activeMiniGame &&
     !state.runtime.namingModalMode &&
     !state.runtime.daySummaryReport &&
@@ -1152,6 +1157,121 @@ export function renderTutorialOverlay() {
   `;
 }
 
+const MAIN_MENU_NEWS = Object.freeze([
+  {
+    tagRu: 'Новое · Меню и Топ',
+    tagEn: 'New · Menu & Rank',
+    titleRu: 'Главное меню и рейтинг реальных игроков',
+    titleEn: 'Main Menu & Real-Player Leaderboard',
+    bodyRu: 'Добавлено компактное стартовое меню при входе, раздел новостей и глобальный рейтинг реальных игроков Яндекс Игр без ботов.',
+    bodyEn: 'Added compact launch Main Menu, news feed, and a live Yandex Games real-player leaderboard with zero bots.'
+  },
+  {
+    tagRu: 'Геймплей · СТО',
+    tagEn: 'Gameplay · Service',
+    titleRu: 'Механика ДТП, отстойник СТО и лимит постов',
+    titleEn: 'Crashes, Repair Queue Lot & Bay Limits',
+    bodyRu: 'Водители с низким рейтингом чаще попадают в ДТП. Повреждённые машины ждут своей очереди на спецстоянке СТО; любой ремонт можно ускорить рекламой.',
+    bodyEn: 'Low-rating drivers crash more often. Damaged cabs wait on the dedicated repair queue lot; any СТО service can be skipped via ad.'
+  },
+  {
+    tagRu: '3D-мир · Автопарк',
+    tagEn: '3D World · Fleet',
+    titleRu: 'Подсветка машин по классу и инспектор авто',
+    titleEn: 'Class-Colored Highlights & Car Inspector',
+    bodyRu: 'Наведите на любое авто или вертолёт в 3D-мире, чтобы увидеть цвет класса и кликнуть для просмотра характеристик и водителя.',
+    bodyEn: 'Hover any car or helicopter in 3D to see its class highlight and click to inspect vehicle & driver details.'
+  }
+]);
+
+export function renderMainMenuOverlay() {
+  const el = document.getElementById('main-menu-overlay');
+  if (!el) return;
+  const state = getState();
+  if (!state.runtime.mainMenuOpen) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+
+  const hasSave = Boolean(state.runtime.hasExistingSave);
+  const inNews = state.runtime.mainMenuSubView === 'news';
+  const parkName = getCurrentPark()?.name || L('Мой таксопарк', 'My Taxi Park');
+  const continueSub = hasSave
+    ? `${escapeHtml(parkName)} · ${L('День', 'Day')} ${state.gameTime.day}`
+    : L('Нет сохранённой игры', 'No saved game yet');
+
+  let innerHtml = '';
+  if (inNews) {
+    const cards = MAIN_MENU_NEWS.map(
+      (n) => `
+        <article class="menu-news-item">
+          <span class="pill warn">${escapeHtml(L(n.tagRu, n.tagEn))}</span>
+          <strong>${escapeHtml(L(n.titleRu, n.titleEn))}</strong>
+          <p>${escapeHtml(L(n.bodyRu, n.bodyEn))}</p>
+        </article>
+      `
+    ).join('');
+    innerHtml = `
+      <div class="main-menu-head">
+        <div>
+          <div class="mg-kicker">${L('ОБНОВЛЕНИЯ ИГРЫ', 'GAME UPDATES')}</div>
+          <h2 id="main-menu-title">${svgIcon('radar', 17)} <span>${L('Новости', 'News')}</span></h2>
+        </div>
+        <button class="btn ghost" data-action="menu-close-news">${L('Назад', 'Back')}</button>
+      </div>
+      <div class="menu-news-list">${cards}</div>
+    `;
+  } else {
+    innerHtml = `
+      <div class="main-menu-head">
+        <div>
+          <div class="mg-kicker">${L('ТАКСОПАРК · 3D ТАЙКУН', 'TAXI FLEET · 3D TYCOON')}</div>
+          <h1 id="main-menu-title">${L('Симулятор таксопарка', 'Taxi Park Tycoon')}</h1>
+        </div>
+      </div>
+      <div class="main-menu-actions">
+        <button class="btn ${hasSave ? 'amber' : 'ghost'} full menu-btn" data-action="menu-continue" ${hasSave ? '' : 'disabled'}>
+          ${svgIcon('play', 16)}
+          <span class="menu-btn-copy">
+            <strong>${L('Продолжить', 'Continue')}</strong>
+            <small>${continueSub}</small>
+          </span>
+        </button>
+        <button class="btn ${hasSave ? 'ghost' : 'amber'} full menu-btn" data-action="menu-new-game">
+          ${svgIcon('taxi', 16)}
+          <span class="menu-btn-copy">
+            <strong>${L('Начать новую игру', 'New Game')}</strong>
+            <small>${L('Открыть таксопарк с нуля', 'Start a fresh fleet')}</small>
+          </span>
+        </button>
+        <button class="btn ghost full menu-btn" data-action="menu-open-news">
+          ${svgIcon('radar', 16)}
+          <span class="menu-btn-copy">
+            <strong>${L('Новости', 'News')}</strong>
+          </span>
+        </button>
+        <button class="btn ghost full menu-btn" data-action="menu-open-settings">
+          ${svgIcon('settings', 16)}
+          <span class="menu-btn-copy">
+            <strong>${L('Настройки', 'Settings')}</strong>
+          </span>
+        </button>
+      </div>
+    `;
+  }
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="main-menu-bg" aria-hidden="true"></div>
+    <div class="main-menu-vignette" aria-hidden="true"></div>
+    <section class="main-menu-card ${inNews ? 'news-view' : ''}" role="dialog" aria-modal="true" aria-labelledby="main-menu-title">
+      <div class="checker-strip"></div>
+      <div class="main-menu-body">${innerHtml}</div>
+    </section>
+  `;
+}
+
 export function renderSettingsOverlay() {
   const el = document.getElementById('settings-overlay');
   if (!el) return;
@@ -1165,6 +1285,18 @@ export function renderSettingsOverlay() {
   const lang = getLang();
   const soundOn = state.settings.soundEnabled !== false;
   const lowGfx = Boolean(state.settings.lowGraphics);
+  const inMainMenu = Boolean(state.runtime.mainMenuOpen);
+
+  const inGameActionsHtml = inMainMenu
+    ? ''
+    : `
+        <div class="btn-row" style="margin-top:4px;">
+          <button class="btn emerald" style="flex:1" data-action="manual-save">${svgIcon('check', 15)} <span>${L('Сохранить', 'Save Game')}</span></button>
+          <button class="btn ghost" style="flex:1" data-action="open-tutorial">${svgIcon('target', 15)} <span>${L('Обучение', 'Tutorial')}</span></button>
+        </div>
+        <button class="btn ghost full" data-action="return-main-menu">${svgIcon('empire', 15)} <span>${L('В главное меню', 'Main Menu')}</span></button>
+        <button class="btn danger full" data-action="hard-reset">${svgIcon('trash', 15)} <span>${L('Сбросить прогресс и начать заново', 'Reset All Progress')}</span></button>
+      `;
 
   el.style.display = 'flex';
   el.innerHTML = `
@@ -1210,11 +1342,7 @@ export function renderSettingsOverlay() {
           </button>
         </div>
 
-        <div class="btn-row" style="margin-top:4px;">
-          <button class="btn emerald" style="flex:1" data-action="manual-save">${svgIcon('check', 15)} <span>${L('Сохранить', 'Save Game')}</span></button>
-          <button class="btn ghost" style="flex:1" data-action="open-tutorial">${svgIcon('target', 15)} <span>${L('Обучение', 'Tutorial')}</span></button>
-        </div>
-        <button class="btn danger full" data-action="hard-reset">${svgIcon('trash', 15)} <span>${L('Сбросить прогресс и начать заново', 'Reset All Progress')}</span></button>
+        ${inGameActionsHtml}
       </div>
     </div>
   `;
@@ -3125,35 +3253,13 @@ function buildStaffHubView() {
 }
 
 function buildDisplayLeaderboardEntries() {
-  if (cachedLeaderboard.entries.length > 0) {
-    return { isLiveSdk: true, entries: cachedLeaderboard.entries };
-  }
-
-  const state = getState();
-  const auth = state.runtime.auth;
-  const myScore = calculateParkValuation();
-  const myName = auth.isAuthorized && auth.playerName ? auth.playerName : L('Вы (Ваш таксопарк)', 'You (Your Fleet)');
-
-  const rivals = [
-    { ru: 'Такси «Империя Сити»', en: 'Empire City Taxi', score: 12500000 },
-    { ru: 'Премиум-Кортеж 24', en: 'Prime Motorcade 24', score: 7800000 },
-    { ru: 'Электро-Альянс EV', en: 'Electro Alliance EV', score: 4950000 },
-    { ru: 'Волга-Экспресс', en: 'Volga Express', score: 3100000 },
-    { ru: 'Столичный Борт', en: 'Metro Cab Co.', score: 1850000 },
-    { ru: 'Таксопарк «Север»', en: 'North Fleet Hub', score: 1100000 },
-    { ru: 'Служба «Зелёный луч»', en: 'Green Beam Rides', score: 650000 },
-    { ru: 'Автолиния Плюс', en: 'AutoLine Plus', score: 380000 },
-    { ru: 'Гараж «Форсаж»', en: 'Boost Garage Taxi', score: 210000 },
-    { ru: 'Ночной Диспетчер', en: 'Night Dispatch', score: 115000 }
-  ];
-
-  const merged = rivals.map((r) => ({ name: L(r.ru, r.en), score: r.score, isCurrentUser: false }));
-  merged.push({ name: myName, score: myScore, isCurrentUser: true });
-  merged.sort((a, b) => b.score - a.score);
-
   return {
-    isLiveSdk: false,
-    entries: merged.map((item, idx) => ({ ...item, rank: idx + 1 }))
+    loading: Boolean(cachedLeaderboard.loading),
+    loaded: Boolean(cachedLeaderboard.loaded),
+    available: Boolean(cachedLeaderboard.available),
+    reason: cachedLeaderboard.reason || '',
+    entries: Array.isArray(cachedLeaderboard.entries) ? cachedLeaderboard.entries : [],
+    userRank: cachedLeaderboard.userRank || null
   };
 }
 
@@ -3504,23 +3610,47 @@ function buildEmpireHubView() {
       }).join('')
     : '';
 
-  const lb = buildDisplayLeaderboardEntries();
-  const lbRows = lb.entries
-    .map((e) => {
-      const rankCls = e.rank <= 3 ? `r${e.rank}` : '';
-      return `
-        <div class="lb-row ${e.isCurrentUser ? 'me' : ''}">
-          <div class="lb-name-wrap">
-            <span class="lb-rank ${rankCls}">#${e.rank}</span>
-            <span>${escapeHtml(e.name)}</span>
-          </div>
-          <b>${formatRubles(e.score)}</b>
-        </div>
-      `;
-    })
-    .join('');
-
   const auth = state.runtime.auth;
+  const lb = buildDisplayLeaderboardEntries();
+  const myValuation = calculateParkValuation();
+  const myRankBadge = lb.userRank ? ` · #${lb.userRank}` : '';
+  let lbContentHtml = '';
+  if (lb.loading && !lb.loaded) {
+    lbContentHtml = `<div class="card-sub">${L('Загрузка реального рейтинга Яндекс Игр...', 'Loading Yandex Games leaderboard...')}</div>`;
+  } else if (lb.entries.length > 0) {
+    const lbRows = lb.entries
+      .map((e) => {
+        const rankCls = e.rank <= 3 ? `r${e.rank}` : '';
+        const avatarHtml = e.avatar
+          ? `<img class="lb-avatar" src="${escapeHtml(e.avatar)}" alt="" loading="lazy">`
+          : '';
+        return `
+          <div class="lb-row ${e.isCurrentUser ? 'me' : ''}">
+            <div class="lb-name-wrap">
+              <span class="lb-rank ${rankCls}">#${e.rank}</span>
+              ${avatarHtml}
+              <span>${escapeHtml(e.name)}</span>
+            </div>
+            <b>${formatRubles(e.score)}</b>
+          </div>
+        `;
+      })
+      .join('');
+    lbContentHtml = `<div class="lb-table">${lbRows}</div>`;
+  } else if (lb.available) {
+    lbContentHtml = `<div class="card-sub">${
+      auth.isAuthorized
+        ? L('Ваш результат ещё синхронизируется — нажмите «Обновить» через несколько секунд.', 'Your score is syncing — click Refresh in a moment.')
+        : L('Таблица лидеров пока пуста. Войдите в Яндекс ID, чтобы попасть в топ игроков.', 'The leaderboard is empty. Sign in with Yandex ID to claim a spot.')
+    }</div>`;
+  } else {
+    lbContentHtml = `<div class="card-sub">${
+      auth.sdkAvailable
+        ? L('Рейтинг Яндекс Игр сейчас недоступен. Попробуйте обновить позже.', 'Yandex Games leaderboard is currently unavailable. Try refreshing later.')
+        : L('Топ реальных игроков работает после публикации на Яндекс Играх (таблица park_valuation).', 'The real-player leaderboard goes live on Yandex Games (leaderboard: park_valuation).')
+    }</div>`;
+  }
+
   const displayAuthName = auth.isAuthorized
     ? auth.playerName
     : auth.sdkAvailable
@@ -3543,12 +3673,13 @@ function buildEmpireHubView() {
       <div class="game-card accent">
         <div class="card-top">
           <div>
-            <strong>${svgIcon('trophy', 15)} ${lb.isLiveSdk ? L('Глобальный рейтинг таксопарков', 'Global Fleet Leaderboard') : L('Рейтинг конкурентов региона', 'Regional Rivals Ranking')}</strong>
-            ${!lb.isLiveSdk && auth.sdkAvailable && !auth.isAuthorized ? `<div class="card-sub">${L('Войдите в Яндекс ID ниже, чтобы публиковать рекорд в глобальный топ.', 'Sign in with Yandex ID below to post your score globally.')}</div>` : ''}
+            <strong>${svgIcon('trophy', 15)} ${L('Топ реальных игроков', 'Real Players Leaderboard')}</strong>
+            <div class="card-sub">${L('Ваша оценка парка:', 'Your valuation:')} <b>${formatRubles(myValuation)}</b>${myRankBadge}</div>
           </div>
-          <button class="btn ghost" data-action="refresh-lb">${L('Обновить', 'Refresh')}</button>
+          <button class="btn ghost" data-action="refresh-lb">${lb.loading ? '...' : L('Обновить', 'Refresh')}</button>
         </div>
-        <div class="lb-table">${lbRows}</div>
+        ${lbContentHtml}
+        ${!auth.isAuthorized && auth.sdkAvailable ? `<button class="btn amber full" style="margin-top:8px;" data-action="yandex-login">${L('Войти в Яндекс ID для участия в рейтинге', 'Sign In with Yandex ID to Rank')}</button>` : ''}
       </div>
 
       <div class="btn-row">
@@ -3847,9 +3978,21 @@ export function renderSideConsole() {
 
 async function refreshLeaderboard() {
   if (cachedLeaderboard.loading) return;
-  cachedLeaderboard.loading = true;
+  cachedLeaderboard = { ...cachedLeaderboard, loading: true };
+  if (getState().runtime.activeModal === 'empire') renderSideConsole();
+
+  if (getState().runtime.auth?.isAuthorized) {
+    await submitParkValuationLeaderboard(calculateParkValuation(), { force: true });
+  }
   const data = await fetchParkLeaderboardEntries();
-  cachedLeaderboard = { loading: false, entries: data.entries || [] };
+  cachedLeaderboard = {
+    loading: false,
+    loaded: true,
+    available: Boolean(data.available),
+    reason: data.reason || '',
+    entries: data.entries || [],
+    userRank: data.userRank || null
+  };
   if (getState().runtime.activeModal === 'empire') renderSideConsole();
 }
 
@@ -4776,6 +4919,63 @@ function setupUiEvents() {
         renderWaybillOverlay();
         renderTutorialOverlay();
         renderStateMapOverlay();
+        renderMainMenuOverlay();
+        break;
+      }
+      case 'menu-continue': {
+        if (!getState().runtime.hasExistingSave) break;
+        playSfx('click');
+        setMainMenuOpen(false);
+        if (!getState().hasNamedStarterPark) {
+          openParkNamingModal('starter', getState().activeCityId);
+        } else if (!getState().tutorialCompleted) {
+          setTutorialOpen(true, 0);
+        }
+        break;
+      }
+      case 'menu-new-game': {
+        const hadSave = Boolean(getState().runtime.hasExistingSave);
+        if (hadSave && el.dataset.confirm !== '1') {
+          el.dataset.confirm = '1';
+          el.innerHTML = `${svgIcon('alert', 16)}<span class="menu-btn-copy"><strong>${L('Нажмите ещё раз для новой игры', 'Tap again to start fresh')}</strong><small>${L('Текущее сохранение будет заменено', 'Current progress will be reset')}</small></span>`;
+          playSfx('click');
+          return;
+        }
+        playSfx('click');
+        if (hadSave) {
+          resetStateForNewGame({ preserveMeta: false });
+          generateUsedCarOffers();
+          await saveGame({ flushCloud: true });
+        }
+        setMainMenuOpen(false, { hasSave: false });
+        openParkNamingModal('starter', getState().activeCityId);
+        break;
+      }
+      case 'menu-open-news':
+        playSfx('click');
+        setMainMenuSubView('news');
+        break;
+      case 'menu-close-news':
+        playSfx('click');
+        setMainMenuSubView(null);
+        break;
+      case 'menu-open-settings':
+        playSfx('click');
+        setSettingsOpen(true);
+        break;
+      case 'return-main-menu': {
+        playSfx('click');
+        setSettingsOpen(false);
+        setActiveModal(null);
+        await saveGame({ flushCloud: false });
+        const curSt = getState();
+        const canContinue = Boolean(
+          curSt.hasNamedStarterPark ||
+          (curSt.lifetimeStats?.totalTripsCompleted || 0) > 0 ||
+          (curSt.gameTime?.day || 1) > 1 ||
+          (curSt.cars?.length || 0) > 1
+        );
+        setMainMenuOpen(true, { hasSave: canContinue });
         break;
       }
       case 'toggle-low-gfx':
@@ -5026,6 +5226,19 @@ export function initUi() {
     renderHudAll();
   });
 
+  subscribe('main_menu_changed', () => {
+    renderMainMenuOverlay();
+    renderSettingsOverlay();
+    renderTopNotifications();
+    renderHudAll();
+  });
+
+  subscribe('state_hydrated', () => {
+    renderMainMenuOverlay();
+    renderSettingsOverlay();
+    renderHudAll();
+  });
+
   subscribe('bank_changed', markDirty);
 
   subscribe('season_changed', ({ seasonIndex }) => {
@@ -5045,6 +5258,7 @@ export function initUi() {
   onLangChange(() => {
     renderHudAll();
     renderSideConsole();
+    renderMainMenuOverlay();
     renderSettingsOverlay();
     renderDaySummaryOverlay();
     renderWaybillOverlay();
@@ -5055,6 +5269,7 @@ export function initUi() {
 
   renderHudAll();
   renderSideConsole();
+  renderMainMenuOverlay();
   renderSettingsOverlay();
   renderDaySummaryOverlay();
   renderWaybillOverlay();
@@ -5062,10 +5277,12 @@ export function initUi() {
   renderTutorialOverlay();
   renderStateMapOverlay();
 
-  if (!getState().hasNamedStarterPark) {
-    openParkNamingModal('starter', getState().activeCityId);
-  } else if (!getState().tutorialCompleted) {
-    setTutorialOpen(true, 0);
+  if (!getState().runtime.mainMenuOpen) {
+    if (!getState().hasNamedStarterPark) {
+      openParkNamingModal('starter', getState().activeCityId);
+    } else if (!getState().tutorialCompleted) {
+      setTutorialOpen(true, 0);
+    }
   }
 }
 

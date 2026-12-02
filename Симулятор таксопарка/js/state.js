@@ -508,6 +508,9 @@ function createInitialStateObject(preserved = {}) {
       tutorialStep: 0,
       stateMapOpen: false,
       settingsOpen: false,
+      mainMenuOpen: false,
+      hasExistingSave: false,
+      mainMenuSubView: null,
       pendingZeroMoneyOffer: false,
       zeroMoneyOfferArmed: true,
       pauseReasons: {
@@ -520,7 +523,8 @@ function createInitialStateObject(preserved = {}) {
         dayReport: false,
         naming: false,
         tutorial: false,
-        zeroMoneyAd: false
+        zeroMoneyAd: false,
+        mainMenu: false
       },
       activeModal: null, // null | 'garage' | 'supply' | 'staff' | 'fines' | 'empire' | 'orders' | 'building' | 'slot_build' | 'land_buy' | 'car'
       modalSubTab: {},
@@ -554,8 +558,21 @@ export function getState() {
   return state;
 }
 
+function syncVehicleModelNames(obj, isUsedSuffix = false) {
+  if (!obj?.modelKey) return;
+  const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === obj.modelKey);
+  if (!tpl) return;
+  obj.name = isUsedSuffix ? `${tpl.ru} (б/у)` : tpl.ru;
+  obj.nameEn = isUsedSuffix ? `${tpl.en} (Used)` : tpl.en;
+}
+
 export function getCarDisplayName(car) {
   if (!car) return '';
+  const tpl = car.modelKey ? CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey) : null;
+  if (tpl) {
+    const base = state.settings.lang === 'en' ? tpl.en : tpl.ru;
+    return car.isUsed ? `${base} ${L('(б/у)', '(Used)')}` : base;
+  }
   if (state.settings.lang === 'en' && car.nameEn) return car.nameEn;
   return car.name;
 }
@@ -714,6 +731,7 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
 
   const cars = Array.isArray(src.cars) && src.cars.length > 0 ? [...src.cars] : basePark.cars;
   for (const c of cars) {
+    syncVehicleModelNames(c, Boolean(c.isUsed));
     c.inCity = Boolean(c.inCity);
     c.parkedAtHomeBay = Boolean(c.parkedAtHomeBay && c.status === 'idle' && !c.inCity);
     if (!c.plate) c.plate = generateLicensePlate();
@@ -795,7 +813,13 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     fines: Array.isArray(src.fines) ? src.fines : [],
     plotOps: mergedPlotOps,
     playerDriver: { ...basePark.playerDriver, ...(src.playerDriver || {}) },
-    usedCarMarket: { ...basePark.usedCarMarket, ...(src.usedCarMarket || {}) },
+    usedCarMarket: (() => {
+      const mergedUsed = { ...basePark.usedCarMarket, ...(src.usedCarMarket || {}) };
+      if (Array.isArray(mergedUsed.offers)) {
+        for (const off of mergedUsed.offers) syncVehicleModelNames(off, true);
+      }
+      return mergedUsed;
+    })(),
     driverCandidates: {
       ...basePark.driverCandidates,
       ...(src.driverCandidates || {}),
@@ -1082,6 +1106,10 @@ export function hydrateStateFromSave(loadedData) {
       ? loadedData.tutorialCompleted
       : Number(loadedData.lifetimeStats?.totalTripsCompleted || 0) > 0;
 
+  const wasMainMenu = Boolean(state?.runtime?.mainMenuOpen);
+  const prevSubView = wasMainMenu ? state.runtime.mainMenuSubView : null;
+  const zeroMoney = Number(loadedData.money ?? base.money) <= 0;
+
   state = {
     ...base,
     ...loadedData,
@@ -1130,11 +1158,20 @@ export function hydrateStateFromSave(loadedData) {
     settings: { ...base.settings, ...(loadedData.settings || {}) },
     runtime: {
       ...base.runtime,
+      isPaused: wasMainMenu || zeroMoney,
       simCityId: activeCityId,
       isBackgroundSim: false,
       selectedNetworkCityId: activeCityId,
-      pendingZeroMoneyOffer: Number(loadedData.money ?? base.money) <= 0,
-      zeroMoneyOfferArmed: Number(loadedData.money ?? base.money) > 0,
+      mainMenuOpen: wasMainMenu,
+      mainMenuSubView: prevSubView,
+      hasExistingSave: true,
+      pendingZeroMoneyOffer: zeroMoney,
+      zeroMoneyOfferArmed: !zeroMoney,
+      pauseReasons: {
+        ...base.runtime.pauseReasons,
+        mainMenu: wasMainMenu,
+        zeroMoneyAd: zeroMoney
+      },
       auth: { ...state.runtime.auth }
     }
   };
@@ -1677,6 +1714,26 @@ export function setSettingsOpen(open) {
   if (state.runtime.settingsOpen === next) return next;
   state.runtime.settingsOpen = next;
   emitEvent('settings_modal_changed', { open: next });
+  return next;
+}
+
+export function setMainMenuOpen(open, opts = {}) {
+  const next = Boolean(open);
+  if (typeof opts.hasSave === 'boolean') {
+    state.runtime.hasExistingSave = opts.hasSave;
+  }
+  state.runtime.mainMenuOpen = next;
+  if (!next) state.runtime.mainMenuSubView = null;
+  setPauseReason('mainMenu', next);
+  emitEvent('main_menu_changed', { open: next, subView: state.runtime.mainMenuSubView });
+  return next;
+}
+
+export function setMainMenuSubView(viewOrNull) {
+  const next = viewOrNull === 'news' ? 'news' : null;
+  if (state.runtime.mainMenuSubView === next) return next;
+  state.runtime.mainMenuSubView = next;
+  emitEvent('main_menu_changed', { open: state.runtime.mainMenuOpen, subView: next });
   return next;
 }
 
