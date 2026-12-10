@@ -26,6 +26,11 @@
   --radius-card: 12px;
   --radius-sm: 8px;
 
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -688,6 +693,11 @@ input:focus-visible {
   text-align: center;
   box-shadow: 0 2px 6px rgba(239, 68, 68, 0.55);
 }
+.hub-count-badge.orders-ready {
+  background: var(--amber-primary);
+  color: #14161b;
+  box-shadow: 0 2px 6px rgba(255, 184, 0, 0.45);
+}
 
 .fine-alert-card {
   border-left: 4px solid var(--danger);
@@ -1192,7 +1202,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left));
 }
 .mg-card {
   width: 100%;
@@ -1423,7 +1433,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left));
   overflow-y: auto;
 }
 .fine-paper-doc {
@@ -2068,9 +2078,13 @@ input:focus-visible {
 /* Адаптивность для смартфонов (320px+ портрет и альбом) */
 @media (max-width: 860px) {
   .telemetry-pod {
-    top: max(6px, env(safe-area-inset-top, 6px));
-    max-width: calc(100vw - 12px);
-    width: calc(100vw - 12px);
+    top: max(6px, var(--safe-top));
+    left: max(6px, var(--safe-left));
+    right: max(6px, var(--safe-right));
+    margin-inline: auto;
+    transform: none;
+    max-width: calc(100vw - max(6px, var(--safe-left)) - max(6px, var(--safe-right)));
+    width: calc(100vw - max(6px, var(--safe-left)) - max(6px, var(--safe-right)));
   }
   .telemetry-inner {
     gap: 7px;
@@ -2139,8 +2153,8 @@ input:focus-visible {
 
   .dispatch-feed {
     top: var(--hud-pod-bottom, 64px);
-    right: 6px;
-    left: 6px;
+    right: max(6px, var(--safe-right));
+    left: max(6px, var(--safe-left));
     width: auto;
     flex-direction: row;
     align-items: stretch;
@@ -2186,9 +2200,63 @@ input:focus-visible {
     padding: 3px 6px;
   }
   .dispatch-feed .market-ev-line,
-  .dispatch-feed .fine-alert-card,
-  .radio-feed-card {
+  .dispatch-feed .fine-alert-card {
     display: none;
+  }
+  .dispatch-feed > .radio-feed-card {
+    order: -1;
+    flex: 0 0 218px;
+    min-width: 218px;
+    max-width: 236px;
+    gap: 4px;
+    overflow: hidden;
+  }
+  .dispatch-feed .radio-feed-card .radio-order-item ~ .radio-order-item,
+  .dispatch-feed .radio-feed-card .radio-op-btn,
+  .dispatch-feed .radio-feed-card .req-red-text {
+    display: none;
+  }
+  .dispatch-feed .radio-header {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .dispatch-feed .radio-header-btn {
+    padding: 2px 7px;
+    font-size: 10px;
+    min-height: 24px;
+  }
+  .dispatch-feed .radio-order-item {
+    padding: 5px 7px;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .dispatch-feed .radio-order-item .card-top {
+    min-width: 0;
+    gap: 4px;
+  }
+  .dispatch-feed .radio-route,
+  .dispatch-feed .radio-route > span,
+  .dispatch-feed .radio-order-item .card-sub {
+    display: block;
+    min-width: 0;
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dispatch-feed .radio-order-item .btn {
+    min-height: 30px;
+    padding: 3px 7px;
+    font-size: 10.5px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .dispatch-feed .radio-order-item .btn > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .economy-event-banner,
@@ -2219,8 +2287,8 @@ input:focus-visible {
     display: none;
     flex-direction: column;
     gap: 8px;
-    width: calc(100vw - 12px);
-    max-height: calc(100dvh - var(--hud-pod-bottom, 64px) - 82px);
+    width: min(560px, calc(100vw - max(6px, var(--safe-left)) - max(6px, var(--safe-right))));
+    max-height: calc(100dvh - var(--hud-pod-bottom, 64px) - 72px - var(--safe-bottom));
     overflow-y: auto;
     background: rgba(18, 19, 22, 0.97);
     border: 1px solid var(--border-amber);
@@ -2287,9 +2355,12 @@ input:focus-visible {
   }
 
   .cockpit-bottom {
-    bottom: max(6px, env(safe-area-inset-bottom, 6px));
-    width: calc(100vw - 12px);
-    max-width: calc(100vw - 12px);
+    left: max(6px, var(--safe-left));
+    right: max(6px, var(--safe-right));
+    bottom: max(6px, var(--safe-bottom));
+    transform: none;
+    width: auto;
+    max-width: none;
   }
   .cockpit-dock {
     width: 100%;
@@ -2322,9 +2393,9 @@ input:focus-visible {
   /* На смартфоне консоль занимает точное окно между верхней панелью и нижней полосой */
   .side-console {
     top: var(--hud-pod-bottom, 64px);
-    left: 6px;
-    right: 6px;
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    left: max(6px, var(--safe-left));
+    right: max(6px, var(--safe-right));
+    bottom: calc(68px + var(--safe-bottom));
     width: auto;
     max-width: none;
     height: auto;
@@ -2451,7 +2522,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left));
 }
 
 .day-summary-card {
@@ -2648,12 +2719,21 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-left));
+  padding: max(16px, var(--safe-top)) max(20px, var(--safe-right)) max(16px, var(--safe-bottom)) max(24px, var(--safe-left));
   overflow: hidden;
   background: #0d1017;
 }
-#settings-overlay {
+#settings-overlay,
+#leaderboard-overlay {
   z-index: 130;
+}
+.leaderboard-card {
+  width: min(460px, calc(100vw - 24px));
+}
+.leaderboard-card .lb-table {
+  max-height: min(50dvh, 360px);
+  overflow-y: auto;
+  padding-right: 2px;
 }
 #toast-banner {
   z-index: 150;
@@ -2661,7 +2741,7 @@ input:focus-visible {
 .main-menu-bg {
   position: absolute;
   inset: 0;
-  /* Готовый слой под обложку игры: когда пришлёте файл обложки, достаточно указать url('../assets/cover.jpg') */
+  --menu-cover-url: url('../assets/banner_ru.jpg');
   background-image:
     var(--menu-cover-url, none),
     radial-gradient(circle at 74% 38%, rgba(255, 184, 0, 0.24) 0%, rgba(255, 184, 0, 0.05) 38%, transparent 65%),
@@ -2671,10 +2751,22 @@ input:focus-visible {
   background-position: center;
   z-index: 0;
 }
+html[lang="en"] .main-menu-bg {
+  --menu-cover-url: url('../assets/banner_en.jpg');
+}
+@media (max-aspect-ratio: 3/4) {
+  .main-menu-bg {
+    --menu-cover-url: url('../assets/icon_ru.jpg');
+    background-position: center top;
+  }
+  html[lang="en"] .main-menu-bg {
+    --menu-cover-url: url('../assets/icon_en.jpg');
+  }
+}
 .main-menu-vignette {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(8, 10, 14, 0.72) 0%, rgba(8, 10, 14, 0.24) 48%, rgba(8, 10, 14, 0.08) 100%);
+  background: linear-gradient(90deg, rgba(8, 10, 14, 0.56) 0%, rgba(8, 10, 14, 0.18) 44%, rgba(8, 10, 14, 0.04) 100%);
   z-index: 1;
   pointer-events: none;
 }
@@ -2783,7 +2875,7 @@ input:focus-visible {
 @media (max-width: 640px) {
   #main-menu-overlay {
     justify-content: center;
-    padding: 12px;
+    padding: max(10px, var(--safe-top)) max(12px, var(--safe-right)) max(10px, var(--safe-bottom)) max(12px, var(--safe-left));
   }
   .main-menu-vignette {
     background: linear-gradient(180deg, rgba(8, 10, 14, 0.32) 0%, rgba(8, 10, 14, 0.65) 100%);
@@ -2798,15 +2890,25 @@ input:focus-visible {
 }
 @media (max-height: 520px) {
   #main-menu-overlay {
-    padding: 10px 18px;
+    padding: max(8px, var(--safe-top)) max(14px, var(--safe-right)) max(8px, var(--safe-bottom)) max(14px, var(--safe-left));
+  }
+  .main-menu-card {
+    width: min(272px, calc(100vw - var(--safe-left) - var(--safe-right) - 20px));
+    max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 16px);
   }
   .main-menu-body {
-    padding: 12px;
-    gap: 8px;
+    padding: 10px 12px;
+    gap: 7px;
+  }
+  .main-menu-actions {
+    gap: 5px;
   }
   .menu-btn {
-    padding: 8px 10px;
-    min-height: 38px;
+    padding: 6px 10px;
+    min-height: 36px;
+  }
+  .menu-btn-copy small {
+    display: none;
   }
 }
 
@@ -3315,7 +3417,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left));
 }
 .park-name-card {
   width: min(420px, 100%);
@@ -3568,7 +3670,7 @@ body.low-gfx .mg-leak-valve.leaking {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left));
 }
 .state-map-modal {
   width: min(920px, 95vw);
@@ -3876,14 +3978,16 @@ input:focus-visible {
   box-shadow: 0 0 0 4px rgba(255, 184, 0, 0.28);
 }
 
-/* Ограничение высоты всех модальных окон для невысоких экранов */
+/* Ограничение высоты всех модальных окон для невысоких экранов и вырезов */
 .waybill-card,
 .day-summary-card,
+.mg-card,
 .mg-panel,
 .park-name-card,
 .fine-paper-doc,
 .state-map-modal {
-  max-height: calc(100dvh - 18px);
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 16px);
+  max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
   overflow-y: auto;
 }
 
@@ -3943,14 +4047,21 @@ body.touch-device .gear-btn,
 body.touch-device .icon-ctrl-btn {
   min-height: 40px;
 }
+@media (max-width: 860px) {
+  body.touch-device .dispatch-feed .radio-order-item .btn {
+    min-height: 30px;
+  }
+}
 
 /* Узкие смартфоны (до 320px включительно) без горизонтального переполнения */
 @media (max-width: 420px) {
   .telemetry-pod {
-    max-width: calc(100vw - 8px);
-    width: calc(100vw - 8px);
-    left: 50%;
-    transform: translateX(-50%);
+    max-width: calc(100vw - max(6px, var(--safe-left)) - max(6px, var(--safe-right)));
+    width: calc(100vw - max(6px, var(--safe-left)) - max(6px, var(--safe-right)));
+    left: max(6px, var(--safe-left));
+    right: max(6px, var(--safe-right));
+    margin-inline: auto;
+    transform: none;
   }
   .telemetry-inner {
     overflow-x: visible;
@@ -3970,6 +4081,14 @@ body.touch-device .icon-ctrl-btn {
   }
   .telemetry-inner .hud-park-btn span {
     max-width: 64px;
+  }
+  .telemetry-inner .gearbox-controls {
+    gap: 3px;
+  }
+  .telemetry-inner .gearbox-controls > button {
+    min-width: 28px;
+    flex: 1 1 0;
+    padding: 0 3px;
   }
   .dock-hub-btn {
     min-height: 44px;
@@ -4003,56 +4122,348 @@ body.touch-device .icon-ctrl-btn {
   }
 }
 
-/* Альбомный режим на смартфонах (маленькая высота экрана) */
-@media (max-height: 520px) and (max-width: 960px) {
+/* Альбомный режим на смартфонах (вырез камеры/Dynamic Island сбоку + маленькая высота) */
+@media (max-height: 520px) and (max-width: 1024px) {
+  .instrument-gauges,
+  .dock-desktop-item {
+    display: none;
+  }
+  .dock-mobile-item {
+    display: flex;
+  }
+  .mobile-dock-drawer {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    width: min(540px, calc(100vw - max(8px, var(--safe-left)) - max(8px, var(--safe-right))));
+    max-height: calc(100dvh - var(--hud-pod-bottom, 44px) - 52px - var(--safe-bottom));
+    overflow-y: auto;
+    background: rgba(18, 19, 22, 0.97);
+    border: 1px solid var(--border-amber);
+    border-radius: 14px;
+    padding: 8px;
+    box-shadow: var(--shadow-pod);
+    pointer-events: auto;
+  }
+  .mobile-dock-drawer.open {
+    display: flex;
+  }
+  .mobile-drawer-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .mobile-drawer-btn {
+    position: relative;
+    min-height: 44px;
+    padding: 5px 4px;
+    border-radius: 10px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+  }
+  .mobile-drawer-btn.active {
+    border-color: var(--amber-primary);
+    color: var(--amber-primary);
+    background: var(--surface-card);
+  }
+  .mobile-drawer-gauges {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .mobile-res-pill {
+    min-height: 30px;
+    padding: 3px 5px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-size: 10.5px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .mobile-res-pill.reserve {
+    border-color: rgba(255, 184, 0, 0.65);
+    color: var(--amber-bright);
+    background: rgba(255, 184, 0, 0.14);
+  }
+
   .telemetry-pod {
-    top: 4px;
+    top: max(4px, var(--safe-top));
+    left: max(8px, var(--safe-left));
+    right: max(8px, var(--safe-right));
+    margin-inline: auto;
+    transform: none;
+    width: fit-content;
+    max-width: calc(100vw - max(8px, var(--safe-left)) - max(8px, var(--safe-right)));
   }
   .telemetry-inner {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
-    padding: 3px 8px;
-    gap: 6px;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+    padding: 3px 7px;
+    gap: 5px;
+  }
+  .telemetry-inner::-webkit-scrollbar {
+    display: none;
+  }
+  .meter-block {
+    padding-right: 6px;
+    gap: 4px;
+    border-right: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+  .meter-money {
+    font-size: 12.5px;
+  }
+  .meter-mult,
+  .meter-clock-sub {
+    display: none;
+  }
+  .meter-clock-top {
+    font-size: 11px;
+  }
+  .meter-rating {
+    font-size: 11.5px;
+    gap: 3px;
+  }
+  .hud-park-chip {
+    flex-shrink: 0;
+  }
+  .hud-park-btn {
+    padding: 2px 6px;
+    font-size: 11px;
+    min-height: 26px;
+  }
+  .hud-park-btn span {
+    max-width: 64px;
   }
   .telemetry-inner .gearbox-controls {
     width: auto;
     border-top: none;
     padding-top: 0;
+    gap: 3px;
+    flex-shrink: 0;
   }
   .telemetry-inner .gear-btn,
-  .telemetry-inner .icon-ctrl-btn {
+  .telemetry-inner .icon-ctrl-btn,
+  body.touch-device .telemetry-inner .gear-btn,
+  body.touch-device .telemetry-inner .icon-ctrl-btn {
     flex: 0 0 auto;
-    min-width: 32px;
-    padding: 0 6px;
+    min-width: 28px;
+    min-height: 28px;
+    height: 28px;
+    padding: 0 5px;
+    font-size: 10.5px;
   }
+
   .dispatch-feed {
-    top: var(--hud-pod-bottom, 48px);
-    right: 6px;
+    top: var(--hud-pod-bottom, 44px);
+    right: max(8px, var(--safe-right));
     left: auto;
-    max-width: min(310px, 47vw);
+    bottom: auto;
+    width: min(214px, calc(34vw - var(--safe-right)));
+    max-width: calc(44vw - var(--safe-right));
+    max-height: calc(100dvh - var(--hud-pod-bottom, 44px) - 52px - var(--safe-bottom));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    scroll-snap-type: none;
   }
-  .instrument-gauges {
+  .dispatch-feed::-webkit-scrollbar {
     display: none;
   }
+  .dispatch-feed > .feed-card,
+  .dispatch-feed > .radio-feed-card {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    padding: 5px 7px;
+    gap: 4px;
+    overflow: hidden;
+  }
+  .dispatch-feed > .radio-feed-card {
+    order: -1;
+  }
+  .dispatch-feed .radio-feed-card .radio-order-item ~ .radio-order-item,
+  .dispatch-feed .radio-feed-card .radio-op-btn,
+  .dispatch-feed .radio-feed-card .req-red-text,
+  .dispatch-feed .market-ev-line,
+  .dispatch-feed .fine-alert-card {
+    display: none;
+  }
+  .dispatch-feed .contract-head {
+    font-size: 10px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .dispatch-feed .contract-title {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dispatch-feed .contract-foot {
+    font-size: 10.5px;
+    gap: 5px;
+  }
+  .dispatch-feed .market-metrics-row {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .dispatch-feed .market-chip {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10px;
+    padding: 2px 5px;
+  }
+  .dispatch-feed .radio-header {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .dispatch-feed .radio-header-btn {
+    padding: 2px 7px;
+    font-size: 10px;
+    min-height: 24px;
+  }
+  .dispatch-feed .radio-order-item {
+    padding: 5px 7px;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .dispatch-feed .radio-order-item .card-top {
+    min-width: 0;
+    gap: 4px;
+  }
+  .dispatch-feed .radio-route,
+  .dispatch-feed .radio-route > span,
+  .dispatch-feed .radio-order-item .card-sub {
+    display: block;
+    min-width: 0;
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dispatch-feed .radio-order-item .btn,
+  body.touch-device .dispatch-feed .radio-order-item .btn {
+    min-height: 28px;
+    padding: 3px 6px;
+    font-size: 10.5px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .dispatch-feed .radio-order-item .btn > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .cockpit-bottom {
-    bottom: max(4px, env(safe-area-inset-bottom, 4px));
+    left: max(8px, var(--safe-left));
+    right: max(8px, var(--safe-right));
+    bottom: max(4px, var(--safe-bottom));
+    transform: none;
+    width: auto;
+    max-width: none;
+    align-items: center;
+  }
+  .cockpit-dock {
+    width: fit-content;
+    max-width: 100%;
+    justify-content: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 14px;
   }
   .dock-hub-btn,
   .dock-taxi-switch {
-    min-height: 40px;
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 6px;
+    min-height: 36px;
+    height: 36px;
+    min-width: 94px;
+    padding: 4px 10px;
+    font-size: 11px;
   }
+  .cockpit-dock .hub-count-badge {
+    position: static;
+    margin-left: 1px;
+    flex-shrink: 0;
+  }
+  .dock-taxi-switch {
+    min-width: 122px;
+  }
+
   .side-console {
-    top: var(--hud-pod-bottom, 48px);
-    left: 6px;
+    top: var(--hud-pod-bottom, 44px);
+    left: max(8px, var(--safe-left));
     right: auto;
-    bottom: 58px;
-    width: min(340px, 47vw);
+    bottom: calc(48px + var(--safe-bottom));
+    width: min(370px, calc(58vw - var(--safe-left)));
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
     height: auto;
-    transform: translateX(calc(-100% - 20px));
+    max-height: none;
+    transform: translateX(calc(-100% - 80px));
   }
   .side-console.open {
     transform: translateX(0);
+  }
+  .console-head {
+    padding: 7px 10px;
+  }
+  .console-tabs {
+    padding: 4px 8px;
+  }
+  .console-body {
+    padding: 8px 10px 12px;
+  }
+
+  .economy-event-banner,
+  .tire-warning-banner,
+  .incident-alert-banner,
+  .raise-alert-banner,
+  .toast-banner {
+    left: max(8px, var(--safe-left));
+    right: max(8px, var(--safe-right));
+    margin-inline: auto;
+    transform: none;
+    width: fit-content;
+    max-width: min(440px, calc(100vw - var(--safe-left) - var(--safe-right) - 24px));
+    max-height: calc(100dvh - var(--hud-banner-top, 52px) - 52px - var(--safe-bottom));
+    overflow-y: auto;
+  }
+  .toast-banner {
+    transform: translateY(-10px);
+  }
+  .toast-banner.visible {
+    transform: translateY(0);
   }
 }
 

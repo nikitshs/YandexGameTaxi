@@ -160,7 +160,7 @@ export function canRefreshDriverCandidates() {
     return {
       ok: false,
       cost,
-      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`)
+      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`)
     };
   }
   return { ok: true, cost, reason: '' };
@@ -184,7 +184,7 @@ export function canHireCandidate(candidateId) {
   const cand = state.driverCandidates.list.find((c) => c.id === candidateId);
   if (!cand) return { ok: false, reason: L('Кандидат уже нанят', 'Candidate unavailable') };
   if (state.money < cand.hireCost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(cand.hireCost)} ₽`, `Need ${formatNumber(cand.hireCost)} ₽`) };
+    return { ok: false, reason: L(`Нужно ${formatNumber(cand.hireCost)} ₽`, `Need ${formatNumber(cand.hireCost)} $`) };
   }
   return { ok: true, cand, reason: '' };
 }
@@ -270,7 +270,7 @@ export function trainDriverInAcademy(driverId) {
     return { ok: false, reason: L('Этот водитель уже прошёл курс сегодня', 'Already trained today') };
   }
   if (state.money < acad.trainCost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(acad.trainCost)} ₽`, `Need ${formatNumber(acad.trainCost)} ₽`) };
+    return { ok: false, reason: L(`Нужно ${formatNumber(acad.trainCost)} ₽`, `Need ${formatNumber(acad.trainCost)} $`) };
   }
 
   adjustMoney(-acad.trainCost, 'supplies', { reason: 'driver_training', driverId });

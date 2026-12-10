@@ -3,15 +3,22 @@
 
 import { getState, subscribe } from './state.js';
 
+const MASTER_GAIN = 0.48;
+
 let audioCtx = null;
 let masterGain = null;
+let compressorNode = null;
 let unlocked = false;
+let iosPrimed = false;
+let gestureListenersBound = false;
 const lastSfxTsByKind = Object.create(null);
 
 function canPlaySound() {
   if (typeof document !== 'undefined' && document.hidden) return false;
   const state = getState();
-  return Boolean(state.settings.soundEnabled && !state.runtime.isPaused && !state.runtime.isBackgroundSim);
+  const pr = state.runtime?.pauseReasons || {};
+  const hardMuted = Boolean(pr.hidden || pr.ad || pr.sdkPause || pr.authDialog);
+  return Boolean(state.settings?.soundEnabled && !state.runtime?.isBackgroundSim && !hardMuted);
 }
 
 function ensureAudioContext() {
@@ -22,9 +29,43 @@ function ensureAudioContext() {
 
   audioCtx = new AudioCtxClass();
   masterGain = audioCtx.createGain();
-  masterGain.gain.value = canPlaySound() ? 0.24 : 0.0;
-  masterGain.connect(audioCtx.destination);
+  masterGain.gain.value = canPlaySound() ? MASTER_GAIN : 0.0;
+
+  if (typeof audioCtx.createDynamicsCompressor === 'function') {
+    compressorNode = audioCtx.createDynamicsCompressor();
+    compressorNode.threshold.value = -14;
+    compressorNode.knee.value = 18;
+    compressorNode.ratio.value = 4;
+    compressorNode.attack.value = 0.003;
+    compressorNode.release.value = 0.12;
+    masterGain.connect(compressorNode);
+    compressorNode.connect(audioCtx.destination);
+  } else {
+    masterGain.connect(audioCtx.destination);
+  }
+
+  audioCtx.onstatechange = () => {
+    if (audioCtx?.state === 'interrupted') {
+      iosPrimed = false;
+    }
+    syncAudioMuteState();
+  };
+
   return audioCtx;
+}
+
+function primeMobileAudioBuffer(ctx) {
+  if (!ctx || iosPrimed) return;
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+    iosPrimed = true;
+  } catch {
+    // Игнорируем сбой прогрева буфера до первого полного жеста
+  }
 }
 
 export function syncAudioMuteState() {
@@ -37,14 +78,14 @@ export function syncAudioMuteState() {
       audioCtx.suspend().catch(() => {});
     }
   } else if (unlocked) {
-    if (audioCtx.state === 'suspended') {
+    if (audioCtx.state !== 'running') {
       audioCtx.resume().then(() => {
-        if (masterGain && canPlaySound()) {
-          masterGain.gain.setTargetAtTime(0.24, audioCtx.currentTime, 0.015);
+        if (masterGain && audioCtx && canPlaySound() && audioCtx.state === 'running') {
+          masterGain.gain.setTargetAtTime(MASTER_GAIN, audioCtx.currentTime, 0.015);
         }
       }).catch(() => {});
     } else {
-      masterGain.gain.setTargetAtTime(0.24, audioCtx.currentTime, 0.015);
+      masterGain.gain.setTargetAtTime(MASTER_GAIN, audioCtx.currentTime, 0.015);
     }
   }
 }
@@ -53,27 +94,36 @@ export function unlockAudioOnGesture() {
   unlocked = true;
   const ctx = ensureAudioContext();
   if (!ctx) return;
-  if (canPlaySound() && ctx.state === 'suspended') {
-    ctx.resume().then(syncAudioMuteState).catch(() => {});
-  } else {
-    syncAudioMuteState();
+  const hiddenOrAd =
+    (typeof document !== 'undefined' && document.hidden) ||
+    Boolean(getState().runtime?.pauseReasons?.ad);
+  if (!hiddenOrAd) {
+    primeMobileAudioBuffer(ctx);
+    if (ctx.state !== 'running') {
+      ctx.resume().then(syncAudioMuteState).catch(() => {});
+    }
   }
+  syncAudioMuteState();
 }
 
 export function initAudio() {
   subscribe('pause_changed', syncAudioMuteState);
   subscribe('settings_changed', syncAudioMuteState);
+  if (typeof window !== 'undefined' && !gestureListenersBound) {
+    gestureListenersBound = true;
+    const opts = { capture: true, passive: true };
+    for (const evt of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) {
+      window.addEventListener(evt, unlockAudioOnGesture, opts);
+    }
+  }
 }
 
-function playToneSequence(notes) {
-  if (!canPlaySound() || !unlocked) return;
-  const ctx = ensureAudioContext();
-  if (!ctx || ctx.state !== 'running') return;
-
+function scheduleNotes(ctx, notes) {
+  if (!ctx || !masterGain || ctx.state !== 'running') return;
   const baseTime = ctx.currentTime;
   for (const note of notes) {
     const osc = ctx.createOscillator();
-    const gain = audioCtx.createGain();
+    const gain = ctx.createGain();
 
     osc.type = note.type || 'sine';
     const startAt = baseTime + (note.delay || 0);
@@ -103,6 +153,25 @@ function playToneSequence(notes) {
   }
 }
 
+function playToneSequence(notes) {
+  if (!canPlaySound()) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  if (ctx.state === 'running') {
+    unlocked = true;
+    syncAudioMuteState();
+    scheduleNotes(ctx, notes);
+  } else if (unlocked) {
+    ctx.resume().then(() => {
+      if (canPlaySound() && ctx.state === 'running') {
+        syncAudioMuteState();
+        scheduleNotes(ctx, notes);
+      }
+    }).catch(() => {});
+  }
+}
+
 export function playSfx(kind) {
   const nowMs = performance.now();
   const prevTs = lastSfxTsByKind[kind] || 0;
@@ -111,13 +180,13 @@ export function playSfx(kind) {
 
   switch (kind) {
     case 'click':
-      playToneSequence([{ freq: 540, endFreq: 680, duration: 0.04, type: 'triangle', volume: 0.2 }]);
+      playToneSequence([{ freq: 540, endFreq: 680, duration: 0.055, type: 'triangle', volume: 0.34 }]);
       break;
     case 'nozzle_tick':
-      playToneSequence([{ freq: 390, endFreq: 470, duration: 0.035, type: 'sine', volume: 0.16 }]);
+      playToneSequence([{ freq: 390, endFreq: 470, duration: 0.045, type: 'sine', volume: 0.24 }]);
       break;
     case 'spray':
-      playToneSequence([{ freq: 820, endFreq: 520, duration: 0.05, type: 'triangle', volume: 0.15 }]);
+      playToneSequence([{ freq: 820, endFreq: 520, duration: 0.055, type: 'triangle', volume: 0.24 }]);
       break;
     case 'wrench':
       playToneSequence([
@@ -142,14 +211,14 @@ export function playSfx(kind) {
     case 'coin':
     case 'cash':
       playToneSequence([
-        { freq: 660, duration: 0.07, type: 'sine', volume: 0.3, delay: 0 },
-        { freq: 880, duration: 0.11, type: 'sine', volume: 0.34, delay: 0.06 }
+        { freq: 660, duration: 0.07, type: 'sine', volume: 0.38, delay: 0 },
+        { freq: 880, duration: 0.11, type: 'sine', volume: 0.42, delay: 0.06 }
       ]);
       break;
     case 'order_new':
       playToneSequence([
-        { freq: 587, duration: 0.055, type: 'triangle', volume: 0.18, delay: 0 },
-        { freq: 784, duration: 0.08, type: 'triangle', volume: 0.2, delay: 0.06 }
+        { freq: 587, duration: 0.055, type: 'triangle', volume: 0.28, delay: 0 },
+        { freq: 784, duration: 0.08, type: 'triangle', volume: 0.28, delay: 0.06 }
       ]);
       break;
     case 'service_done':

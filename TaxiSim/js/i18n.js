@@ -45,6 +45,10 @@ export function L(ru, en) {
   return currentLang === 'en' ? en : ru;
 }
 
+export function getCurrencySymbol() {
+  return currentLang === 'en' ? '$' : '₽';
+}
+
 const NF_RU = new Intl.NumberFormat('ru-RU');
 const NF_EN = new Intl.NumberFormat('en-US');
 

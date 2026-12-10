@@ -17,7 +17,7 @@ import {
   getParkRt,
   emitEvent
 } from './state.js';
-import { L, formatNumber } from './i18n.js';
+import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { getCafeBonuses } from './buildings.js';
 import { autoAdjustTariffsToMarket } from './tycoon.js';
 import { playSfx } from './audio.js';
@@ -561,7 +561,7 @@ export function acceptCorporateTender(offerId) {
   playSfx('click');
   pushFloatingFeedback({
     text: L('Взят корпоративный контракт!', 'Corporate contract started!'),
-    subtext: `${L(offer.ru, offer.en)} (+${formatNumber(offer.reward)} ₽)`,
+    subtext: `${L(offer.ru, offer.en)} (+${formatNumber(offer.reward)} ${getCurrencySymbol()})`,
     color: '#38bdf8'
   });
   emitEvent('plot_ops_changed', state.plotOps);
@@ -587,7 +587,7 @@ export function recordTripForCorporateTender(orderClass) {
     adjustMoney(reward, 'bonus', { reason: 'corporate_tender', tenderId: active.id });
     playSfx('achievement');
     pushFloatingFeedback({
-      text: `+${formatNumber(reward)} ₽!`,
+      text: `+${formatNumber(reward)} ${getCurrencySymbol()}!`,
       subtext: L('Корпоративный контракт выполнен', 'Corporate contract completed!'),
       color: '#4ade80'
     });
@@ -699,7 +699,7 @@ export function unfreezeAggregatorByDirector() {
   playSfx('service_done');
   pushFloatingFeedback({
     text: L('Доступ к агрегатору восстановлен!', 'Aggregator access restored!'),
-    subtext: fine > 0 ? `−${formatNumber(fine)} ₽` : '',
+    subtext: fine > 0 ? `−${formatNumber(fine)} ${getCurrencySymbol()}` : '',
     color: '#4ade80'
   });
   emitEvent('director_changed', dir);

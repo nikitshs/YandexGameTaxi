@@ -10,7 +10,7 @@ import {
   setActiveMiniGame,
   subscribe
 } from './state.js';
-import { L } from './i18n.js';
+import { L, getCurrencySymbol } from './i18n.js';
 import { svgIcon } from './icons.js';
 import { completeCarBayService } from './cars.js';
 import { completeStationRepair, completeBuildingInteraction } from './buildings.js';
@@ -1394,7 +1394,7 @@ function renderBuildingEventShell(subtitle, innerHtml) {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('ИНТЕРАКТИВ ЗДАНИЯ • НАГРАДА +₽', 'BUILDING OPERATION • BONUS +₽')}</div>
+          <div class="mg-kicker">${L('ИНТЕРАКТИВ ЗДАНИЯ • НАГРАДА +₽', 'BUILDING OPERATION • BONUS +$')}</div>
           <h3>${svgIcon('bolt', 18)} <span>${session.zoneTitle} — ${subtitle}</span></h3>
         </div>
         <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>

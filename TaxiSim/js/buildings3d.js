@@ -5,7 +5,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { CONFIG } from './config.js';
 import { clamp, getCurrentCityConfig, getCityPriceScale } from './state.js';
-import { L } from './i18n.js';
+import { L, getCurrencySymbol } from './i18n.js';
 import { getSectorBounds } from './buildings.js';
 
 export const BASE_CORE_POSITIONS = Object.freeze({
@@ -562,7 +562,7 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
     addBox(g, 0.16, 2.2, 0.16, '#1e222b', 1.4, 0.06, 0);
     addSignBoard(
       g,
-      `${L('УЧАСТОК', 'LAND')} · ${Math.round(scaledCost / 1000)}K ₽`,
+      `${L('УЧАСТОК', 'LAND')} · ${Math.round(scaledCost / 1000)}K ${getCurrencySymbol()}`,
       3.8,
       0.72,
       '#14161b',
@@ -581,7 +581,7 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
         kind: 'sector',
         sectorId: sectorCfg.id,
         title: L(sectorCfg.ru, sectorCfg.en),
-        sub: L(`Выкуп земли: ${scaledCost.toLocaleString('ru-RU')} ₽`, `Buy land: ${scaledCost} ₽`),
+        sub: L(`Выкуп земли: ${scaledCost.toLocaleString('ru-RU')} ₽`, `Buy land: ${scaledCost.toLocaleString('en-US')} $`),
         bounds: { cx, cz, w, d }
       },
       w,
@@ -618,7 +618,7 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = t
     const kPrice = lotCost >= 1000 ? `${Math.round(lotCost / 1000)}${L('К', 'K')}` : `${lotCost}`;
     addSignBoard(
       g,
-      `${L('КУПИТЬ УЧАСТОК', 'BUY LOT')} · ${kPrice}₽`,
+      `${L('КУПИТЬ УЧАСТОК', 'BUY LOT')} · ${kPrice}${getCurrencySymbol()}`,
       4.3,
       0.66,
       '#241908',
@@ -667,7 +667,7 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = t
       slotId: slotCfg.id,
       title: L(slotCfg.ru, slotCfg.en),
       sub: !owned
-        ? `${L('Купить участок:', 'Buy lot:')} ${lotCost.toLocaleString('ru-RU')} ₽`
+        ? `${L('Купить участок:', 'Buy lot:')} ${lotCost.toLocaleString('ru-RU')} ${getCurrencySymbol()}`
         : isAcrossFuel
           ? L('АЗС на другой стороне дороги', 'Across-highway fuel plaza')
           : isInflatable

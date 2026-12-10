@@ -18,7 +18,7 @@ import {
   getParkRt,
   emitEvent
 } from './state.js';
-import { L, formatNumber } from './i18n.js';
+import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { getTotalGameHoursElapsed } from './time.js';
 import { hasResearch } from './tycoon.js';
 import { tryConsumeWarehouseResource, getResourceStock, getResourceCapacity } from './warehouse.js';
@@ -81,7 +81,7 @@ export function canBuyBuildSlot(slotId) {
   }
   const cost = getBuildSlotPurchaseCost(slotId);
   if (state.money < cost) {
-    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
   return { ok: true, cost, reason: '' };
 }
@@ -160,7 +160,7 @@ export function canBuyLandSector(sectorId) {
   }
   const cost = roundCityCost(cfg.cost);
   if (state.money < cost) {
-    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
   return { ok: true, cost, reason: '' };
 }
@@ -284,7 +284,7 @@ export function canBuildInSlot(slotId, zoneId) {
   }
   const cost = roundCityCost(zCfg.costs[0] || 0);
   if (state.money < cost) {
-    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
   return { ok: true, cost, reason: '' };
 }
@@ -661,7 +661,7 @@ export function demolishZone(zoneId) {
     playSfx('warning');
     pushFloatingFeedback({
       text: `${L('Демонтаж уровня:', 'Downgraded:')} ${L(cfg.ru, cfg.en)}`,
-      subtext: check.refund > 0 ? `+${formatNumber(check.refund)} ₽ (${L('возврат 50%', '50% refund')})` : '',
+      subtext: check.refund > 0 ? `+${formatNumber(check.refund)} ${getCurrencySymbol()} (${L('возврат 50%', '50% refund')})` : '',
       color: '#fbbf24'
     });
     emitEvent('zones_changed', { zoneId, demolished: true });
@@ -710,7 +710,7 @@ export function demolishZone(zoneId) {
   playSfx('warning');
   pushFloatingFeedback({
     text: `${L('Здание снесено:', 'Building demolished:')} ${L(cfg.ru, cfg.en)}`,
-    subtext: check.refund > 0 ? `+${formatNumber(check.refund)} ₽ (${L('возврат 50%', '50% refund')})` : '',
+    subtext: check.refund > 0 ? `+${formatNumber(check.refund)} ${getCurrencySymbol()} (${L('возврат 50%', '50% refund')})` : '',
     color: '#fbbf24'
   });
   emitEvent('zones_changed', { zoneId, slotId: prevSlotId, demolished: true });
@@ -823,7 +823,7 @@ export function canUpgradeZone(zoneId) {
 
   const cost = getNextZoneUpgradeCost(zoneId);
   if (state.money < cost) {
-    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
   return { ok: true, cost, nextLevel: z.level + 1, reason: '' };
 }
@@ -1028,7 +1028,7 @@ export function canUpgradeStaffShift(roleId, shiftKey = 'day') {
   if (slot.level >= 5) return { ok: false, reason: L('Макс. мастерство 5★', 'Max rank 5★') };
   const cost = getStaffUpgradeCost(roleId, shiftKey);
   if (state.money < cost) {
-    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
   return { ok: true, cost, nextLevel: slot.level + 1, reason: '' };
 }
@@ -1154,7 +1154,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
           state.plotOps.roadsideClientsToday = (state.plotOps.roadsideClientsToday || 0) + 1;
           const slotCfg = rFuel.slotId ? getSlotConfig(rFuel.slotId) : null;
           pushFloatingFeedback({
-            text: `+${formatNumber(revenue)} ₽ (${L('АЗС-трасса', 'Highway Fuel')})`,
+            text: `+${formatNumber(revenue)} ${getCurrencySymbol()} (${L('АЗС-трасса', 'Highway Fuel')})`,
             color: '#34d399',
             worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
           });
@@ -1185,7 +1185,7 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
             state.plotOps.roadsideClientsToday = (state.plotOps.roadsideClientsToday || 0) + 1;
             const slotCfg = rMarket.slotId ? getSlotConfig(rMarket.slotId) : null;
             pushFloatingFeedback({
-              text: `+${formatNumber(revenue)} ₽ (${L(cfg.ru, cfg.en)})`,
+              text: `+${formatNumber(revenue)} ${getCurrencySymbol()} (${L(cfg.ru, cfg.en)})`,
               color: '#fbbf24',
               worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
             });
@@ -1536,7 +1536,7 @@ export function completeBuildingInteraction(zoneId, { wasEvent = false } = {}) {
 
   playSfx('service_done');
   pushFloatingFeedback({
-    text: `+${formatNumber(payout)} ₽`,
+    text: `+${formatNumber(payout)} ${getCurrencySymbol()}`,
     subtext: cfg ? L(cfg.ru, cfg.en) : zoneId,
     color: '#4ade80'
   });

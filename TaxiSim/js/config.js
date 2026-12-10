@@ -9,7 +9,7 @@ export const CONFIG = Object.freeze({
   LEADERBOARD_NAME: 'park_valuation',
 
   DEV_CHEATS: Object.freeze({
-    ENABLED: true,
+    ENABLED: false,
     INFINITE_BALANCE: 999999999
   }),
 
@@ -28,7 +28,7 @@ export const CONFIG = Object.freeze({
     MAX_STEPS_PER_FRAME: 40,
     SPEED_MULTIPLIERS: Object.freeze([1, 2, 4]),
     AUTOSAVE_INTERVAL_SEC: 25,
-    INTERSTITIAL_COOLDOWN_MS: 180000
+    INTERSTITIAL_COOLDOWN_MS: 65000
   }),
 
   INITIAL: Object.freeze({
@@ -1483,7 +1483,7 @@ export const CONFIG = Object.freeze({
         descRu: 'Клиент жалуется на объезд пробки и требует возврат по заказу.',
         descEn: 'Passenger complains about a detour and demands a partial refund.',
         choices: [
-          { ru: 'Компенсировать 900 ₽ (+0.05★)', en: 'Refund 900 ₽ (+0.05★)', money: -900, rating: 0.05 },
+          { ru: 'Компенсировать 900 ₽ (+0.05★)', en: 'Refund 900 $ (+0.05★)', money: -900, rating: 0.05 },
           { ru: 'Отказать (риск −0.08★)', en: 'Decline (−0.08★ risk)', money: 0, rating: -0.08 }
         ]
       },
@@ -1494,7 +1494,7 @@ export const CONFIG = Object.freeze({
         descRu: 'Инспектор просит путевой лист и подтверждение предрейсового осмотра.',
         descEn: 'Officer requests waybill verification and pre-trip inspection sign-off.',
         choices: [
-          { ru: 'Подписать акт и оплатить пошлину 1 200 ₽', en: 'Sign report & pay 1,200 ₽ fee', money: -1200, rating: 0.02 },
+          { ru: 'Подписать акт и оплатить пошлину 1 200 ₽', en: 'Sign report & pay 1,200 $ fee', money: -1200, rating: 0.02 },
           { ru: 'Отправить на доп. проверку (−100 ₽, но −0.06★)', en: 'Delay check (−0.06★)', money: -100, rating: -0.06 }
         ]
       },
@@ -1505,8 +1505,8 @@ export const CONFIG = Object.freeze({
         descRu: 'Корпоративный клиент готов доплатить премию за личное подтверждение директора.',
         descEn: 'Corporate client offers a rush bonus if director confirms immediately.',
         choices: [
-          { ru: 'Подтвердить бронь (+2 400 ₽)', en: 'Confirm VIP (+2,400 ₽)', money: 2400, rating: 0.04 },
-          { ru: 'Передать стандартной очереди (+600 ₽)', en: 'Pass to queue (+600 ₽)', money: 600, rating: 0 }
+          { ru: 'Подтвердить бронь (+2 400 ₽)', en: 'Confirm VIP (+2,400 $)', money: 2400, rating: 0.04 },
+          { ru: 'Передать стандартной очереди (+600 ₽)', en: 'Pass to queue (+600 $)', money: 600, rating: 0 }
         ]
       },
       {
@@ -1516,7 +1516,7 @@ export const CONFIG = Object.freeze({
         descRu: 'Датчик ТРК выдал расхождение — требуется ручная сверка директором.',
         descEn: 'Pump sensor flagged a variance — requires director sign-off.',
         choices: [
-          { ru: 'Калибровать за 700 ₽ (без потерь)', en: 'Calibrate 700 ₽ (clean)', money: -700, rating: 0.03 },
+          { ru: 'Калибровать за 700 ₽ (без потерь)', en: 'Calibrate 700 $ (clean)', money: -700, rating: 0.03 },
           { ru: 'Проигнорировать (−30 л АИ-95)', en: 'Skip (−30L fuel loss)', money: 0, fuelLoss: 30, rating: -0.04 }
         ]
       },
@@ -1527,8 +1527,8 @@ export const CONFIG = Object.freeze({
         descRu: 'Зависла транзакция за смену — перезагрузите шлюз вручную.',
         descEn: 'Payment batch stalled — reboot director terminal now.',
         choices: [
-          { ru: 'Перезагрузить и подтвердить (+1 100 ₽)', en: 'Reboot & settle (+1,100 ₽)', money: 1100, rating: 0.02 },
-          { ru: 'Отложить (−500 ₽ комиссия)', en: 'Defer (−500 ₽ fee)', money: -500, rating: -0.03 }
+          { ru: 'Перезагрузить и подтвердить (+1 100 ₽)', en: 'Reboot & settle (+1,100 $)', money: 1100, rating: 0.02 },
+          { ru: 'Отложить (−500 ₽ комиссия)', en: 'Defer (−500 $ fee)', money: -500, rating: -0.03 }
         ]
       }
     ])
@@ -2024,10 +2024,10 @@ export const CONFIG = Object.freeze({
   }),
 
   IAP_PRODUCTS: Object.freeze([
-    { id: 'no_ads', icon: '🚫', priceYan: 99, consumable: false, ru: 'Отключить межстраничную рекламу', en: 'Remove Interstitial Ads', descRu: 'Навсегда убирает автоматическую рекламу + бонус 35 000 ₽', descEn: 'Removes forced fullscreen ads forever + 35,000 ₽ bonus', bonusCash: 35000 },
-    { id: 'starter_pack', icon: '🧰', priceYan: 149, consumable: false, ru: 'Стартовый пакет владельца', en: 'Founder Starter Pack', descRu: '+220 000 ₽, полный склад всех 7 ресурсов и ×2 выручка на 30 мин', descEn: '+220,000 ₽, full 7-resource restock & 2x revenue for 30m', bonusCash: 220000, fillWarehouse: true, boostMin: 30 },
-    { id: 'vip_magnate', icon: '👑', priceYan: 299, consumable: false, ru: 'Статус «VIP-Магнат» (+25% доход)', en: 'VIP Magnate (+25% Revenue)', descRu: 'Постоянный множитель выручки +25% + 600 000 ₽ на счёт', descEn: 'Permanent +25% revenue multiplier + 600,000 ₽ cash', bonusCash: 600000 },
-    { id: 'cash_bundle', icon: '💼', priceYan: 79, consumable: true, ru: 'Кейс инвестора (+300 000 ₽)', en: 'Investor Case (+300,000 ₽)', descRu: 'Мгновенное пополнение баланса парка (можно брать повторно)', descEn: 'Instant capital injection (repeatable purchase)', bonusCash: 300000 }
+    { id: 'no_ads', icon: '🚫', priceYan: 99, consumable: false, ru: 'Отключить межстраничную рекламу', en: 'Remove Interstitial Ads', descRu: 'Навсегда убирает автоматическую рекламу + бонус 35 000 ₽', descEn: 'Removes forced fullscreen ads forever + 35,000 $ bonus', bonusCash: 35000 },
+    { id: 'starter_pack', icon: '🧰', priceYan: 149, consumable: false, ru: 'Стартовый пакет владельца', en: 'Founder Starter Pack', descRu: '+220 000 ₽, полный склад всех 7 ресурсов и ×2 выручка на 30 мин', descEn: '+220,000 $, full 7-resource restock & 2x revenue for 30m', bonusCash: 220000, fillWarehouse: true, boostMin: 30 },
+    { id: 'vip_magnate', icon: '👑', priceYan: 299, consumable: false, ru: 'Статус «VIP-Магнат» (+25% доход)', en: 'VIP Magnate (+25% Revenue)', descRu: 'Постоянный множитель выручки +25% + 600 000 ₽ на счёт', descEn: 'Permanent +25% revenue multiplier + 600,000 $ cash', bonusCash: 600000 },
+    { id: 'cash_bundle', icon: '💼', priceYan: 79, consumable: true, ru: 'Кейс инвестора (+300 000 ₽)', en: 'Investor Case (+300,000 $)', descRu: 'Мгновенное пополнение баланса парка (можно брать повторно)', descEn: 'Instant capital injection (repeatable purchase)', bonusCash: 300000 }
   ]),
 
   QUEST_CHAIN: Object.freeze([
@@ -2085,7 +2085,7 @@ export const CONFIG = Object.freeze({
       { id: 'branch_owner', ru: 'Городская сеть', en: 'City Franchise', descRu: 'Откройте первый филиал таксопарка.', descEn: 'Open your first regional branch.', reward: 40000 },
       { id: 'vip_unlocked', ru: 'Безупречный рейтинг', en: '5-Star Reputation', descRu: 'Держите рейтинг ≥ 4.80 после 15+ поездок.', descEn: 'Hold ≥ 4.80★ rating after 15+ trips.', reward: 22000 },
       { id: 'trips_100', ru: 'Сотня маршрутов', en: '100 Rides', descRu: 'Завершите 100 пассажирских поездок.', descEn: 'Complete 100 passenger trips.', reward: 38000 },
-      { id: 'millionaire', ru: 'Первый миллион', en: 'First Million', descRu: 'Достигните оценки парка в 1 000 000 ₽.', descEn: 'Reach 1,000,000 ₽ park valuation.', reward: 45000 }
+      { id: 'millionaire', ru: 'Первый миллион', en: 'First Million', descRu: 'Достигните оценки парка в 1 000 000 ₽.', descEn: 'Reach 1,000,000 $ park valuation.', reward: 45000 }
     ])
   })
 });
