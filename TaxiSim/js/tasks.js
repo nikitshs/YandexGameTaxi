@@ -332,34 +332,27 @@ export async function activateRewardedInstantRepair(carId = null) {
 
 // --- ВНУТРИИГРОВЫЕ ПОКУПКИ ЗА ЯНЫ (YANDEX PAYMENTS) ---
 
-export function grantEntitlementFromProduct(productId, { grantCashAndConsumables = true } = {}) {
+let activeIapProductId = null;
+
+export function getPendingIapProductId() {
+  return activeIapProductId;
+}
+
+export function grantEntitlementFromProduct(productId, { grantCashAndConsumables = true, recovered = false } = {}) {
   const state = getState();
   const prod = CONFIG.IAP_PRODUCTS.find((p) => p.id === productId);
   if (!prod) return false;
 
-  if (productId === 'no_ads') {
-    if (state.purchases.noAds) return false;
-    state.purchases.noAds = true;
-  } else if (productId === 'starter_pack') {
-    if (state.purchases.starterPack) return false;
-    state.purchases.starterPack = true;
-  } else if (productId === 'vip_magnate') {
-    if (state.purchases.vipMagnate) return false;
-    state.purchases.vipMagnate = true;
+  if (grantCashAndConsumables && prod.bonusCash) {
+    adjustMoney(prod.bonusCash, 'bonus', { iap: productId });
   }
 
-  if (grantCashAndConsumables) {
-    if (prod.bonusCash) {
-      adjustMoney(prod.bonusCash, 'bonus', { iap: productId });
-    }
-    if (prod.fillWarehouse) {
-      fillAllWarehouseToMax({ ratio: 1.0 });
-    }
-    if (prod.boostMin) {
-      const now = getServerTimestamp();
-      const base = Math.max(now, state.adBoosts.untilTimestamp || 0);
-      setAdRevenueBoost(base + prod.boostMin * 60000);
-    }
+  if (recovered && prod.bonusCash) {
+    pushFloatingFeedback({
+      text: `${prod.icon} ${L(prod.ru, prod.en)}`,
+      subtext: L('Незавершённая покупка зачислена!', 'Pending purchase credited!'),
+      color: '#fbbf24'
+    });
   }
 
   emitEvent('purchases_changed', state.purchases);
@@ -368,34 +361,42 @@ export function grantEntitlementFromProduct(productId, { grantCashAndConsumables
 
 export async function buyIapProduct(productId) {
   const prod = CONFIG.IAP_PRODUCTS.find((p) => p.id === productId);
-  if (!prod) return { ok: false, reason: L('Товар не найден', 'Product not found') };
+  if (!prod) {
+    return { ok: false, cancelled: false, reason: L('Товар не найден.', 'Product not found.') };
+  }
 
-  const state = getState();
-  if (!prod.consumable) {
-    if (
-      (productId === 'no_ads' && state.purchases.noAds) ||
-      (productId === 'starter_pack' && state.purchases.starterPack) ||
-      (productId === 'vip_magnate' && state.purchases.vipMagnate)
-    ) {
-      return { ok: false, reason: L('Этот пакет уже активирован навсегда', 'Already owned permanently') };
+  if (activeIapProductId) {
+    return {
+      ok: false,
+      cancelled: true,
+      reason: L('Дождитесь завершения текущей оплаты.', 'Please wait for the current payment to finish.')
+    };
+  }
+
+  activeIapProductId = productId;
+  try {
+    const res = await purchaseYandexProduct(productId, false);
+    if (!res.ok) return res;
+
+    grantEntitlementFromProduct(productId, { grantCashAndConsumables: true });
+    playSfx('achievement');
+    pushFloatingFeedback({
+      text: `${prod.icon} ${L(prod.ru, prod.en)}`,
+      subtext: L('Покупка успешно зачислена!', 'Purchase credited!'),
+      color: '#fbbf24'
+    });
+    await saveGame({ flushCloud: true });
+    if (prod.consumable && res.purchaseToken) {
+      await consumeYandexPurchase(res.purchaseToken);
     }
+    return {
+      ok: true,
+      product: prod,
+      message: L(`Зачислено: ${L(prod.ru, prod.en)}`, `Credited: ${L(prod.ru, prod.en)}`)
+    };
+  } finally {
+    activeIapProductId = null;
   }
-
-  const res = await purchaseYandexProduct(productId, false);
-  if (!res.ok) return res;
-
-  grantEntitlementFromProduct(productId, { grantCashAndConsumables: true });
-  playSfx('achievement');
-  pushFloatingFeedback({
-    text: `${prod.icon} ${L(prod.ru, prod.en)}`,
-    subtext: L('Покупка успешно зачислена!', 'Purchase activated!'),
-    color: '#fbbf24'
-  });
-  await saveGame({ flushCloud: true });
-  if (prod.consumable && res.purchaseToken) {
-    await consumeYandexPurchase(res.purchaseToken);
-  }
-  return { ok: true };
 }
 
 // --- ПРЕСТИЖ ---

@@ -123,6 +123,16 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
   }
 }
 
+function isDebugIapEnabled() {
+  try {
+    if (window.__DEBUG_IAP__) return true;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('debugIap') === '1';
+  } catch {
+    return false;
+  }
+}
+
 async function initPaymentsAndCatalog() {
   if (!ysdk || typeof ysdk.getPayments !== 'function') return;
   try {
@@ -144,6 +154,7 @@ async function initPaymentsAndCatalog() {
             priceValue: item.priceValue ?? '',
             priceCurrencyCode: item.priceCurrencyCode || '',
             currencyIcon,
+            imageURI: item.imageURI || '',
             title: item.title || '',
             description: item.description || ''
           };
@@ -159,11 +170,27 @@ async function initPaymentsAndCatalog() {
 }
 
 export function isPaymentsCatalogAvailable() {
-  return Boolean(payments && catalogLoaded);
+  if (payments && catalogLoaded) return true;
+  return isDebugIapEnabled();
 }
 
 export function getCatalogProductInfo(productId) {
-  return catalogMap[productId] || null;
+  if (catalogMap[productId]) return catalogMap[productId];
+  if (isDebugIapEnabled()) {
+    const prod = CONFIG.IAP_PRODUCTS.find((p) => p.id === productId);
+    if (!prod) return null;
+    return {
+      id: prod.id,
+      price: `${prod.priceYan} YAN`,
+      priceValue: String(prod.priceYan),
+      priceCurrencyCode: 'YAN',
+      currencyIcon: '',
+      imageURI: prod.image || '',
+      title: L(prod.ru, prod.en),
+      description: L(prod.descRu, prod.descEn)
+    };
+  }
+  return null;
 }
 
 export async function consumeYandexPurchase(purchaseToken) {
@@ -185,10 +212,10 @@ export async function reconcilePendingYandexPurchases(onGrantCallback) {
       const prodCfg = CONFIG.IAP_PRODUCTS.find((x) => x.id === p.productID);
       if (!prodCfg) continue;
       if (prodCfg.consumable) {
-        await Promise.resolve(onGrantCallback?.(p.productID, { grantCashAndConsumables: true }));
+        await Promise.resolve(onGrantCallback?.(p.productID, { grantCashAndConsumables: true, recovered: true }));
         await consumeYandexPurchase(p.purchaseToken);
       } else {
-        await Promise.resolve(onGrantCallback?.(p.productID, { grantCashAndConsumables: false }));
+        await Promise.resolve(onGrantCallback?.(p.productID, { grantCashAndConsumables: false, recovered: true }));
       }
     }
   } catch {
@@ -197,16 +224,63 @@ export async function reconcilePendingYandexPurchases(onGrantCallback) {
 }
 
 export function getProductPriceLabel(productId) {
-  return catalogMap[productId]?.price || '';
+  return getCatalogProductInfo(productId)?.price || '';
+}
+
+function classifyPurchaseError(err) {
+  const raw = `${err?.code || ''} ${err?.name || ''} ${err?.message || ''}`.toLowerCase();
+  if (
+    raw.includes('cancel') ||
+    raw.includes('abort') ||
+    raw.includes('closed') ||
+    raw.includes('dismiss') ||
+    raw.includes('user_cancel')
+  ) {
+    return {
+      cancelled: true,
+      errorType: 'cancelled',
+      reason: L('Покупка отменена.', 'Purchase was cancelled.')
+    };
+  }
+  if (raw.includes('auth') || raw.includes('unauthorized') || raw.includes('login')) {
+    return {
+      cancelled: false,
+      errorType: 'auth',
+      reason: L(
+        'Войдите в Яндекс ID, чтобы совершить покупку.',
+        'Sign in with Yandex ID to complete the purchase.'
+      )
+    };
+  }
+  if (raw.includes('network') || raw.includes('timeout') || raw.includes('offline') || raw.includes('fetch')) {
+    return {
+      cancelled: false,
+      errorType: 'network',
+      reason: L(
+        'Ошибка сети при оплате. Проверьте подключение и попробуйте снова.',
+        'Network error during payment. Check your connection and try again.'
+      )
+    };
+  }
+  return {
+    cancelled: false,
+    errorType: 'failed',
+    reason: L(
+      'Покупка не прошла. Проверьте баланс янов или попробуйте позже.',
+      'Purchase failed. Check your balance or try again later.'
+    )
+  };
 }
 
 export async function purchaseYandexProduct(productId, consumable = false, { autoConsume = false } = {}) {
   if (!payments || typeof payments.purchase !== 'function') {
     return {
       ok: false,
+      cancelled: false,
+      errorType: 'unavailable',
       reason: L(
-        'Внутриигровые покупки доступны на платформе Яндекс Игры',
-        'In-app purchases are available on Yandex Games'
+        'Оплата не прошла: внутриигровые покупки доступны только на платформе Яндекс Игры.',
+        'Payment failed: in-app purchases are only available on Yandex Games.'
       )
     };
   }
@@ -222,10 +296,10 @@ export async function purchaseYandexProduct(productId, consumable = false, { aut
       await consumeYandexPurchase(purchaseToken);
     }
     return { ok: true, purchase, purchaseToken };
-  } catch {
+  } catch (err) {
     return {
       ok: false,
-      reason: L('Покупка была отменена пользователем', 'Purchase cancelled')
+      ...classifyPurchaseError(err)
     };
   } finally {
     setPauseReason('ad', false);

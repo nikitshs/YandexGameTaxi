@@ -2024,10 +2024,62 @@ export const CONFIG = Object.freeze({
   }),
 
   IAP_PRODUCTS: Object.freeze([
-    { id: 'no_ads', icon: '🚫', priceYan: 99, consumable: false, ru: 'Отключить межстраничную рекламу', en: 'Remove Interstitial Ads', descRu: 'Навсегда убирает автоматическую рекламу + бонус 35 000 ₽', descEn: 'Removes forced fullscreen ads forever + 35,000 $ bonus', bonusCash: 35000 },
-    { id: 'starter_pack', icon: '🧰', priceYan: 149, consumable: false, ru: 'Стартовый пакет владельца', en: 'Founder Starter Pack', descRu: '+220 000 ₽, полный склад всех 7 ресурсов и ×2 выручка на 30 мин', descEn: '+220,000 $, full 7-resource restock & 2x revenue for 30m', bonusCash: 220000, fillWarehouse: true, boostMin: 30 },
-    { id: 'vip_magnate', icon: '👑', priceYan: 299, consumable: false, ru: 'Статус «VIP-Магнат» (+25% доход)', en: 'VIP Magnate (+25% Revenue)', descRu: 'Постоянный множитель выручки +25% + 600 000 ₽ на счёт', descEn: 'Permanent +25% revenue multiplier + 600,000 $ cash', bonusCash: 600000 },
-    { id: 'cash_bundle', icon: '💼', priceYan: 79, consumable: true, ru: 'Кейс инвестора (+300 000 ₽)', en: 'Investor Case (+300,000 $)', descRu: 'Мгновенное пополнение баланса парка (можно брать повторно)', descEn: 'Instant capital injection (repeatable purchase)', bonusCash: 300000 }
+    {
+      id: 'cash_1m',
+      icon: '💼',
+      image: 'assets/iap/cash_1m.png',
+      priceYan: 99,
+      consumable: true,
+      bonusCash: 1000000,
+      badgeRu: '',
+      badgeEn: '',
+      ru: 'Кейс инвестора (+1 000 000 ₽)',
+      en: 'Investor Case (+1,000,000 ₽)',
+      descRu: 'Мгновенное пополнение баланса на 1 000 000 ₽. Хватит на новый бизнес-седан, развитие автопарка или открытие нового города.',
+      descEn: 'Instant +1,000,000 ₽ balance boost. Great for buying a business-class taxi, expanding your base, or unlocking a new city.'
+    },
+    {
+      id: 'cash_5m',
+      icon: '💰',
+      image: 'assets/iap/cash_5m.png',
+      priceYan: 349,
+      consumable: true,
+      bonusCash: 5000000,
+      badgeRu: '+42% выгоды',
+      badgeEn: '+42% value',
+      ru: 'Капитал магната (+5 000 000 ₽)',
+      en: 'Tycoon Capital (+5,000,000 ₽)',
+      descRu: 'Мгновенное пополнение баланса на 5 000 000 ₽ (+42% выгоды). Откройте приморский курорт, купите элитные EV или первый вертолёт.',
+      descEn: 'Instant +5,000,000 ₽ cash injection (+42% bonus value). Unlock the coastal resort, buy luxury EVs, or get your first helicopter.'
+    },
+    {
+      id: 'cash_10m',
+      icon: '🏦',
+      image: 'assets/iap/cash_10m.png',
+      priceYan: 599,
+      consumable: true,
+      bonusCash: 10000000,
+      badgeRu: '+65% выгоды',
+      badgeEn: '+65% value',
+      ru: 'Фонд корпорации (+10 000 000 ₽)',
+      en: 'Corporate Fund (+10,000,000 ₽)',
+      descRu: 'Мгновенное пополнение баланса на 10 000 000 ₽ (+65% выгоды). Идеально для открытия мегаполисов, сети филиалов и топ-автопарка.',
+      descEn: 'Instant +10,000,000 ₽ funding (+65% bonus value). Ideal for unlocking metropolises, corporate branches, and a top-tier fleet.'
+    },
+    {
+      id: 'cash_100m',
+      icon: '👑',
+      image: 'assets/iap/cash_100m.png',
+      priceYan: 1999,
+      consumable: true,
+      bonusCash: 100000000,
+      badgeRu: '×5 выгода',
+      badgeEn: '5× value',
+      ru: 'Империя такси (+100 000 000 ₽)',
+      en: 'Taxi Empire Pack (+100,000,000 ₽)',
+      descRu: 'Максимальный пакет: +100 000 000 ₽ на счёт (в 5× выгоднее!). Откройте все 8 городов, филиалы, VIP-вертолёты и полную застройку.',
+      descEn: 'Ultimate +100,000,000 ₽ vault (5x value!). Unlock all 8 cities, upgrade every branch, and build a full VIP & helicopter empire.'
+    }
   ]),
 
   QUEST_CHAIN: Object.freeze([

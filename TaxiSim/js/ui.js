@@ -217,6 +217,7 @@ import {
   activateRewardedInstantRepair,
   activateZeroMoneyEmergencyAd,
   buyIapProduct,
+  getPendingIapProductId,
   getPrestigeStatus,
   executePrestigeReset
 } from './tasks.js';
@@ -3682,36 +3683,50 @@ function buildEmpireHubView() {
     };
   }
 
-  // sub === 'system' (или legacy 'rank') — Магазин, видео-усиления и система (без топа игроков)
+  // sub === 'system' (или legacy 'rank') — Магазин валюты, видео-усиления и система (без топа игроков)
+  const pendingIapId = getPendingIapProductId();
   const iapCards = showIapShop
     ? CONFIG.IAP_PRODUCTS.map((p) => {
         const cat = getCatalogProductInfo(p.id);
         if (!cat) return '';
-        const owned =
-          !p.consumable &&
-          ((p.id === 'no_ads' && state.purchases.noAds) ||
-            (p.id === 'starter_pack' && state.purchases.starterPack) ||
-            (p.id === 'vip_magnate' && state.purchases.vipMagnate));
         const priceHtml =
           cat.currencyIcon && cat.priceValue !== ''
             ? `${escapeHtml(String(cat.priceValue))} <img class="yan-currency-icon" src="${escapeHtml(cat.currencyIcon)}" alt="${escapeHtml(cat.priceCurrencyCode || '')}">`
             : escapeHtml(cat.price || getProductPriceLabel(p.id));
         const titleText = cat.title || L(p.ru, p.en);
         const descText = cat.description || L(p.descRu, p.descEn);
+        const badgeText = L(p.badgeRu || '', p.badgeEn || '');
+        const primaryImg = cat.imageURI || p.image || '';
+        const fallbackImg = p.image || '';
+        const fallbackAttr =
+          fallbackImg && primaryImg !== fallbackImg
+            ? ` onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}'"`
+            : '';
+        const isThisPending = pendingIapId === p.id;
+        const isAnyPending = Boolean(pendingIapId);
         return `
-          <div class="game-card accent">
-            <div class="card-top">
-              <div>
-                <div class="card-title-row">${svgIcon('diamond', 15)} <span>${escapeHtml(titleText)}</span></div>
-                <div class="card-sub">${escapeHtml(descText)}</div>
+          <div class="game-card accent iap-card${p.id === 'cash_100m' ? ' iap-card-top' : ''}">
+            <div class="iap-card-head">
+              ${
+                primaryImg
+                  ? `<div class="iap-pack-thumb"><img class="iap-pack-img" src="${escapeHtml(primaryImg)}" alt="${escapeHtml(titleText)}" loading="lazy"${fallbackAttr}></div>`
+                  : `<div class="iap-pack-thumb iap-pack-emoji">${escapeHtml(p.icon || '💰')}</div>`
+              }
+              <div class="iap-card-info">
+                <div class="iap-title-row">
+                  <span class="iap-card-title">${escapeHtml(titleText)}</span>
+                  ${badgeText ? `<span class="pill good iap-badge">${escapeHtml(badgeText)}</span>` : ''}
+                </div>
+                <div class="card-sub iap-card-desc">${escapeHtml(descText)}</div>
               </div>
-              <span class="pill warn iap-price-pill">${priceHtml}</span>
             </div>
-            ${
-              owned
-                ? `<span class="pill good">${svgIcon('check', 13)} ${L('Активировано', 'Active')}</span>`
-                : `<button class="btn amber full" data-action="buy-iap" data-id="${p.id}">${L('Приобрести за', 'Buy for')} ${priceHtml}</button>`
-            }
+            <button class="btn amber full iap-buy-btn${isThisPending ? ' is-loading' : ''}" data-action="buy-iap" data-id="${p.id}"${isAnyPending ? ' disabled' : ''}>
+              ${
+                isThisPending
+                  ? `<span class="iap-spinner" aria-hidden="true"></span><span>${L('Оплата…', 'Processing…')}</span>`
+                  : `<span>${L('Купить за', 'Buy for')}</span> <span class="iap-btn-price">${priceHtml}</span>`
+              }
+            </button>
           </div>
         `;
       }).join('')
@@ -3742,7 +3757,7 @@ function buildEmpireHubView() {
         <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>${L('Ремонт авто (Видео)', 'Instant Fix (Ad)')}</span></button>
       </div>
 
-      ${iapCards ? `<div class="cards-stack">${iapCards}</div>` : ''}
+      ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : ''}
 
       <div class="game-card">
         <div class="card-top">
@@ -4837,10 +4852,23 @@ function setupUiEvents() {
         break;
       }
       case 'buy-iap': {
-        const res = await buyIapProduct(el.getAttribute('data-id'));
-        if (!res.ok && res.reason) showToast(res.reason, 'warn');
-        else syncStickyBanner();
+        const productId = el.getAttribute('data-id');
+        const buyPromise = buyIapProduct(productId);
         consoleDirty = true;
+        renderSideConsole();
+        const res = await buyPromise;
+        if (!res.ok) {
+          showToast(
+            res.reason || L('Покупка не прошла. Попробуйте позже.', 'Purchase failed. Please try again later.'),
+            res.cancelled ? 'warn' : 'bad'
+          );
+        } else {
+          showToast(res.message || L('Покупка успешно зачислена!', 'Purchase credited!'), 'good');
+          renderHudAll();
+          syncStickyBanner();
+        }
+        consoleDirty = true;
+        renderSideConsole();
         break;
       }
       case 'ad-cash-grant': {
