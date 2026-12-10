@@ -3987,8 +3987,10 @@ input:focus-visible {
 .fine-paper-doc,
 .state-map-modal {
   max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 16px);
-  max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
   overflow-y: auto;
+}
+.mg-card {
+  max-width: min(430px, calc(100vw - var(--safe-left) - var(--safe-right) - 16px));
 }
 
 /* Планшеты (861px–1180px): сбалансированная консоль, лента рации и крупные тач-цели */
@@ -4464,6 +4466,30 @@ body.touch-device .icon-ctrl-btn {
   }
   .toast-banner.visible {
     transform: translateY(0);
+  }
+
+  .mg-card {
+    gap: 7px;
+    padding-bottom: 10px;
+  }
+  .mg-header h3 {
+    font-size: 13.5px;
+  }
+  .mg-pump-screen {
+    padding: 7px 10px;
+    gap: 3px;
+  }
+  .mg-wash-canvas,
+  .mg-ride-canvas {
+    max-height: 162px;
+    width: auto;
+    max-width: calc(100% - 32px);
+    align-self: center;
+    object-fit: contain;
+  }
+  .mg-hold-btn {
+    min-height: 38px;
+    padding: 8px 12px;
   }
 }
 
