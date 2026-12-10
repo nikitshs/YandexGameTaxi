@@ -16,7 +16,7 @@ import {
   getCityPriceScale,
   subscribe
 } from './state.js';
-import { L, formatNumber } from './i18n.js';
+import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { calculateCarValuation, countCarsWithWrongSeasonTires, getRequiredTireTypeForSeason } from './cars.js';
 import { calculateZonesValuation, getParkHqBonuses } from './buildings.js';
 import { calculateWarehouseValuation } from './warehouse.js';
@@ -28,7 +28,7 @@ import { getCurrentSeasonConfig } from './time.js';
 export function formatRubles(amount) {
   const num = Math.round(Number(amount) || 0);
   const sign = num < 0 ? '−' : '';
-  return `${sign}${formatNumber(Math.abs(num))} ₽`;
+  return `${sign}${formatNumber(Math.abs(num))} ${getCurrencySymbol()}`;
 }
 
 export function isAdRevenueBoostActive(nowTimestamp = Date.now()) {

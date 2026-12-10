@@ -423,7 +423,7 @@ export async function executePrestigeReset() {
   if (!status.canPrestige) {
     return {
       ok: false,
-      reason: L(`Нужна оценка парка от ${formatNumber(status.minValuation)} ₽`, `Need ${formatNumber(status.minValuation)} ₽ valuation`)
+      reason: L(`Нужна оценка парка от ${formatNumber(status.minValuation)} ₽`, `Need ${formatNumber(status.minValuation)} $ valuation`)
     };
   }
 

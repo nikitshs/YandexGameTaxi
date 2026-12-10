@@ -508,6 +508,7 @@ function createInitialStateObject(preserved = {}) {
       tutorialStep: 0,
       stateMapOpen: false,
       settingsOpen: false,
+      leaderboardOpen: false,
       mainMenuOpen: false,
       hasExistingSave: false,
       mainMenuSubView: null,
@@ -1001,7 +1002,7 @@ export function canUnlockCityPark(cityId) {
     return {
       ok: false,
       cost: cityCfg.unlockCost,
-      reason: L(`Нужно ${cityCfg.unlockCost.toLocaleString('ru-RU')} ₽`, `Need ${cityCfg.unlockCost.toLocaleString('en-US')} ₽`)
+      reason: L(`Нужно ${cityCfg.unlockCost.toLocaleString('ru-RU')} ₽`, `Need ${cityCfg.unlockCost.toLocaleString('en-US')} $`)
     };
   }
   return { ok: true, cost: cityCfg.unlockCost, reason: '' };
@@ -1714,6 +1715,14 @@ export function setSettingsOpen(open) {
   if (state.runtime.settingsOpen === next) return next;
   state.runtime.settingsOpen = next;
   emitEvent('settings_modal_changed', { open: next });
+  return next;
+}
+
+export function setLeaderboardOpen(open) {
+  const next = Boolean(open);
+  if (state.runtime.leaderboardOpen === next) return next;
+  state.runtime.leaderboardOpen = next;
+  emitEvent('leaderboard_modal_changed', { open: next });
   return next;
 }
 

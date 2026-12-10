@@ -14,7 +14,7 @@ import {
   getParkRt,
   emitEvent
 } from './state.js';
-import { L, formatNumber, formatDecimal } from './i18n.js';
+import { L, formatNumber, formatDecimal, getCurrencySymbol } from './i18n.js';
 import { playSfx } from './audio.js';
 import {
   getMarketResourceMultiplier,
@@ -67,7 +67,7 @@ export function upgradeWarehouseStorage(resId) {
   }
   const cost = getWarehouseUpgradeCost(resId);
   if (state.money < cost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
 
   adjustMoney(-cost, 'construction', { warehouseUpgrade: resId, level: lvl + 1 });
@@ -76,7 +76,7 @@ export function upgradeWarehouseStorage(resId) {
   playSfx('service_done');
   pushFloatingFeedback({
     text: `${L('Склад расширен', 'Storage upgraded')} (${L('Ур.', 'Lvl')} ${lvl + 1})`,
-    subtext: `−${formatNumber(cost)} ₽`,
+    subtext: `−${formatNumber(cost)} ${getCurrencySymbol()}`,
     color: '#4ade80'
   });
   emitEvent('warehouse_changed', state.warehouse);
@@ -170,7 +170,7 @@ export function previewSupplyOrder(resId, batchId = 'medium', tierId = null) {
       marketMult,
       deliverySec,
       tierId: tier.id,
-      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`)
+      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`)
     };
   }
 
@@ -224,7 +224,7 @@ export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { sil
         : `${L('Выехал снабженец:', 'Supply truck dispatched:')} +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`,
       subtext: hasActiveOrDepartingTruck
         ? L('Приедет после отъезда текущего грузовика', 'Dispatches after current truck departs')
-        : `−${formatNumber(check.cost)} ₽`,
+        : `−${formatNumber(check.cost)} ${getCurrencySymbol()}`,
       color: '#38bdf8'
     });
   }
@@ -329,7 +329,7 @@ export function sellDepotSurplus(resId, ratio = 0.5) {
   const cfg = getResourceConfig(resId);
   playSfx('cash');
   pushFloatingFeedback({
-    text: `+${formatNumber(payout)} ₽`,
+    text: `+${formatNumber(payout)} ${getCurrencySymbol()}`,
     subtext: `${L('Биржа:', 'Market sale:')} −${formatNumber(amount)} ${L(cfg.unitRu, cfg.unitEn)}`,
     color: '#4ade80'
   });

@@ -10,7 +10,7 @@ import {
   syncCurrentParkFromState,
   emitEvent
 } from './state.js';
-import { L, formatNumber } from './i18n.js';
+import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { getInflatableBonuses } from './buildings.js';
 import { playSfx } from './audio.js';
 import {
@@ -189,7 +189,7 @@ export function buyResearchUpgrade(researchId) {
   if (!cfg) return { ok: false, reason: L('Технология не найдена', 'Upgrade not found') };
   if (state.research[researchId]) return { ok: false, reason: L('Уже изучено', 'Already unlocked') };
   if (state.money < cfg.cost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(cfg.cost)} ₽`, `Need ${formatNumber(cfg.cost)} ₽`) };
+    return { ok: false, reason: L(`Нужно ${formatNumber(cfg.cost)} ₽`, `Need ${formatNumber(cfg.cost)} $`) };
   }
 
   adjustMoney(-cfg.cost, 'construction', { researchId });
@@ -224,7 +224,7 @@ export function upgradeMarketingChannel(channelId) {
   }
   const cost = getMarketingUpgradeCost(channelId);
   if (state.money < cost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
 
   adjustMoney(-cost, 'supplies', { marketingChannel: channelId, level: lvl + 1 });
@@ -365,7 +365,7 @@ export function processMidnightBankRollover() {
       state.bank.depositBalance += interest;
       state.dailyStats.bonuses += interest;
       pushFloatingFeedback({
-        text: `🏦 +${formatNumber(interest)} ₽ (${L('проценты вклада', 'deposit interest')})`,
+        text: `🏦 +${formatNumber(interest)} ${getCurrencySymbol()} (${L('проценты вклада', 'deposit interest')})`,
         color: '#38bdf8'
       });
     }
@@ -394,7 +394,7 @@ export function upgradeBranch(branchId) {
 
   const cost = getBranchUpgradeCost(branchId);
   if (state.money < cost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
+    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
   }
 
   adjustMoney(-cost, 'construction', { branchId, level: lvl + 1 });

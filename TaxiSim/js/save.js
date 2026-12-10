@@ -287,8 +287,13 @@ export async function loadInitialGameSave() {
 
   if (isYandexAuthorized() && source === 'local') {
     await saveGame({ flushCloud: true });
-  } else if (chosen) {
-    writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
+  } else {
+    if (chosen) {
+      writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
+    }
+    if (isYandexAuthorized()) {
+      submitParkValuationLeaderboard(calculateParkValuation(), { force: true }).catch(() => {});
+    }
   }
 
   return { loaded: Boolean(chosen), source };

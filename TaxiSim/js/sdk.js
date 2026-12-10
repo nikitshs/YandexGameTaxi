@@ -23,6 +23,13 @@ let lastLeaderboardSubmitTs = 0;
 let authSuccessCallback = null;
 let catalogMap = Object.create(null);
 let catalogLoaded = false;
+let adInFlight = false;
+let startupAdAttempted = false;
+let startupAdWasShown = false;
+let stickyBannerVisible = false;
+let sdkListenersBound = false;
+
+const LEADERBOARD_INT32_MAX = 2147483647;
 
 function withTimeout(promise, ms, fallback = null) {
   let timerId = null;
@@ -302,6 +309,36 @@ export function syncGameplayApi() {
   }
 }
 
+export function syncStickyBanner() {
+  if (!ysdk?.adv) return;
+  const state = getState();
+  const rt = state.runtime || {};
+  const shouldShow = Boolean(
+    loadingReadySent &&
+    !state.purchases?.noAds &&
+    !rt.mainMenuOpen &&
+    !rt.activeMiniGame &&
+    !rt.settingsOpen &&
+    !rt.leaderboardOpen &&
+    !rt.namingModalMode &&
+    !rt.tutorialOpen &&
+    !rt.daySummaryReport &&
+    !rt.pendingWaybillId &&
+    !rt.pendingZeroMoneyOffer &&
+    !rt.pauseReasons?.ad &&
+    !rt.pauseReasons?.authDialog &&
+    !adInFlight
+  );
+
+  if (shouldShow && !stickyBannerVisible && typeof ysdk.adv.showBannerAdv === 'function') {
+    stickyBannerVisible = true;
+    try { Promise.resolve(ysdk.adv.showBannerAdv()).catch(() => {}); } catch {}
+  } else if (!shouldShow && stickyBannerVisible && typeof ysdk.adv.hideBannerAdv === 'function') {
+    stickyBannerVisible = false;
+    try { Promise.resolve(ysdk.adv.hideBannerAdv()).catch(() => {}); } catch {}
+  }
+}
+
 export function notifyLoadingReady() {
   if (loadingReadySent) return;
   loadingReadySent = true;
@@ -309,10 +346,27 @@ export function notifyLoadingReady() {
     try { ysdk.features?.LoadingAPI?.ready?.(); } catch {}
   }
   syncGameplayApi();
+  syncStickyBanner();
 }
 
 export async function initYandexSdk() {
-  subscribe('pause_changed', syncGameplayApi);
+  if (!sdkListenersBound) {
+    sdkListenersBound = true;
+    subscribe('pause_changed', () => {
+      syncGameplayApi();
+      syncStickyBanner();
+    });
+    subscribe('main_menu_changed', syncStickyBanner);
+    subscribe('minigame_changed', syncStickyBanner);
+    subscribe('settings_modal_changed', syncStickyBanner);
+    subscribe('leaderboard_modal_changed', syncStickyBanner);
+    subscribe('day_summary_changed', syncStickyBanner);
+  }
+
+  adInFlight = false;
+  startupAdAttempted = false;
+  startupAdWasShown = false;
+  stickyBannerVisible = false;
 
   if (typeof window === 'undefined' || !window.YaGames || typeof window.YaGames.init !== 'function') {
     const browserLang = typeof navigator !== 'undefined' ? navigator.language : 'ru';
@@ -377,7 +431,6 @@ export async function initYandexSdk() {
 
     await refreshPlayerInstance({ requestProfileScopes: false });
     await initPaymentsAndCatalog();
-    setLastInterstitialTimestamp(Date.now());
     return true;
   } catch {
     ysdk = null;
@@ -466,12 +519,21 @@ export async function pushCloudSaveObject(saveObj, flush = true) {
 }
 
 export function showRewardedVideoAd() {
+  if (adInFlight) {
+    return Promise.resolve({
+      rewarded: false,
+      reason: L('Реклама уже открыта', 'Ad is already open')
+    });
+  }
+
   if (!ysdk) {
     // shortcut: локальный тест вне Яндекс Игр (без window.YaGames) имитирует короткую паузу рекламы; на платформе работает только реальный SDK
+    adInFlight = true;
     setPauseReason('ad', true);
     syncAudioMuteState();
     return new Promise((resolve) => {
       setTimeout(() => {
+        adInFlight = false;
         setPauseReason('ad', false);
         syncAudioMuteState();
         resolve({ rewarded: true, simulatedLocal: true, reason: '' });
@@ -486,15 +548,20 @@ export function showRewardedVideoAd() {
     });
   }
 
+  adInFlight = true;
+  syncStickyBanner();
+
   return new Promise((resolve) => {
     let isRewarded = false;
     let settled = false;
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      adInFlight = false;
       setPauseReason('ad', false);
       syncAudioMuteState();
       syncGameplayApi();
+      syncStickyBanner();
       resolve(result);
     };
 
@@ -505,6 +572,7 @@ export function showRewardedVideoAd() {
             setPauseReason('ad', true);
             syncAudioMuteState();
             syncGameplayApi();
+            syncStickyBanner();
           },
           onRewarded: () => { isRewarded = true; },
           onClose: () => {
@@ -524,37 +592,43 @@ export function showRewardedVideoAd() {
   });
 }
 
-export function tryShowInterstitialAd() {
+export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = false } = {}) {
   const state = getState();
   const rt = state.runtime || {};
   if (state.purchases?.noAds) return Promise.resolve(false);
   if (!ysdk?.adv?.showFullscreenAdv) return Promise.resolve(false);
-  if (state.lifetimeStats.totalTripsCompleted < 2) return Promise.resolve(false);
+  if (adInFlight || rt.pauseReasons?.ad || rt.pauseReasons?.authDialog) return Promise.resolve(false);
+
+  const isEntryTrigger = trigger === 'startup' || trigger === 'menu_start';
   if (
-    rt.mainMenuOpen ||
     rt.activeMiniGame ||
     rt.namingModalMode ||
     rt.tutorialOpen ||
-    rt.daySummaryReport ||
     rt.pendingWaybillId ||
-    rt.pendingZeroMoneyOffer
+    rt.pendingZeroMoneyOffer ||
+    (!isEntryTrigger && (rt.mainMenuOpen || rt.daySummaryReport || rt.settingsOpen || rt.leaderboardOpen))
   ) {
     return Promise.resolve(false);
   }
 
   const now = Date.now();
-  if (now - (rt.lastInterstitialTimestamp || 0) < CONFIG.SIMULATION.INTERSTITIAL_COOLDOWN_MS) {
+  if (!ignoreCooldown && rt.lastInterstitialTimestamp > 0 && now - rt.lastInterstitialTimestamp < CONFIG.SIMULATION.INTERSTITIAL_COOLDOWN_MS) {
     return Promise.resolve(false);
   }
+
+  adInFlight = true;
+  syncStickyBanner();
 
   return new Promise((resolve) => {
     let settled = false;
     const finish = (wasShown) => {
       if (settled) return;
       settled = true;
+      adInFlight = false;
       setPauseReason('ad', false);
       syncAudioMuteState();
       syncGameplayApi();
+      syncStickyBanner();
       resolve(wasShown);
     };
 
@@ -566,10 +640,15 @@ export function tryShowInterstitialAd() {
             setPauseReason('ad', true);
             syncAudioMuteState();
             syncGameplayApi();
+            syncStickyBanner();
           },
           onClose: (wasShown) => {
-            if (wasShown) setLastInterstitialTimestamp(Date.now());
-            finish(Boolean(wasShown));
+            const shown = Boolean(wasShown);
+            if (shown) {
+              setLastInterstitialTimestamp(Date.now());
+              if (isEntryTrigger) startupAdWasShown = true;
+            }
+            finish(shown);
           },
           onError: () => finish(false)
         }
@@ -578,6 +657,17 @@ export function tryShowInterstitialAd() {
       finish(false);
     }
   });
+}
+
+export function tryShowStartupAd() {
+  if (startupAdAttempted) return Promise.resolve(false);
+  startupAdAttempted = true;
+  return tryShowInterstitialAd({ trigger: 'startup', ignoreCooldown: true });
+}
+
+export function tryShowMenuStartFallbackAd() {
+  if (startupAdWasShown) return Promise.resolve(false);
+  return tryShowInterstitialAd({ trigger: 'menu_start', ignoreCooldown: true });
 }
 
 async function isSdkMethodAvailable(methodName) {
@@ -589,14 +679,34 @@ async function isSdkMethodAvailable(methodName) {
   }
 }
 
+async function getLeaderboardsApi() {
+  if (!ysdk) return null;
+  if (ysdk.leaderboards) return ysdk.leaderboards;
+  if (typeof ysdk.getLeaderboards === 'function') {
+    return withTimeout(ysdk.getLeaderboards(), 2000, null);
+  }
+  return null;
+}
+
 export async function submitParkValuationLeaderboard(valuationRubles, { force = false } = {}) {
-  if (!isYandexAuthorized() || !ysdk?.leaderboards?.setScore) return false;
+  if (getState().runtime?.infiniteMoney) return false;
+  if (!isYandexAuthorized() || !ysdk) return false;
   const now = Date.now();
   if (!force && now - lastLeaderboardSubmitTs < 15000) return false;
   if (!(await isSdkMethodAvailable('leaderboards.setScore'))) return false;
 
+  const lb = await getLeaderboardsApi();
+  if (!lb) return false;
+  const safeScore = Math.min(LEADERBOARD_INT32_MAX, Math.max(0, Math.floor(Number(valuationRubles) || 0)));
+
   try {
-    await ysdk.leaderboards.setScore(CONFIG.LEADERBOARD_NAME, Math.max(0, Math.floor(Number(valuationRubles) || 0)));
+    if (typeof lb.setScore === 'function') {
+      await lb.setScore(CONFIG.LEADERBOARD_NAME, safeScore);
+    } else if (typeof lb.setLeaderboardScore === 'function') {
+      await lb.setLeaderboardScore(CONFIG.LEADERBOARD_NAME, safeScore);
+    } else {
+      return false;
+    }
     lastLeaderboardSubmitTs = now;
     return true;
   } catch {
@@ -605,7 +715,11 @@ export async function submitParkValuationLeaderboard(valuationRubles, { force = 
 }
 
 export async function fetchParkLeaderboardEntries() {
-  if (!ysdk?.leaderboards?.getEntries) {
+  if (!ysdk) {
+    return { available: false, reason: 'no_sdk', entries: [], userRank: null };
+  }
+  const lb = await getLeaderboardsApi();
+  if (!lb || (typeof lb.getEntries !== 'function' && typeof lb.getLeaderboardEntries !== 'function')) {
     return { available: false, reason: 'no_sdk', entries: [], userRank: null };
   }
   if (!(await isSdkMethodAvailable('leaderboards.getEntries'))) {
@@ -614,9 +728,11 @@ export async function fetchParkLeaderboardEntries() {
   try {
     const includeUser = isYandexAuthorized();
     const opts = includeUser
-      ? { quantityTop: 10, includeUser: true, quantityAround: 2 }
-      : { quantityTop: 10, includeUser: false };
-    const res = await ysdk.leaderboards.getEntries(CONFIG.LEADERBOARD_NAME, opts);
+      ? { quantityTop: 15, includeUser: true, quantityAround: 3 }
+      : { quantityTop: 15, includeUser: false };
+    const res = typeof lb.getEntries === 'function'
+      ? await lb.getEntries(CONFIG.LEADERBOARD_NAME, opts)
+      : await lb.getLeaderboardEntries(CONFIG.LEADERBOARD_NAME, opts);
 
     const myUid = getState().runtime.auth.uniqueId || '';
     const entries = (res?.entries || []).map((item) => {

@@ -23,6 +23,7 @@ import {
   completeTutorial,
   setStateMapOpen,
   setSettingsOpen,
+  setLeaderboardOpen,
   setMainMenuOpen,
   setMainMenuSubView,
   subscribe,
@@ -39,7 +40,7 @@ import {
   emitEvent,
   resetStateForNewGame
 } from './state.js';
-import { L, getLang, formatNumber, formatDecimal, onLangChange } from './i18n.js';
+import { L, getLang, formatNumber, formatDecimal, getCurrencySymbol, onLangChange } from './i18n.js';
 import { svgIcon, seasonSvg, resourceSvg, zoneSvg } from './icons.js';
 import {
   formatClock,
@@ -228,6 +229,8 @@ import {
   getProductPriceLabel,
   showRewardedVideoAd,
   tryShowInterstitialAd,
+  tryShowMenuStartFallbackAd,
+  syncStickyBanner,
   getDeviceProfile
 } from './sdk.js';
 import { saveGame } from './save.js';
@@ -307,15 +310,16 @@ function condClass(val) {
 
 function formatShortRubles(val) {
   const n = Math.round(Number(val) || 0);
+  const sym = getCurrencySymbol();
   if (n >= 1000000) {
     const m = n / 1000000;
-    return `₽${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, '')}M`;
+    return `${sym}${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, '')}M`;
   }
   if (n >= 1000) {
     const k = n / 1000;
-    return `₽${Number.isInteger(k) ? k : k.toFixed(0)}${L('К', 'K')}`;
+    return `${sym}${Number.isInteger(k) ? k : k.toFixed(0)}${L('К', 'K')}`;
   }
-  return `₽${n}`;
+  return `${sym}${n}`;
 }
 
 function formatDurationCompact(sec) {
@@ -403,7 +407,7 @@ function syncHudBannerTopOffset() {
     document.documentElement.style.setProperty('--hud-pod-bottom', `${podBottom}px`);
   }
   let anchorBottom = podRect ? podRect.bottom : 58;
-  if (typeof window !== 'undefined' && window.innerWidth <= 860) {
+  if (typeof window !== 'undefined' && window.innerWidth <= 860 && window.innerHeight > 520) {
     const feed = document.getElementById('dispatch-feed');
     const feedRect = feed?.getBoundingClientRect();
     if (feedRect && feedRect.height > 0) {
@@ -691,7 +695,7 @@ export function renderTopNotifications() {
             <strong>${svgIcon('alert', 16)} ${escapeHtml(demand.name)} (${escapeHtml(demand.roleTitle)}) ${L('требует прибавку!', 'demands a raise!')}</strong>
             <span class="pill bad">${Math.ceil(demand.remainingSec)}${L('с', 's')}</span>
           </div>
-          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ₽/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
+          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ${getCurrencySymbol()}/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
           <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
           <div class="btn-row">
             <button class="btn emerald" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить зарплату', 'Approve Raise')}</button>
@@ -795,7 +799,7 @@ export function renderZeroMoneyOverlay() {
       <div class="mg-header">
         <div>
           <div class="mg-kicker">${L('ЭКСТРЕННАЯ СУБСИДИЯ ИНВЕСТОРА · БАЛАНС 0 ₽', 'INVESTOR BAILOUT · ZERO BALANCE')}</div>
-          <h3 id="zm-title">${svgIcon('wallet', 18)} <span>${L('Касса таксопарка опустела (0 ₽)!', 'Out of Cash (0 ₽)!')}</span></h3>
+          <h3 id="zm-title">${svgIcon('wallet', 18)} <span>${L('Касса таксопарка опустела (0 ₽)!', 'Out of Cash (0 $)!')}</span></h3>
         </div>
       </div>
       <div class="waybill-body">
@@ -807,10 +811,10 @@ export function renderZeroMoneyOverlay() {
             </div>
             <span class="ad-hero-amount">+${formatRubles(grant)}</span>
           </div>
-          <div class="card-sub">${L('Посмотрите короткую видео-рекламу и сразу получите 50 000 ₽ на закупку топлива, оплату штрафов и развитие парка.', 'Watch a short video ad to immediately receive 50,000 ₽ for fuel, fines, and fleet operations.')}</div>
+          <div class="card-sub">${L('Посмотрите короткую видео-рекламу и сразу получите 50 000 ₽ на закупку топлива, оплату штрафов и развитие парка.', 'Watch a short video ad to immediately receive 50,000 $ for fuel, fines, and fleet operations.')}</div>
         </div>
         <button class="btn ad-hero-cta full" data-action="claim-zero-money-ad">
-          ${svgIcon('video', 17)} <span>${L('Смотреть видео и получить +50 000 ₽', 'Watch Video & Claim +50,000 ₽')}</span>
+          ${svgIcon('video', 17)} <span>${L('Смотреть видео и получить +50 000 ₽', 'Watch Video & Claim +50,000 $')}</span>
         </button>
         <button class="btn ghost full" data-action="dismiss-zero-money-ad">
           ${L('Продолжить самостоятельно', 'Continue Without Bonus')}
@@ -1037,7 +1041,7 @@ export function renderStateMapOverlay() {
         <div class="smap-sum-metrics">
           <span>📍 ${L('Точек:', 'Parks:')} <b>${net.unlockedCount}/${net.totalCities}</b></span>
           <span>·</span>
-          <span>💰 ${L('Касса:', 'Cash:')} <b>${state.runtime?.infiniteMoney ? '∞ ₽' : formatRubles(state.money)}</b></span>
+          <span>💰 ${L('Касса:', 'Cash:')} <b>${state.runtime?.infiniteMoney ? `∞ ${getCurrencySymbol()}` : formatRubles(state.money)}</b></span>
           <span>·</span>
           <span>🏆 ${L('Капитал:', 'Net Worth:')} <b>${formatRubles(valuation)}</b></span>
         </div>
@@ -1245,6 +1249,13 @@ export function renderMainMenuOverlay() {
             <small>${L('Открыть таксопарк с нуля', 'Start a fresh fleet')}</small>
           </span>
         </button>
+        <button class="btn ghost full menu-btn" data-action="open-leaderboard">
+          ${svgIcon('trophy', 16)}
+          <span class="menu-btn-copy">
+            <strong>${L('Топ игроков', 'Top Players')}</strong>
+            <small>${L('Глобальный рейтинг капитала', 'Global net worth ranking')}</small>
+          </span>
+        </button>
         <button class="btn ghost full menu-btn" data-action="menu-open-news">
           ${svgIcon('radar', 16)}
           <span class="menu-btn-copy">
@@ -1348,6 +1359,95 @@ export function renderSettingsOverlay() {
   `;
 }
 
+function buildLeaderboardContentHtml() {
+  const state = getState();
+  const auth = state.runtime.auth;
+  const lb = buildDisplayLeaderboardEntries();
+  if (lb.loading && !lb.loaded) {
+    return `<div class="card-sub">${L('Загрузка реального рейтинга Яндекс Игр...', 'Loading Yandex Games leaderboard...')}</div>`;
+  }
+  if (lb.entries.length > 0) {
+    const lbRows = lb.entries
+      .map((e) => {
+        const rankCls = e.rank <= 3 ? `r${e.rank}` : '';
+        const avatarHtml = e.avatar
+          ? `<img class="lb-avatar" src="${escapeHtml(e.avatar)}" alt="" loading="lazy">`
+          : '';
+        return `
+          <div class="lb-row ${e.isCurrentUser ? 'me' : ''}">
+            <div class="lb-name-wrap">
+              <span class="lb-rank ${rankCls}">#${e.rank}</span>
+              ${avatarHtml}
+              <span>${escapeHtml(e.name)}</span>
+            </div>
+            <b>${formatRubles(e.score)}</b>
+          </div>
+        `;
+      })
+      .join('');
+    return `<div class="lb-table">${lbRows}</div>`;
+  }
+  if (lb.available) {
+    return `<div class="card-sub">${
+      auth.isAuthorized
+        ? L('Ваш результат ещё синхронизируется — нажмите «Обновить» через несколько секунд.', 'Your score is syncing — click Refresh in a moment.')
+        : L('Таблица лидеров пока пуста. Войдите в Яндекс ID, чтобы попасть в топ игроков.', 'The leaderboard is empty. Sign in with Yandex ID to claim a spot.')
+    }</div>`;
+  }
+  return `<div class="card-sub">${
+    auth.sdkAvailable
+      ? L('Рейтинг Яндекс Игр сейчас недоступен. Попробуйте обновить позже.', 'Yandex Games leaderboard is currently unavailable. Try refreshing later.')
+      : L('Топ реальных игроков работает после публикации на Яндекс Играх (таблица park_valuation).', 'The real-player leaderboard goes live on Yandex Games (leaderboard: park_valuation).')
+  }</div>`;
+}
+
+export function renderLeaderboardOverlay() {
+  const el = document.getElementById('leaderboard-overlay');
+  if (!el) return;
+  const state = getState();
+  if (!state.runtime.leaderboardOpen) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+
+  const auth = state.runtime.auth;
+  const lb = buildDisplayLeaderboardEntries();
+  const myValuation = calculateParkValuation();
+  const myRankBadge = lb.userRank ? ` · #${lb.userRank}` : '';
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="waybill-card leaderboard-card" role="dialog" aria-modal="true" aria-labelledby="leaderboard-title">
+      <div class="checker-strip"></div>
+      <div class="mg-header">
+        <div>
+          <div class="mg-kicker">${L('ЯНДЕКС ИГРЫ · РЕАЛЬНЫЕ ИГРОКИ', 'YANDEX GAMES · REAL PLAYERS')}</div>
+          <h3 id="leaderboard-title">${svgIcon('trophy', 18)} <span>${L('Топ игроков', 'Top Players')}</span></h3>
+        </div>
+        <div class="btn-row">
+          <button class="btn ghost" data-action="refresh-lb">${lb.loading ? '...' : L('Обновить', 'Refresh')}</button>
+          <button class="icon-ctrl-btn" data-action="close-leaderboard" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
+        </div>
+      </div>
+
+      <div class="waybill-body">
+        <div class="game-card accent">
+          <div class="card-top">
+            <div>
+              <strong>${L('Ваш общий капитал', 'Your Total Capital')}</strong>
+              <div class="card-sub">${L('Место и общий капитал из Яндекс Игр', 'Rank & net worth synced with Yandex Games')}</div>
+            </div>
+            <span class="pill warn">${formatRubles(myValuation)}${myRankBadge}</span>
+          </div>
+        </div>
+        ${buildLeaderboardContentHtml()}
+        ${!auth.isAuthorized && auth.sdkAvailable ? `<button class="btn amber full" data-action="yandex-login">${L('Войти в Яндекс ID для участия в рейтинге', 'Sign In with Yandex ID to Rank')}</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
 // --- ОКНО «ИТОГИ ДНЯ» В 00:00 (С ПАУЗОЙ И МИРОВОЙ ЭКОНОМИКОЙ) ---
 
 export function renderDaySummaryOverlay() {
@@ -1376,7 +1476,7 @@ export function renderDaySummaryOverlay() {
       return `
         <div class="ds-eco-chip">
           <div class="ds-eco-top">${resourceSvg(r.id, 13)} <span>${escapeHtml(L(r.ru, r.en))}</span></div>
-          <div class="ds-eco-val"><b>${formatNumber(r.unitCost)} ₽/${L(r.unitRu, r.unitEn)}</b> <span class="pill ${cls}">${r.pct >= 0 ? `+${r.pct}%` : `${r.pct}%`} ${arrow}</span></div>
+          <div class="ds-eco-val"><b>${formatNumber(r.unitCost)} ${getCurrencySymbol()}/${L(r.unitRu, r.unitEn)}</b> <span class="pill ${cls}">${r.pct >= 0 ? `+${r.pct}%` : `${r.pct}%`} ${arrow}</span></div>
         </div>
       `;
     })
@@ -1563,7 +1663,7 @@ export function renderHudAll() {
       moneySlot.title = L('Баланс компании', 'Company Balance');
       setHtmlIfChanged(moneySlot, 'pod_money', `
         ${svgIcon('wallet', 17)}
-        <span class="meter-money">${state.runtime?.infiniteMoney ? '∞ ₽' : formatRubles(state.money)}</span>
+        <span class="meter-money">${state.runtime?.infiniteMoney ? `∞ ${getCurrencySymbol()}` : formatRubles(state.money)}</span>
         ${cheatBadgeHtml}
         ${multHtml}
         ${discHtml}
@@ -1607,6 +1707,9 @@ export function renderHudAll() {
         </button>
         <button class="icon-ctrl-btn" data-action="reset-cam" aria-label="${L('Центрировать камеру', 'Reset Camera')}" title="${L('Сброс камеры (R)', 'Reset Camera (R)')}">
           ${svgIcon('compass', 15)}
+        </button>
+        <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="${L('Топ игроков', 'Top Players')}" title="${L('Топ игроков', 'Top Players')}">
+          ${svgIcon('trophy', 15)}
         </button>
         <button class="icon-ctrl-btn" data-action="open-settings" aria-label="${L('Настройки', 'Settings')}" title="${L('Настройки (язык и звук)', 'Settings (language & sound)')}">
           ${svgIcon('settings', 15)}
@@ -1728,7 +1831,7 @@ export function renderHudAll() {
         </div>
         <div class="market-metrics-row">
           <button class="market-chip ${fuelPct > 15 ? 'surge' : fuelPct < -12 ? 'deal' : ''}" data-action="open-hub" data-hub="supply" data-sub="warehouse">
-            ⛽ <b>${fuelPrice}₽</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`})
+            ⛽ <b>${fuelPrice}${getCurrencySymbol()}</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`})
           </button>
           <button class="market-chip ${compPct >= 15 ? 'surge' : compPct <= -10 ? 'deal' : ''}" data-action="open-hub" data-hub="empire" data-sub="pricing">
             🚕 <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b>
@@ -1858,6 +1961,9 @@ export function renderHudAll() {
   const finesCount = (state.fines || []).length;
   const menuAlerts = finesCount + (hasBroken ? 1 : 0) + (hasBadDrivers ? 1 : 0) + (awaitingDeliveryCount > 0 ? 1 : 0);
 
+  const ordersCount = (state.orders || []).length;
+  const readyOrdersCount = (state.orders || []).filter((o) => checkOrderAcceptability(o).ok).length;
+
   const mobileDrawerEl = document.getElementById('mobile-dock-drawer');
   if (mobileDrawerEl) {
     const mobileHubsHtml = `
@@ -1925,7 +2031,7 @@ export function renderHudAll() {
       <button class="dock-hub-btn dock-mobile-item dock-menu-toggle ${mobileDockMenuOpen ? 'active' : ''}" data-action="toggle-mobile-menu" aria-expanded="${mobileDockMenuOpen}">
         ${svgIcon('menu', 19)}
         <span>${L('Меню', 'Menu')}</span>
-        ${menuAlerts > 0 ? `<span class="hub-count-badge">${menuAlerts}</span>` : ''}
+        ${menuAlerts > 0 ? `<span class="hub-count-badge">${menuAlerts}</span>` : anyLowRes ? '<span class="hub-alert-dot"></span>' : ''}
       </button>
 
       <button class="dock-taxi-switch ${pd.isOnLine ? 'online' : ''}" data-action="toggle-player-online">
@@ -1933,10 +2039,10 @@ export function renderHudAll() {
         <span>${pd.isOnLine ? L('В СМЕНЕ', 'ON SHIFT') : L('НА ЛИНИЮ', 'GO ONLINE')}</span>
       </button>
 
-      <button class="dock-hub-btn dock-mobile-item ${activeHub === 'supply' ? 'active' : ''}" data-action="open-hub" data-hub="supply" data-sub="warehouse">
-        ${svgIcon('supply', 19)}
-        <span>${L('Склад', 'Stock')}</span>
-        ${anyLowRes || awaitingDeliveryCount > 0 ? '<span class="hub-alert-dot"></span>' : ''}
+      <button class="dock-hub-btn dock-mobile-item ${activeHub === 'orders' ? 'active' : ''}" data-action="open-hub" data-hub="orders">
+        ${svgIcon('radar', 19)}
+        <span>${L('Эфир', 'Radio')}</span>
+        ${ordersCount > 0 ? `<span class="hub-count-badge ${readyOrdersCount > 0 ? 'orders-ready' : ''}">${ordersCount}</span>` : ''}
       </button>
 
       <button class="dock-hub-btn dock-desktop-item ${activeHub === 'fines' ? 'active' : ''}" data-action="open-hub" data-hub="fines">
@@ -2216,14 +2322,14 @@ function buildBuildingInspectorView() {
       if (activeEv) {
         specialHtml += `
           <button class="btn amber full" data-action="building-interact" data-zone="${zoneId}">
-            ${svgIcon('bolt', 15)} <span>⚡ ${escapeHtml(L(bSpec.eventTitleRu, bSpec.eventTitleEn))} (+₽)</span>
+            ${svgIcon('bolt', 15)} <span>⚡ ${escapeHtml(L(bSpec.eventTitleRu, bSpec.eventTitleEn))} (+${getCurrencySymbol()})</span>
           </button>
         `;
       } else {
         const cd = getBuildingActionCooldownRemainingHours(zoneId);
         specialHtml += `
           <button class="btn ghost full" ${cd > 0.05 ? 'disabled' : ''} data-action="building-interact" data-zone="${zoneId}" data-ondemand="1">
-            ${svgIcon('wrench', 14)} <span>${escapeHtml(L(bSpec.actionRu, bSpec.actionEn))}${cd > 0.05 ? ` (${cd.toFixed(1)} ${L('ч', 'h')})` : ' (+₽)'}</span>
+            ${svgIcon('wrench', 14)} <span>${escapeHtml(L(bSpec.actionRu, bSpec.actionEn))}${cd > 0.05 ? ` (${cd.toFixed(1)} ${L('ч', 'h')})` : ` (+${getCurrencySymbol()})`}</span>
           </button>
         `;
       }
@@ -2835,8 +2941,8 @@ function buildGarageHubView() {
       <div class="game-card accent loan-promo-card">
         <div class="card-top">
           <div>
-            <div class="card-title-row"><span>🏦 <b>${L('Стартовый автокредит 0 ₽', 'Starter Auto Loan 0 ₽')}</b></span></div>
-            <div class="card-sub">${L(`1 раз за игру: любое Б/У авто класса Эконом с первым взносом 0 ₽ (+${loanMarkupPct}% переплата, автоматическое списание ${loanTripPct}% с заказов).`, `One-time per game: any Used Economy car with 0 ₽ down (+${loanMarkupPct}% markup, ${loanTripPct}% auto-deducted from trips).`)}</div>
+            <div class="card-title-row"><span>🏦 <b>${L('Стартовый автокредит 0 ₽', 'Starter Auto Loan 0 $')}</b></span></div>
+            <div class="card-sub">${L(`1 раз за игру: любое Б/У авто класса Эконом с первым взносом 0 ₽ (+${loanMarkupPct}% переплата, автоматическое списание ${loanTripPct}% с заказов).`, `One-time per game: any Used Economy car with 0 $ down (+${loanMarkupPct}% markup, ${loanTripPct}% auto-deducted from trips).`)}</div>
           </div>
           <span class="pill good">${L('Доступен', 'Available')}</span>
         </div>
@@ -2864,7 +2970,7 @@ function buildGarageHubView() {
           ${
             loanCheck
               ? `<button class="btn emerald full" style="margin-top:5px;" ${loanCheck.ok ? '' : 'disabled'} data-action="buy-used-car-loan" data-offer-id="${o.id}">
-                  ${loanCheck.ok ? `🏦 ${L('В кредит (0 ₽)', 'Loan (0 ₽)')} · ${formatShortRubles(loanTotal)}` : escapeHtml(loanCheck.reason)}
+                  ${loanCheck.ok ? `🏦 ${L('В кредит (0 ₽)', 'Loan (0 $)')} · ${formatShortRubles(loanTotal)}` : escapeHtml(loanCheck.reason)}
                 </button>`
               : ''
           }
@@ -2981,7 +3087,7 @@ function buildSupplyHubView() {
               <div class="card-title-row">${resourceSvg(res.id, 16)} <span>${escapeHtml(L(res.ru, res.en))}</span> ${marketBadge}</div>
               <span><b>${formatNumber(cur)} / ${formatNumber(cap)}</b> ${L(res.unitRu, res.unitEn)}</span>
             </div>
-            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Рынок:', 'Market:')} ${marketUnit} ₽`, `${L('Уровень:', 'Storage:')} ${sLvl}/${maxLvl}`)}
+            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Рынок:', 'Market:')} ${marketUnit} ${getCurrencySymbol()}`, `${L('Уровень:', 'Storage:')} ${sLvl}/${maxLvl}`)}
             <div class="btn-row">${btns}</div>
             ${upgradeBtnHtml}
           </div>
@@ -3201,7 +3307,7 @@ function buildStaffHubView() {
         ? `<div class="card-sub">🚁 ${L(`Пилот: через ${hrsToPilot}ч (раз в 2 сут.)`, `Pilot: in ${hrsToPilot}h (once per 2 days)`)}</div>`
         : '';
     const emptyCandsHtml = state.driverCandidates.list.length === 0
-      ? `<div class="card-sub">${L('Все кандидаты наняты. Список обновляется раз в сутки или сразу за 5 000 ₽.', 'All candidates hired. Pool refreshes daily or immediately for 5 000 ₽.')}</div>`
+      ? `<div class="card-sub">${L('Все кандидаты наняты. Список обновляется раз в сутки или сразу за 5 000 ₽.', 'All candidates hired. Pool refreshes daily or immediately for 5,000 $.')}</div>`
       : '';
 
     return {
@@ -3267,14 +3373,16 @@ function buildEmpireHubView() {
   const state = getState();
   const sub = state.runtime.modalSubTab.empire || 'pricing';
   const cashAdReady = getRewardedCashCooldownSec() === 0;
+  const showIapShop = isPaymentsCatalogAvailable();
+  const sysActive = sub === 'system' || sub === 'rank';
 
   const tabsHtml = `
     <div class="console-tabs">
       <button class="subtab-btn ${sub === 'pricing' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="pricing">${svgIcon('tag', 13)} <span>${L('Тарифы', 'Tariffs')}</span></button>
       <button class="subtab-btn ${sub === 'marketing' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="marketing">${svgIcon('megaphone', 13)} <span>${L('Реклама', 'Ads')}</span></button>
-      <button class="subtab-btn ${sub === 'bank' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="bank">${svgIcon('bank', 13)} <span>${L('Банк', 'Bank')}</span>${cashAdReady ? '<span class="tab-dot-badge">+₽</span>' : ''}</button>
+      <button class="subtab-btn ${sub === 'bank' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="bank">${svgIcon('bank', 13)} <span>${L('Банк', 'Bank')}</span>${cashAdReady ? `<span class="tab-dot-badge">+${getCurrencySymbol()}</span>` : ''}</button>
       <button class="subtab-btn ${sub === 'network' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="network">${svgIcon('empire', 13)} <span>${L('Сеть', 'Map')}</span></button>
-      <button class="subtab-btn ${sub === 'rank' ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="rank">${svgIcon('trophy', 13)} <span>${L('Топ', 'Rank')}</span></button>
+      <button class="subtab-btn ${sysActive ? 'active' : ''}" data-action="hub-subtab" data-hub="empire" data-sub="system">${svgIcon(showIapShop ? 'diamond' : 'settings', 13)} <span>${showIapShop ? L('Магазин', 'Store') : L('Система', 'System')}</span></button>
     </div>
   `;
 
@@ -3318,7 +3426,7 @@ function buildEmpireHubView() {
         return `
           <div class="game-card">
             <div class="card-top">
-              <strong><span class="pill ${clsId}">${L(cls.ru, cls.en)}</span> <span id="lbl-rate-${clsId}">${effRate} ₽/${L('км', 'km')}</span></strong>
+              <strong><span class="pill ${clsId}">${L(cls.ru, cls.en)}</span> <span id="lbl-rate-${clsId}">${effRate} ${getCurrencySymbol()}/${L('км', 'km')}</span></strong>
               <div class="btn-row">${cmpBadge}<span id="lbl-off-${clsId}" class="pill ${offset > 20 ? 'warn' : 'good'}">${offset >= 0 ? `+${offset}%` : `${offset}%`}</span></div>
             </div>
             <label class="card-sub" for="rng-${clsId}">${L('Тариф (−30%..+60%) · Конкуренты:', 'Tariff (−30%..+60%) · Rivals:')} <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b></label>
@@ -3346,7 +3454,7 @@ function buildEmpireHubView() {
             <strong>${L('Рыночная ситуация', 'Live Market Benchmark')}</strong>
             <span class="pill ${compPct >= 15 ? 'bad' : compPct <= -10 ? 'good' : 'warn'}">${L('Конкуренты:', 'Rivals:')} ${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</span>
           </div>
-          <div class="card-sub">${L('АИ-95:', 'Fuel:')} <b>${fuelPrice} ₽</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`}) · ${L('Энергия EV:', 'EV Power:')} <b>${evPct >= 0 ? `+${evPct}%` : `${evPct}%`}</b></div>
+          <div class="card-sub">${L('АИ-95:', 'Fuel:')} <b>${fuelPrice} ${getCurrencySymbol()}</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`}) · ${L('Энергия EV:', 'EV Power:')} <b>${evPct >= 0 ? `+${evPct}%` : `${evPct}%`}</b></div>
           ${mktEv ? `<div class="card-sub"><b>${escapeHtml(L(mktEv.ru, mktEv.en))}:</b> ${escapeHtml(L(mktEv.descRu, mktEv.descEn))}</div>` : ''}
           <div class="card-sub">${strategyHint}</div>
           <div class="btn-row" style="margin-top:8px;">
@@ -3424,8 +3532,8 @@ function buildEmpireHubView() {
         <div class="game-card accent">
           <div class="card-top">
             <div>
-              <strong>🏦 ${L('Стартовый автокредит 0 ₽', 'Starter Auto Loan 0 ₽')}</strong>
-              <div class="card-sub">${L(`Одноразовая программа: возьмите Б/У Эконом авто сейчас за 0 ₽ (+${loanMarkupPct}%, погашение ${loanTripPct}% от чека поездок).`, `One-time program: get a Used Economy car for 0 ₽ down (+${loanMarkupPct}%, ${loanTripPct}% auto-paid from trip payouts).`)}</div>
+              <strong>🏦 ${L('Стартовый автокредит 0 ₽', 'Starter Auto Loan 0 $')}</strong>
+              <div class="card-sub">${L(`Одноразовая программа: возьмите Б/У Эконом авто сейчас за 0 ₽ (+${loanMarkupPct}%, погашение ${loanTripPct}% от чека поездок).`, `One-time program: get a Used Economy car for 0 $ down (+${loanMarkupPct}%, ${loanTripPct}% auto-paid from trip payouts).`)}</div>
             </div>
             <span class="pill good">${L('Доступен', 'Available')}</span>
           </div>
@@ -3500,8 +3608,8 @@ function buildEmpireHubView() {
             <span class="price-tag">${formatRubles(state.bank.depositBalance)}</span>
           </div>
           <div class="btn-row">
-            <button class="btn" data-action="bank-deposit" data-amt="25000">+25 000 ₽</button>
-            <button class="btn" data-action="bank-deposit" data-amt="100000">+100 000 ₽</button>
+            <button class="btn" data-action="bank-deposit" data-amt="25000">+${formatNumber(25000)} ${getCurrencySymbol()}</button>
+            <button class="btn" data-action="bank-deposit" data-amt="100000">+${formatNumber(100000)} ${getCurrencySymbol()}</button>
             <button class="btn emerald" data-action="bank-withdraw">${L('Снять всё', 'Withdraw All')}</button>
           </div>
         </div>
@@ -3574,8 +3682,7 @@ function buildEmpireHubView() {
     };
   }
 
-  // sub === 'rank'
-  const showIapShop = isPaymentsCatalogAvailable();
+  // sub === 'system' (или legacy 'rank') — Магазин, видео-усиления и система (без топа игроков)
   const iapCards = showIapShop
     ? CONFIG.IAP_PRODUCTS.map((p) => {
         const cat = getCatalogProductInfo(p.id);
@@ -3611,46 +3718,6 @@ function buildEmpireHubView() {
     : '';
 
   const auth = state.runtime.auth;
-  const lb = buildDisplayLeaderboardEntries();
-  const myValuation = calculateParkValuation();
-  const myRankBadge = lb.userRank ? ` · #${lb.userRank}` : '';
-  let lbContentHtml = '';
-  if (lb.loading && !lb.loaded) {
-    lbContentHtml = `<div class="card-sub">${L('Загрузка реального рейтинга Яндекс Игр...', 'Loading Yandex Games leaderboard...')}</div>`;
-  } else if (lb.entries.length > 0) {
-    const lbRows = lb.entries
-      .map((e) => {
-        const rankCls = e.rank <= 3 ? `r${e.rank}` : '';
-        const avatarHtml = e.avatar
-          ? `<img class="lb-avatar" src="${escapeHtml(e.avatar)}" alt="" loading="lazy">`
-          : '';
-        return `
-          <div class="lb-row ${e.isCurrentUser ? 'me' : ''}">
-            <div class="lb-name-wrap">
-              <span class="lb-rank ${rankCls}">#${e.rank}</span>
-              ${avatarHtml}
-              <span>${escapeHtml(e.name)}</span>
-            </div>
-            <b>${formatRubles(e.score)}</b>
-          </div>
-        `;
-      })
-      .join('');
-    lbContentHtml = `<div class="lb-table">${lbRows}</div>`;
-  } else if (lb.available) {
-    lbContentHtml = `<div class="card-sub">${
-      auth.isAuthorized
-        ? L('Ваш результат ещё синхронизируется — нажмите «Обновить» через несколько секунд.', 'Your score is syncing — click Refresh in a moment.')
-        : L('Таблица лидеров пока пуста. Войдите в Яндекс ID, чтобы попасть в топ игроков.', 'The leaderboard is empty. Sign in with Yandex ID to claim a spot.')
-    }</div>`;
-  } else {
-    lbContentHtml = `<div class="card-sub">${
-      auth.sdkAvailable
-        ? L('Рейтинг Яндекс Игр сейчас недоступен. Попробуйте обновить позже.', 'Yandex Games leaderboard is currently unavailable. Try refreshing later.')
-        : L('Топ реальных игроков работает после публикации на Яндекс Играх (таблица park_valuation).', 'The real-player leaderboard goes live on Yandex Games (leaderboard: park_valuation).')
-    }</div>`;
-  }
-
   const displayAuthName = auth.isAuthorized
     ? auth.playerName
     : auth.sdkAvailable
@@ -3666,22 +3733,10 @@ function buildEmpireHubView() {
       : L('Прогресс сохраняется локально в этом браузере.', 'Progress is saved locally in this browser.');
 
   return {
-    icon: 'trophy',
-    title: showIapShop ? L('Рейтинг, Магазин и Система', 'Leaderboard, Store & System') : L('Рейтинг и Система', 'Leaderboard & System'),
+    icon: showIapShop ? 'diamond' : 'settings',
+    title: showIapShop ? L('Магазин и Система', 'Store & System') : L('Система и Профиль', 'System & Profile'),
     tabsHtml,
     bodyHtml: `
-      <div class="game-card accent">
-        <div class="card-top">
-          <div>
-            <strong>${svgIcon('trophy', 15)} ${L('Топ реальных игроков', 'Real Players Leaderboard')}</strong>
-            <div class="card-sub">${L('Ваша оценка парка:', 'Your valuation:')} <b>${formatRubles(myValuation)}</b>${myRankBadge}</div>
-          </div>
-          <button class="btn ghost" data-action="refresh-lb">${lb.loading ? '...' : L('Обновить', 'Refresh')}</button>
-        </div>
-        ${lbContentHtml}
-        ${!auth.isAuthorized && auth.sdkAvailable ? `<button class="btn amber full" style="margin-top:8px;" data-action="yandex-login">${L('Войти в Яндекс ID для участия в рейтинге', 'Sign In with Yandex ID to Rank')}</button>` : ''}
-      </div>
-
       <div class="btn-row">
         <button class="btn emerald" style="flex:1" data-action="ad-boost-rev">${svgIcon('video', 14)} <span>${L('×2 выручка (Видео)', '2x Revenue (Ad)')}</span></button>
         <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>${L('Ремонт авто (Видео)', 'Instant Fix (Ad)')}</span></button>
@@ -3786,9 +3841,9 @@ function buildOrdersHubView() {
     title: `${L('Полный эфир заказов', 'Live Order Queue')} (${state.orders.length}/${getMaxOrderQueueSize()})`,
     tabsHtml: '',
     bodyHtml: `
-      ${autoCardHtml}
-      ${activeHtml ? `<strong>${L('В пути', 'Active Rides')}</strong><div class="cards-stack">${activeHtml}</div>` : ''}
       <div class="cards-stack">${queueHtml || `<div class="card-sub">${L('Новые заказы поступают каждые несколько секунд...', 'Incoming calls arriving shortly...')}</div>`}</div>
+      ${activeHtml ? `<strong>${L('В пути', 'Active Rides')}</strong><div class="cards-stack">${activeHtml}</div>` : ''}
+      ${autoCardHtml}
     `
   };
 }
@@ -3964,7 +4019,7 @@ export function renderSideConsole() {
     lastConsoleHeadHtml = headHtml;
     headEl.innerHTML = headHtml;
   }
-  if (tabsHtml !== lastConsoleTabsHtml) {
+  if (tabSwitched || tabsHtml !== lastConsoleTabsHtml) {
     lastConsoleTabsHtml = tabsHtml;
     tabsSlot.innerHTML = tabsHtml;
   }
@@ -3979,7 +4034,7 @@ export function renderSideConsole() {
 async function refreshLeaderboard() {
   if (cachedLeaderboard.loading) return;
   cachedLeaderboard = { ...cachedLeaderboard, loading: true };
-  if (getState().runtime.activeModal === 'empire') renderSideConsole();
+  if (getState().runtime.leaderboardOpen) renderLeaderboardOverlay();
 
   if (getState().runtime.auth?.isAuthorized) {
     await submitParkValuationLeaderboard(calculateParkValuation(), { force: true });
@@ -3993,7 +4048,7 @@ async function refreshLeaderboard() {
     entries: data.entries || [],
     userRank: data.userRank || null
   };
-  if (getState().runtime.activeModal === 'empire') renderSideConsole();
+  if (getState().runtime.leaderboardOpen) renderLeaderboardOverlay();
 }
 
 function handleQuestCardShortcut() {
@@ -4188,6 +4243,11 @@ function setupUiEvents() {
       setSettingsOpen(false);
       return;
     }
+    if (e.target?.id === 'leaderboard-overlay' && getState().runtime.leaderboardOpen) {
+      playSfx('click');
+      setLeaderboardOpen(false);
+      return;
+    }
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const action = el.getAttribute('data-action');
@@ -4198,9 +4258,10 @@ function setupUiEvents() {
         setDaySummaryReport(null);
         setPauseReason('dayReport', false);
         saveGame({ flushCloud: false });
+        submitParkValuationLeaderboard(calculateParkValuation(), { force: true }).catch(() => {});
         renderDaySummaryOverlay();
         renderHudAll();
-        tryShowInterstitialAd();
+        tryShowInterstitialAd({ trigger: 'day_summary' });
         break;
       case 'open-waybill':
         openWaybillModal(el.getAttribute('data-id'));
@@ -4312,7 +4373,6 @@ function setupUiEvents() {
           tryShowInterstitialAd();
         } else {
           setActiveModal(hub, sub);
-          if (hub === 'empire') refreshLeaderboard();
         }
         break;
       }
@@ -4334,7 +4394,6 @@ function setupUiEvents() {
       case 'hub-subtab':
         playSfx('click');
         setActiveModal(el.getAttribute('data-hub'), el.getAttribute('data-sub'));
-        if (el.getAttribute('data-sub') === 'rank') refreshLeaderboard();
         break;
       case 'quest-card-click':
         handleQuestCardShortcut();
@@ -4365,11 +4424,22 @@ function setupUiEvents() {
       }
       case 'open-settings':
         playSfx('click');
+        if (getState().runtime.leaderboardOpen) setLeaderboardOpen(false);
         setSettingsOpen(true);
         break;
       case 'close-settings':
         playSfx('click');
         setSettingsOpen(false);
+        break;
+      case 'open-leaderboard':
+        playSfx('click');
+        if (getState().runtime.settingsOpen) setSettingsOpen(false);
+        setLeaderboardOpen(true);
+        refreshLeaderboard();
+        break;
+      case 'close-leaderboard':
+        playSfx('click');
+        setLeaderboardOpen(false);
         break;
       case 'toggle-mute':
         updateSettings({ soundEnabled: !getState().settings.soundEnabled });
@@ -4471,7 +4541,7 @@ function setupUiEvents() {
         if (!res.ok) showToast(res.reason, 'warn');
         else {
           const total = res.autoLoan?.totalToRepay || 0;
-          showToast(L(`Авто оформлено в кредит 0 ₽ (к выплате ${formatRubles(total)})`, `Car financed 0 ₽ down (${formatRubles(total)} total)`), 'good');
+          showToast(L(`Авто оформлено в кредит 0 ₽ (к выплате ${formatRubles(total)})`, `Car financed 0 $ down (${formatRubles(total)} total)`), 'good');
         }
         consoleDirty = true;
         hudDirty = true;
@@ -4769,6 +4839,7 @@ function setupUiEvents() {
       case 'buy-iap': {
         const res = await buyIapProduct(el.getAttribute('data-id'));
         if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        else syncStickyBanner();
         consoleDirty = true;
         break;
       }
@@ -4915,6 +4986,7 @@ function setupUiEvents() {
         renderHudAll();
         renderSideConsole();
         renderSettingsOverlay();
+        renderLeaderboardOverlay();
         renderDaySummaryOverlay();
         renderWaybillOverlay();
         renderTutorialOverlay();
@@ -4930,6 +5002,8 @@ function setupUiEvents() {
           openParkNamingModal('starter', getState().activeCityId);
         } else if (!getState().tutorialCompleted) {
           setTutorialOpen(true, 0);
+        } else {
+          tryShowMenuStartFallbackAd();
         }
         break;
       }
@@ -4949,6 +5023,7 @@ function setupUiEvents() {
         }
         setMainMenuOpen(false, { hasSave: false });
         openParkNamingModal('starter', getState().activeCityId);
+        tryShowMenuStartFallbackAd();
         break;
       }
       case 'menu-open-news':
@@ -5028,7 +5103,7 @@ function setupUiEvents() {
       const rateEl = document.getElementById(`lbl-rate-${clsId}`);
       if (rateEl) {
         const effRate = Math.round(CONFIG.ORDERS.CLASSES[clsId].baseFarePerKm * getCityFareScale() * (1 + val / 100));
-        rateEl.textContent = `${effRate} ₽/${L('км', 'km')}`;
+        rateEl.textContent = `${effRate} ${getCurrencySymbol()}/${L('км', 'km')}`;
       }
       const offEl = document.getElementById(`lbl-off-${clsId}`);
       if (offEl) {
@@ -5226,9 +5301,21 @@ export function initUi() {
     renderHudAll();
   });
 
+  subscribe('leaderboard_modal_changed', () => {
+    renderLeaderboardOverlay();
+    renderTopNotifications();
+    renderHudAll();
+  });
+
+  subscribe('auth_changed', () => {
+    renderLeaderboardOverlay();
+    consoleDirty = true;
+  });
+
   subscribe('main_menu_changed', () => {
     renderMainMenuOverlay();
     renderSettingsOverlay();
+    renderLeaderboardOverlay();
     renderTopNotifications();
     renderHudAll();
   });
@@ -5236,6 +5323,7 @@ export function initUi() {
   subscribe('state_hydrated', () => {
     renderMainMenuOverlay();
     renderSettingsOverlay();
+    renderLeaderboardOverlay();
     renderHudAll();
   });
 
@@ -5254,12 +5342,15 @@ export function initUi() {
   });
 
   window.addEventListener('resize', syncHudBannerTopOffset);
+  window.addEventListener('orientationchange', scheduleHudOffsetSync);
+  window.visualViewport?.addEventListener('resize', scheduleHudOffsetSync);
 
   onLangChange(() => {
     renderHudAll();
     renderSideConsole();
     renderMainMenuOverlay();
     renderSettingsOverlay();
+    renderLeaderboardOverlay();
     renderDaySummaryOverlay();
     renderWaybillOverlay();
     renderZeroMoneyOverlay();
@@ -5271,6 +5362,7 @@ export function initUi() {
   renderSideConsole();
   renderMainMenuOverlay();
   renderSettingsOverlay();
+  renderLeaderboardOverlay();
   renderDaySummaryOverlay();
   renderWaybillOverlay();
   renderZeroMoneyOverlay();

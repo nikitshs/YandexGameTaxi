@@ -5800,7 +5800,7 @@ function renderSceneDomMarkers(state = getState()) {
       Math.round(sy - p * 38),
       'static',
       () => {
-        const cleanText = String(fb.text || '').replace(/[^\p{L}\p{N}\s+−•★%₽.,:!()\[\]-]/gu, '').trim();
+        const cleanText = String(fb.text || '').replace(/[^\p{L}\p{N}\s+−•★%₽$.,:!()\[\]-]/gu, '').trim();
         const badgeHtml = fb.priceBadge
           ? `<div class="price-verdict-pill ${fb.priceBadge.kind}">${escapeMarkerHtml(fb.priceBadge.label)}</div>`
           : '';
