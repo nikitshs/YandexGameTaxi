@@ -6,7 +6,7 @@ export const CONFIG = Object.freeze({
   SAVE_VERSION: 4,
   STORAGE_KEY: 'taxi_park_tycoon_save_v3',
   LEGACY_STORAGE_KEY: 'taxi_park_tycoon_save_v2',
-  LEADERBOARD_NAME: 'park_valuation',
+  LEADERBOARD_NAME: 'parkValuation',
 
   DEV_CHEATS: Object.freeze({
     ENABLED: false,
