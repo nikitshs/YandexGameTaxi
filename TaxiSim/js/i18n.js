@@ -21,6 +21,11 @@ export function syncDocumentLangMeta(lang = currentLang) {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = lang;
     document.title = lang === 'en' ? 'Taxi Park Tycoon 3D' : 'Симулятор таксопарка 3D';
+    const iconHref = lang === 'en' ? './assets/favicon_en.png' : './assets/favicon_ru.png';
+    const fav = document.getElementById('app-favicon');
+    if (fav) fav.setAttribute('href', iconHref);
+    const apple = document.getElementById('app-apple-icon');
+    if (apple) apple.setAttribute('href', iconHref);
   }
 }
 

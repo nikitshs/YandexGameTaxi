@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Taxi Park Tycoon 3D</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121316'/%3E%3Crect x='8' y='24' width='48' height='18' rx='5' fill='%23ffb800'/%3E%3Crect x='22' y='16' width='20' height='8' rx='3' fill='%23ffb800'/%3E%3C/svg%3E">
+  <link id="app-favicon" rel="icon" type="image/png" href="./assets/favicon_ru.png">
+  <link id="app-apple-icon" rel="apple-touch-icon" sizes="180x180" href="./assets/favicon_ru.png">
   <link rel="stylesheet" href="./css/style.css">
   <script src="/sdk.js" onerror="void 0"></script>
 </head>
@@ -24,7 +25,13 @@
   <script>
     (function () {
       var l = (navigator.language || '').toLowerCase();
-      if (/^(ru|be|kk|uk)\b/.test(l)) {
+      var isRu = /^(ru|be|kk|uk)\b/.test(l);
+      var iconHref = isRu ? './assets/favicon_ru.png' : './assets/favicon_en.png';
+      var fav = document.getElementById('app-favicon');
+      if (fav) fav.setAttribute('href', iconHref);
+      var apple = document.getElementById('app-apple-icon');
+      if (apple) apple.setAttribute('href', iconHref);
+      if (isRu) {
         document.documentElement.lang = 'ru';
         document.title = 'Симулятор таксопарка 3D';
         var t = document.getElementById('boot-title');
