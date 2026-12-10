@@ -317,7 +317,6 @@ export function syncStickyBanner() {
     loadingReadySent &&
     !state.purchases?.noAds &&
     !rt.mainMenuOpen &&
-    !rt.activeMiniGame &&
     !rt.settingsOpen &&
     !rt.leaderboardOpen &&
     !rt.namingModalMode &&
@@ -357,7 +356,6 @@ export async function initYandexSdk() {
       syncStickyBanner();
     });
     subscribe('main_menu_changed', syncStickyBanner);
-    subscribe('minigame_changed', syncStickyBanner);
     subscribe('settings_modal_changed', syncStickyBanner);
     subscribe('leaderboard_modal_changed', syncStickyBanner);
     subscribe('day_summary_changed', syncStickyBanner);

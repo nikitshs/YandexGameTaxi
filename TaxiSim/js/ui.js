@@ -1397,7 +1397,7 @@ function buildLeaderboardContentHtml() {
   return `<div class="card-sub">${
     auth.sdkAvailable
       ? L('Рейтинг Яндекс Игр сейчас недоступен. Попробуйте обновить позже.', 'Yandex Games leaderboard is currently unavailable. Try refreshing later.')
-      : L('Топ реальных игроков работает после публикации на Яндекс Играх (таблица park_valuation).', 'The real-player leaderboard goes live on Yandex Games (leaderboard: park_valuation).')
+      : L(`Топ реальных игроков работает после публикации на Яндекс Играх (таблица ${CONFIG.LEADERBOARD_NAME}).`, `The real-player leaderboard goes live on Yandex Games (leaderboard: ${CONFIG.LEADERBOARD_NAME}).`)
   }</div>`;
 }
 
