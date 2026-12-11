@@ -158,38 +158,50 @@ function updatePaymentsDiagnostics(status, error = '', extra = {}) {
 }
 
 async function runPaymentsInitOnce() {
-  if (!ysdk || typeof ysdk.getPayments !== 'function') {
-    payments = null;
-    catalogMap = Object.create(null);
-    catalogLoaded = false;
-    updatePaymentsDiagnostics('no_sdk');
+  const finalize = (ok) => {
+    paymentsLoading = false;
+    paymentsInitPromise = null;
     emitEvent('payments_changed', {
       available: isPaymentsCatalogAvailable(),
       loading: false,
       diagnostics: paymentsDiagnostics
     });
-    return false;
+    return ok;
+  };
+
+  if (!ysdk || (typeof ysdk.getPayments !== 'function' && !ysdk.payments)) {
+    payments = null;
+    catalogMap = Object.create(null);
+    catalogLoaded = false;
+    updatePaymentsDiagnostics('no_sdk');
+    return finalize(false);
   }
 
   let lastErr = '';
   try {
-    let nextPayments = await withTimeout(
-      Promise.resolve(ysdk.getPayments({ signed: false })).catch((err) => {
-        lastErr = err?.message || err?.code || String(err || '');
-        return null;
-      }),
-      12000,
-      null
-    );
-    if (!nextPayments) {
+    let nextPayments = null;
+    if (typeof ysdk.getPayments === 'function') {
       nextPayments = await withTimeout(
-        Promise.resolve(ysdk.getPayments()).catch((err) => {
-          if (!lastErr) lastErr = err?.message || err?.code || String(err || '');
+        Promise.resolve().then(() => ysdk.getPayments({ signed: false })).catch((err) => {
+          lastErr = err?.message || err?.code || String(err || '');
           return null;
         }),
         12000,
         null
       );
+      if (!nextPayments) {
+        nextPayments = await withTimeout(
+          Promise.resolve().then(() => ysdk.getPayments()).catch((err) => {
+            if (!lastErr) lastErr = err?.message || err?.code || String(err || '');
+            return null;
+          }),
+          12000,
+          null
+        );
+      }
+    }
+    if (!nextPayments && ysdk.payments) {
+      nextPayments = ysdk.payments;
     }
 
     payments = nextPayments;
@@ -201,16 +213,11 @@ async function runPaymentsInitOnce() {
       console.warn('[TaxiSim IAP]', paymentsDiagnostics.status, paymentsDiagnostics.error, {
         isAuthorized: paymentsDiagnostics.isAuthorized
       });
-      emitEvent('payments_changed', {
-        available: isPaymentsCatalogAvailable(),
-        loading: false,
-        diagnostics: paymentsDiagnostics
-      });
-      return false;
+      return finalize(false);
     }
 
     const catalog = await withTimeout(
-      Promise.resolve(payments.getCatalog()).catch((err) => {
+      Promise.resolve().then(() => payments.getCatalog()).catch((err) => {
         lastErr = err?.message || err?.code || String(err || '');
         return null;
       }),
@@ -218,9 +225,13 @@ async function runPaymentsInitOnce() {
       null
     );
 
+    const rawList = Array.isArray(catalog)
+      ? catalog
+      : (Array.isArray(catalog?.products) ? catalog.products : null);
+
     const catalogIds = [];
-    if (Array.isArray(catalog)) {
-      for (const item of catalog) {
+    if (rawList) {
+      for (const item of rawList) {
         const cleanId = item?.id ? String(item.id).trim() : '';
         if (!cleanId) continue;
         catalogIds.push(cleanId);
@@ -246,7 +257,7 @@ async function runPaymentsInitOnce() {
 
     if (catalogLoaded) {
       updatePaymentsDiagnostics('ready', '', { catalogIds, matchedIds });
-    } else if (catalog === null) {
+    } else if (rawList === null) {
       updatePaymentsDiagnostics('error', lastErr || 'getCatalog failed or timed out', { catalogIds, matchedIds });
     } else if (catalogIds.length === 0) {
       updatePaymentsDiagnostics('empty_catalog', lastErr, { catalogIds, matchedIds });
@@ -261,16 +272,11 @@ async function runPaymentsInitOnce() {
       });
     }
 
-    emitEvent('payments_changed', {
-      available: isPaymentsCatalogAvailable(),
-      loading: false,
-      diagnostics: paymentsDiagnostics
-    });
-
+    const ok = finalize(catalogLoaded);
     if (lastPendingGrantCallback) {
-      await reconcilePendingYandexPurchases(lastPendingGrantCallback);
+      reconcilePendingYandexPurchases(lastPendingGrantCallback).catch(() => {});
     }
-    return catalogLoaded;
+    return ok;
   } catch (err) {
     payments = null;
     catalogMap = Object.create(null);
@@ -279,17 +285,12 @@ async function runPaymentsInitOnce() {
     console.warn('[TaxiSim IAP]', paymentsDiagnostics.status, paymentsDiagnostics.error, {
       isAuthorized: paymentsDiagnostics.isAuthorized
     });
-    emitEvent('payments_changed', {
-      available: isPaymentsCatalogAvailable(),
-      loading: false,
-      diagnostics: paymentsDiagnostics
-    });
-    return false;
+    return finalize(false);
   }
 }
 
 export function ensurePaymentsCatalogLoaded({ force = false } = {}) {
-  if (!ysdk || typeof ysdk.getPayments !== 'function') return Promise.resolve(false);
+  if (!ysdk || (typeof ysdk.getPayments !== 'function' && !ysdk.payments)) return Promise.resolve(false);
   if (!force && payments && catalogLoaded) return Promise.resolve(true);
   if (paymentsInitPromise) return paymentsInitPromise;
   if (!force && lastPaymentsAttemptTs > 0 && Date.now() - lastPaymentsAttemptTs < 4000) {
@@ -558,6 +559,9 @@ export function notifyLoadingReady() {
   }
   syncGameplayApi();
   syncStickyBanner();
+  if (ysdk && !catalogLoaded && !paymentsLoading) {
+    ensurePaymentsCatalogLoaded({ force: true }).catch(() => {});
+  }
 }
 
 export async function initYandexSdk() {

@@ -310,6 +310,28 @@ input:focus-visible {
   color: var(--amber-primary);
   letter-spacing: 0.01em;
 }
+.hud-cash-plus-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--amber-bright);
+  background: var(--amber-primary);
+  color: var(--text-on-amber);
+  font-weight: 900;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.hud-cash-plus-btn:hover {
+  filter: brightness(1.1);
+  transform: scale(1.06);
+}
 
 .meter-mult {
   font-size: 11px;
@@ -4266,6 +4288,11 @@ body.touch-device .subtab-btn,
 body.touch-device .gear-btn,
 body.touch-device .icon-ctrl-btn {
   min-height: 40px;
+}
+body.touch-device .hud-cash-plus-btn {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
 }
 @media (max-width: 860px) {
   body.touch-device .dispatch-feed .radio-order-item .btn {

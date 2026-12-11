@@ -226,7 +226,7 @@ import {
   fetchParkLeaderboardEntries,
   submitParkValuationLeaderboard,
   isPaymentsCatalogAvailable,
-  isPaymentsCatalogLoading,
+  getPaymentsDiagnostics,
   ensurePaymentsCatalogLoaded,
   getCatalogProductInfo,
   getProductPriceLabel,
@@ -1667,6 +1667,7 @@ export function renderHudAll() {
       setHtmlIfChanged(moneySlot, 'pod_money', `
         ${svgIcon('wallet', 17)}
         <span class="meter-money">${state.runtime?.infiniteMoney ? `∞ ${getCurrencySymbol()}` : formatRubles(state.money)}</span>
+        ${isPaymentsCatalogAvailable() ? `<button class="hud-cash-plus-btn" data-action="open-hub" data-hub="empire" data-sub="system" title="${L('Пополнить баланс (Магазин)', 'Top up balance (Store)')}" aria-label="${L('Магазин', 'Store')}">+</button>` : ''}
         ${cheatBadgeHtml}
         ${multHtml}
         ${discHtml}
@@ -3601,6 +3602,7 @@ function buildEmpireHubView() {
             <span>${bankCashCd > 0 ? `${L('Следующая выплата через', 'Available again in')} ${bankCdLabel}` : `${L('Смотреть видео и получить', 'Watch Ad & Claim')} +${formatRubles(bankCashGrant)}`}</span>
           </button>
         </div>
+        ${showIapShop ? `<button class="btn amber full" data-action="hub-subtab" data-hub="empire" data-sub="system">${svgIcon('diamond', 15)} <span>${L('Магазин валюты (пакеты до 100 млн)', 'Currency Store (packs up to 100M)')}</span></button>` : ''}
         ${autoLoanCardHtml}
         <div class="game-card accent">
           <div class="card-top">
@@ -3735,10 +3737,27 @@ function buildEmpireHubView() {
     : '';
 
   const auth = state.runtime.auth;
-  const iapLoadingCardHtml =
-    auth.sdkAvailable && !showIapShop && isPaymentsCatalogLoading()
-      ? `<div class="game-card"><div class="card-sub">${L('Загрузка магазина Яндекс Игр…', 'Loading Yandex Games store…')}</div></div>`
-      : '';
+  let iapDiagCardHtml = '';
+  if (!showIapShop) {
+    let showDiag = false;
+    try {
+      showDiag = new URLSearchParams(window.location.search).get('iapDiag') === '1';
+    } catch {}
+    if (showDiag) {
+      const diag = getPaymentsDiagnostics();
+      iapDiagCardHtml = `
+        <div class="game-card">
+          <div class="card-top">
+            <div>
+              <strong>IAP diag: ${escapeHtml(diag.status)}</strong>
+              <div class="card-sub">auth=${diag.isAuthorized ? '1' : '0'} · catalogIds=[${escapeHtml(diag.catalogIds.join(', '))}]${diag.error ? ` · ${escapeHtml(diag.error)}` : ''}</div>
+            </div>
+            <button class="btn ghost" data-action="retry-iap-catalog">${L('Повторить', 'Retry')}</button>
+          </div>
+        </div>
+      `;
+    }
+  }
   const displayAuthName = auth.isAuthorized
     ? auth.playerName
     : auth.sdkAvailable
@@ -3758,12 +3777,12 @@ function buildEmpireHubView() {
     title: showIapShop ? L('Магазин и Система', 'Store & System') : L('Система и Профиль', 'System & Profile'),
     tabsHtml,
     bodyHtml: `
+      ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : iapDiagCardHtml}
+
       <div class="btn-row">
         <button class="btn emerald" style="flex:1" data-action="ad-boost-rev">${svgIcon('video', 14)} <span>${L('×2 выручка (Видео)', '2x Revenue (Ad)')}</span></button>
         <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>${L('Ремонт авто (Видео)', 'Instant Fix (Ad)')}</span></button>
       </div>
-
-      ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : iapLoadingCardHtml}
 
       <div class="game-card">
         <div class="card-top">
@@ -5004,7 +5023,12 @@ function setupUiEvents() {
         if (!res.ok && res.reason) showToast(res.reason, 'warn');
         else if (res.ok) showToast(L('Яндекс ID подключён', 'Yandex ID connected'), 'good');
         consoleDirty = true;
+        renderHudAll();
         renderSideConsole();
+        break;
+      }
+      case 'retry-iap-catalog': {
+        ensurePaymentsCatalogLoaded({ force: true }).catch(() => {});
         break;
       }
       case 'manual-save':
@@ -5373,6 +5397,7 @@ export function initUi() {
   subscribe('bank_changed', markDirty);
   subscribe('payments_changed', () => {
     consoleDirty = true;
+    renderHudAll();
     renderSideConsole();
   });
 
