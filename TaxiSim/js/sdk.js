@@ -5,6 +5,7 @@ import { CONFIG } from './config.js';
 import {
   getState,
   subscribe,
+  emitEvent,
   setPauseReason,
   setLastInterstitialTimestamp,
   setAuthRuntimeState
@@ -23,6 +24,18 @@ let lastLeaderboardSubmitTs = 0;
 let authSuccessCallback = null;
 let catalogMap = Object.create(null);
 let catalogLoaded = false;
+let paymentsInitPromise = null;
+let paymentsLoading = false;
+let lastPaymentsAttemptTs = 0;
+let lastPendingGrantCallback = null;
+let paymentsDiagnostics = {
+  status: 'idle',
+  error: '',
+  catalogIds: [],
+  matchedIds: [],
+  isAuthorized: false,
+  updatedAt: 0
+};
 let adInFlight = false;
 let startupAdAttempted = false;
 let startupAdWasShown = false;
@@ -133,40 +146,177 @@ function isDebugIapEnabled() {
   }
 }
 
-async function initPaymentsAndCatalog() {
-  if (!ysdk || typeof ysdk.getPayments !== 'function') return;
-  try {
-    payments = await withTimeout(ysdk.getPayments({ signed: false }), 2500, null);
-    catalogMap = Object.create(null);
-    catalogLoaded = false;
-    if (payments && typeof payments.getCatalog === 'function') {
-      const catalog = await withTimeout(payments.getCatalog(), 2500, null);
-      if (Array.isArray(catalog)) {
-        for (const item of catalog) {
-          if (!item?.id) continue;
-          let currencyIcon = '';
-          try {
-            currencyIcon = item.getPriceCurrencyImage?.('small') || item.getPriceCurrencyImage?.('svg') || '';
-          } catch {}
-          catalogMap[item.id] = {
-            id: item.id,
-            price: item.price || '',
-            priceValue: item.priceValue ?? '',
-            priceCurrencyCode: item.priceCurrencyCode || '',
-            currencyIcon,
-            imageURI: item.imageURI || '',
-            title: item.title || '',
-            description: item.description || ''
-          };
-        }
-        catalogLoaded = Object.keys(catalogMap).length > 0;
-      }
-    }
-  } catch {
+function updatePaymentsDiagnostics(status, error = '', extra = {}) {
+  paymentsDiagnostics = {
+    status,
+    error: error ? String(error) : '',
+    catalogIds: Array.isArray(extra.catalogIds) ? extra.catalogIds : [],
+    matchedIds: Array.isArray(extra.matchedIds) ? extra.matchedIds : [],
+    isAuthorized: isYandexAuthorized(),
+    updatedAt: Date.now()
+  };
+}
+
+async function runPaymentsInitOnce() {
+  if (!ysdk || typeof ysdk.getPayments !== 'function') {
     payments = null;
     catalogMap = Object.create(null);
     catalogLoaded = false;
+    updatePaymentsDiagnostics('no_sdk');
+    emitEvent('payments_changed', {
+      available: isPaymentsCatalogAvailable(),
+      loading: false,
+      diagnostics: paymentsDiagnostics
+    });
+    return false;
   }
+
+  let lastErr = '';
+  try {
+    let nextPayments = await withTimeout(
+      Promise.resolve(ysdk.getPayments({ signed: false })).catch((err) => {
+        lastErr = err?.message || err?.code || String(err || '');
+        return null;
+      }),
+      12000,
+      null
+    );
+    if (!nextPayments) {
+      nextPayments = await withTimeout(
+        Promise.resolve(ysdk.getPayments()).catch((err) => {
+          if (!lastErr) lastErr = err?.message || err?.code || String(err || '');
+          return null;
+        }),
+        12000,
+        null
+      );
+    }
+
+    payments = nextPayments;
+    catalogMap = Object.create(null);
+    catalogLoaded = false;
+
+    if (!payments || typeof payments.getCatalog !== 'function') {
+      updatePaymentsDiagnostics('payments_unavailable', lastErr || 'getPayments returned null');
+      console.warn('[TaxiSim IAP]', paymentsDiagnostics.status, paymentsDiagnostics.error, {
+        isAuthorized: paymentsDiagnostics.isAuthorized
+      });
+      emitEvent('payments_changed', {
+        available: isPaymentsCatalogAvailable(),
+        loading: false,
+        diagnostics: paymentsDiagnostics
+      });
+      return false;
+    }
+
+    const catalog = await withTimeout(
+      Promise.resolve(payments.getCatalog()).catch((err) => {
+        lastErr = err?.message || err?.code || String(err || '');
+        return null;
+      }),
+      12000,
+      null
+    );
+
+    const catalogIds = [];
+    if (Array.isArray(catalog)) {
+      for (const item of catalog) {
+        const cleanId = item?.id ? String(item.id).trim() : '';
+        if (!cleanId) continue;
+        catalogIds.push(cleanId);
+        let currencyIcon = '';
+        try {
+          currencyIcon = item.getPriceCurrencyImage?.('small') || item.getPriceCurrencyImage?.('svg') || '';
+        } catch {}
+        catalogMap[cleanId] = {
+          id: cleanId,
+          price: item.price || '',
+          priceValue: item.priceValue ?? '',
+          priceCurrencyCode: item.priceCurrencyCode || '',
+          currencyIcon,
+          imageURI: item.imageURI || '',
+          title: item.title || '',
+          description: item.description || ''
+        };
+      }
+    }
+
+    const matchedIds = CONFIG.IAP_PRODUCTS.filter((p) => Boolean(catalogMap[p.id])).map((p) => p.id);
+    catalogLoaded = matchedIds.length > 0;
+
+    if (catalogLoaded) {
+      updatePaymentsDiagnostics('ready', '', { catalogIds, matchedIds });
+    } else if (catalog === null) {
+      updatePaymentsDiagnostics('error', lastErr || 'getCatalog failed or timed out', { catalogIds, matchedIds });
+    } else if (catalogIds.length === 0) {
+      updatePaymentsDiagnostics('empty_catalog', lastErr, { catalogIds, matchedIds });
+    } else {
+      updatePaymentsDiagnostics('id_mismatch', 'Catalog IDs do not match CONFIG.IAP_PRODUCTS', { catalogIds, matchedIds });
+    }
+
+    if (!catalogLoaded) {
+      console.warn('[TaxiSim IAP]', paymentsDiagnostics.status, paymentsDiagnostics.error || '', {
+        catalogIds,
+        isAuthorized: paymentsDiagnostics.isAuthorized
+      });
+    }
+
+    emitEvent('payments_changed', {
+      available: isPaymentsCatalogAvailable(),
+      loading: false,
+      diagnostics: paymentsDiagnostics
+    });
+
+    if (lastPendingGrantCallback) {
+      await reconcilePendingYandexPurchases(lastPendingGrantCallback);
+    }
+    return catalogLoaded;
+  } catch (err) {
+    payments = null;
+    catalogMap = Object.create(null);
+    catalogLoaded = false;
+    updatePaymentsDiagnostics('error', err?.message || err?.code || String(err || 'unknown error'));
+    console.warn('[TaxiSim IAP]', paymentsDiagnostics.status, paymentsDiagnostics.error, {
+      isAuthorized: paymentsDiagnostics.isAuthorized
+    });
+    emitEvent('payments_changed', {
+      available: isPaymentsCatalogAvailable(),
+      loading: false,
+      diagnostics: paymentsDiagnostics
+    });
+    return false;
+  }
+}
+
+export function ensurePaymentsCatalogLoaded({ force = false } = {}) {
+  if (!ysdk || typeof ysdk.getPayments !== 'function') return Promise.resolve(false);
+  if (!force && payments && catalogLoaded) return Promise.resolve(true);
+  if (paymentsInitPromise) return paymentsInitPromise;
+  if (!force && lastPaymentsAttemptTs > 0 && Date.now() - lastPaymentsAttemptTs < 4000) {
+    return Promise.resolve(false);
+  }
+
+  paymentsLoading = true;
+  lastPaymentsAttemptTs = Date.now();
+  emitEvent('payments_changed', {
+    available: isPaymentsCatalogAvailable(),
+    loading: true,
+    diagnostics: paymentsDiagnostics
+  });
+
+  paymentsInitPromise = runPaymentsInitOnce().finally(() => {
+    paymentsInitPromise = null;
+    paymentsLoading = false;
+  });
+  return paymentsInitPromise;
+}
+
+export function isPaymentsCatalogLoading() {
+  return Boolean(paymentsLoading);
+}
+
+export function getPaymentsDiagnostics() {
+  return { ...paymentsDiagnostics };
 }
 
 export function isPaymentsCatalogAvailable() {
@@ -204,6 +354,7 @@ export async function consumeYandexPurchase(purchaseToken) {
 }
 
 export async function reconcilePendingYandexPurchases(onGrantCallback) {
+  if (typeof onGrantCallback === 'function') lastPendingGrantCallback = onGrantCallback;
   if (!payments || typeof payments.getPurchases !== 'function') return;
   try {
     const purchases = await withTimeout(payments.getPurchases(), 2500, null);
@@ -384,31 +535,18 @@ export function syncGameplayApi() {
 }
 
 export function syncStickyBanner() {
-  if (!ysdk?.adv) return;
-  const state = getState();
-  const rt = state.runtime || {};
-  const shouldShow = Boolean(
-    loadingReadySent &&
-    !state.purchases?.noAds &&
-    !rt.mainMenuOpen &&
-    !rt.settingsOpen &&
-    !rt.leaderboardOpen &&
-    !rt.namingModalMode &&
-    !rt.tutorialOpen &&
-    !rt.daySummaryReport &&
-    !rt.pendingWaybillId &&
-    !rt.pendingZeroMoneyOffer &&
-    !rt.pauseReasons?.ad &&
-    !rt.pauseReasons?.authDialog &&
-    !adInFlight
-  );
-
-  if (shouldShow && !stickyBannerVisible && typeof ysdk.adv.showBannerAdv === 'function') {
+  if (!ysdk?.adv || !loadingReadySent) return;
+  const noAds = Boolean(getState().purchases?.noAds);
+  if (noAds) {
+    if (stickyBannerVisible && typeof ysdk.adv.hideBannerAdv === 'function') {
+      stickyBannerVisible = false;
+      try { Promise.resolve(ysdk.adv.hideBannerAdv()).catch(() => {}); } catch {}
+    }
+    return;
+  }
+  if (!stickyBannerVisible && typeof ysdk.adv.showBannerAdv === 'function') {
     stickyBannerVisible = true;
     try { Promise.resolve(ysdk.adv.showBannerAdv()).catch(() => {}); } catch {}
-  } else if (!shouldShow && stickyBannerVisible && typeof ysdk.adv.hideBannerAdv === 'function') {
-    stickyBannerVisible = false;
-    try { Promise.resolve(ysdk.adv.hideBannerAdv()).catch(() => {}); } catch {}
   }
 }
 
@@ -427,14 +565,15 @@ export async function initYandexSdk() {
     sdkListenersBound = true;
     subscribe('pause_changed', () => {
       syncGameplayApi();
-      syncStickyBanner();
     });
-    subscribe('main_menu_changed', syncStickyBanner);
-    subscribe('settings_modal_changed', syncStickyBanner);
-    subscribe('leaderboard_modal_changed', syncStickyBanner);
-    subscribe('day_summary_changed', syncStickyBanner);
   }
 
+  payments = null;
+  catalogMap = Object.create(null);
+  catalogLoaded = false;
+  paymentsInitPromise = null;
+  paymentsLoading = false;
+  lastPaymentsAttemptTs = 0;
   adInFlight = false;
   startupAdAttempted = false;
   startupAdWasShown = false;
@@ -494,6 +633,7 @@ export async function initYandexSdk() {
           const nowAuth = await refreshPlayerInstance({ requestProfileScopes: false });
           setPauseReason('authDialog', false);
           syncAudioMuteState();
+          await ensurePaymentsCatalogLoaded({ force: true });
           if (!wasAuth && nowAuth && typeof authSuccessCallback === 'function') {
             await authSuccessCallback();
           }
@@ -502,7 +642,8 @@ export async function initYandexSdk() {
     }
 
     await refreshPlayerInstance({ requestProfileScopes: false });
-    await initPaymentsAndCatalog();
+    const pInit = ensurePaymentsCatalogLoaded({ force: true });
+    await withTimeout(pInit, 2500, null);
     return true;
   } catch {
     ysdk = null;
@@ -527,7 +668,7 @@ export async function openYandexAuthDialog() {
   try {
     await ysdk.auth.openAuthDialog();
     const authorized = await refreshPlayerInstance({ requestProfileScopes: true });
-    await initPaymentsAndCatalog();
+    await ensurePaymentsCatalogLoaded({ force: true });
     if (authorized && typeof authSuccessCallback === 'function') {
       await authSuccessCallback();
     }
@@ -621,7 +762,6 @@ export function showRewardedVideoAd() {
   }
 
   adInFlight = true;
-  syncStickyBanner();
 
   return new Promise((resolve) => {
     let isRewarded = false;
@@ -633,7 +773,6 @@ export function showRewardedVideoAd() {
       setPauseReason('ad', false);
       syncAudioMuteState();
       syncGameplayApi();
-      syncStickyBanner();
       resolve(result);
     };
 
@@ -644,7 +783,6 @@ export function showRewardedVideoAd() {
             setPauseReason('ad', true);
             syncAudioMuteState();
             syncGameplayApi();
-            syncStickyBanner();
           },
           onRewarded: () => { isRewarded = true; },
           onClose: () => {
@@ -689,7 +827,6 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
   }
 
   adInFlight = true;
-  syncStickyBanner();
 
   return new Promise((resolve) => {
     let settled = false;
@@ -700,7 +837,6 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
       setPauseReason('ad', false);
       syncAudioMuteState();
       syncGameplayApi();
-      syncStickyBanner();
       resolve(wasShown);
     };
 
@@ -712,7 +848,6 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
             setPauseReason('ad', true);
             syncAudioMuteState();
             syncGameplayApi();
-            syncStickyBanner();
           },
           onClose: (wasShown) => {
             const shown = Boolean(wasShown);

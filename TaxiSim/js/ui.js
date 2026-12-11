@@ -226,6 +226,8 @@ import {
   fetchParkLeaderboardEntries,
   submitParkValuationLeaderboard,
   isPaymentsCatalogAvailable,
+  isPaymentsCatalogLoading,
+  ensurePaymentsCatalogLoaded,
   getCatalogProductInfo,
   getProductPriceLabel,
   showRewardedVideoAd,
@@ -3733,6 +3735,10 @@ function buildEmpireHubView() {
     : '';
 
   const auth = state.runtime.auth;
+  const iapLoadingCardHtml =
+    auth.sdkAvailable && !showIapShop && isPaymentsCatalogLoading()
+      ? `<div class="game-card"><div class="card-sub">${L('Загрузка магазина Яндекс Игр…', 'Loading Yandex Games store…')}</div></div>`
+      : '';
   const displayAuthName = auth.isAuthorized
     ? auth.playerName
     : auth.sdkAvailable
@@ -3757,7 +3763,7 @@ function buildEmpireHubView() {
         <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>${L('Ремонт авто (Видео)', 'Instant Fix (Ad)')}</span></button>
       </div>
 
-      ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : ''}
+      ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : iapLoadingCardHtml}
 
       <div class="game-card">
         <div class="card-top">
@@ -4388,6 +4394,9 @@ function setupUiEvents() {
           tryShowInterstitialAd();
         } else {
           setActiveModal(hub, sub);
+          if (hub === 'empire' && !isPaymentsCatalogAvailable()) {
+            ensurePaymentsCatalogLoaded().catch(() => {});
+          }
         }
         break;
       }
@@ -4406,10 +4415,15 @@ function setupUiEvents() {
         setActiveModal(null);
         tryShowInterstitialAd();
         break;
-      case 'hub-subtab':
+      case 'hub-subtab': {
         playSfx('click');
-        setActiveModal(el.getAttribute('data-hub'), el.getAttribute('data-sub'));
+        const nextHub = el.getAttribute('data-hub');
+        setActiveModal(nextHub, el.getAttribute('data-sub'));
+        if (nextHub === 'empire' && !isPaymentsCatalogAvailable()) {
+          ensurePaymentsCatalogLoaded().catch(() => {});
+        }
         break;
+      }
       case 'quest-card-click':
         handleQuestCardShortcut();
         break;
@@ -4990,6 +5004,7 @@ function setupUiEvents() {
         if (!res.ok && res.reason) showToast(res.reason, 'warn');
         else if (res.ok) showToast(L('Яндекс ID подключён', 'Yandex ID connected'), 'good');
         consoleDirty = true;
+        renderSideConsole();
         break;
       }
       case 'manual-save':
@@ -5356,6 +5371,10 @@ export function initUi() {
   });
 
   subscribe('bank_changed', markDirty);
+  subscribe('payments_changed', () => {
+    consoleDirty = true;
+    renderSideConsole();
+  });
 
   subscribe('season_changed', ({ seasonIndex }) => {
     const st = getState();
