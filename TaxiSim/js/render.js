@@ -48,8 +48,15 @@ import {
   doesCarNeedBaseService,
   openMiniGameForWaitingCar,
   markCarArrivedAtBay,
-  getManualBayActionLabel
+  getManualBayActionLabel,
+  activateCarNitro
 } from './cars.js';
+import {
+  getActive3DEventsSnapshot,
+  claimCashVanReward,
+  claimSkyBlimpReward,
+  claimStreetMicroSpot
+} from './events3d.js';
 import {
   getDriverAssignedToCar,
   isDriverOnActiveBreak,
@@ -112,6 +119,10 @@ let cityLifeGroup = null;
 let hoverHighlightMesh = null;
 let carHoverHighlightRig = null;
 let carSelectedHighlightRig = null;
+let cashVanRig = null;
+let skyBlimpRig = null;
+let microSpotRig = null;
+const zoneBounceTimers = new Map();
 let zonesSignature = '';
 let lastStreetCutoutSig = '';
 let zonesDirty = true;
@@ -4064,6 +4075,14 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
     } else {
       actor.smoke.visible = false;
     }
+
+    if (actor.nitroFlame) {
+      const nitroActive = (car.nitroUntilMs || 0) > Date.now() && !car.isBroken && car.status === 'on_trip';
+      actor.nitroFlame.visible = nitroActive;
+      if (nitroActive) {
+        actor.nitroFlame.scale.z = 0.85 + Math.sin(animClock * 42) * 0.35;
+      }
+    }
   }
 }
 
@@ -5171,6 +5190,20 @@ function handleSceneClick(clientX, clientY) {
 
   const state = getState();
 
+  // 0. Активные 3D-события: Инкассатор, Дирижабль, Потерянный кейс / Волна
+  if (cashVanRig?.visible && raycaster.intersectObjects(cashVanRig.children, true).length > 0) {
+    claimCashVanReward();
+    return;
+  }
+  if (skyBlimpRig?.visible && raycaster.intersectObjects(skyBlimpRig.children, true).length > 0) {
+    claimSkyBlimpReward();
+    return;
+  }
+  if (microSpotRig?.visible && raycaster.intersectObjects(microSpotRig.children, true).length > 0) {
+    claimStreetMicroSpot({ x: clientX, y: clientY });
+    return;
+  }
+
   // 1. Клик по ожидающему приёмки грузовику снабжения
   for (const d of state.warehouse.deliveries || []) {
     if (d.status !== 'awaiting_receive') continue;
@@ -5225,7 +5258,17 @@ function handleSceneClick(clientX, clientY) {
     }
     if (found.kind === 'sector' && found.sectorId) {
       setSelectedSector(found.sectorId);
+      return;
     }
+  }
+
+  // 4. Клик по пустому месту карты -> активировать Нитро на едущей машине
+  const nowMs = Date.now();
+  const drivingCar =
+    state.cars.find((c) => c.status === 'on_trip' && (c.nitroUntilMs || 0) <= nowMs) ||
+    state.cars.find((c) => c.status === 'on_trip');
+  if (drivingCar) {
+    activateCarNitro(drivingCar.id, { x: clientX, y: clientY });
   }
 }
 
@@ -5370,7 +5413,7 @@ function bindCanvasControls() {
 }
 
 const projVec = new THREE.Vector3();
-function projectWorldToScreen(x, y, z, width, height) {
+export function projectWorldToScreen(x, y, z, width, height) {
   projVec.set(x, y, z).project(camera);
   if (projVec.z > 1) return null;
   return {
@@ -5811,6 +5854,58 @@ function renderSceneDomMarkers(state = getState()) {
     );
   }
 
+  // 7. Некликабельные указатели активных 3D-событий (клик по самой 3D-модели в мире)
+  const evSnap = getActive3DEventsSnapshot();
+  if (evSnap.cashVan) {
+    const pt = projectWorldToScreen(evSnap.cashVan.x, 3.2, evSnap.cashVan.z, width, height);
+    if (pt) {
+      const vanLbl = L('ИНКАССАТОР', 'CASH VAN');
+      upsertMarker(
+        'ev3d:van',
+        'div',
+        'event-3d-beacon event-van',
+        {},
+        Math.round(pt.x),
+        Math.round(pt.y),
+        `evvan:${evSnap.cashVan.id}:${vanLbl}`,
+        () => `<span class="ev-beacon-icon">💰</span><span>${escapeMarkerHtml(vanLbl)}</span><span class="ev-beacon-arrow">▼</span>`
+      );
+    }
+  }
+  if (evSnap.skyBlimp) {
+    const pt = projectWorldToScreen(evSnap.skyBlimp.x, evSnap.skyBlimp.y - 2.6, evSnap.skyBlimp.z, width, height);
+    if (pt) {
+      const blimpLbl = L('2× 5м', '2× 5m');
+      upsertMarker(
+        'ev3d:blimp',
+        'div',
+        'event-3d-beacon event-blimp',
+        {},
+        Math.round(pt.x),
+        Math.round(pt.y),
+        `evblimp:${evSnap.skyBlimp.id}:${blimpLbl}`,
+        () => `<span class="ev-beacon-icon">🎈</span><span>${escapeMarkerHtml(blimpLbl)}</span><span class="ev-beacon-arrow">▼</span>`
+      );
+    }
+  }
+  if (evSnap.microSpot) {
+    const pt = projectWorldToScreen(evSnap.microSpot.x, 2.55, evSnap.microSpot.z, width, height);
+    if (pt) {
+      const m = evSnap.microSpot;
+      const lbl = m.kind === 'green_wave' ? L('🟢 ВОЛНА', '🟢 WAVE') : m.kind === 'vip_hail' ? '🌟 VIP' : '💼';
+      upsertMarker(
+        'ev3d:micro',
+        'div',
+        'event-3d-beacon event-micro',
+        {},
+        Math.round(pt.x),
+        Math.round(pt.y),
+        `evmicro:${m.id}:${lbl}`,
+        () => `<span>${escapeMarkerHtml(lbl)}</span><span class="ev-beacon-arrow">▼</span>`
+      );
+    }
+  }
+
   for (const [key, entry] of markerNodes.entries()) {
     if (!seenMarkerKeys.has(key)) {
       entry.el.remove();
@@ -6108,6 +6203,9 @@ export function initRenderer(canvasElement) {
   subscribe('active_city_changed', rebuildWholeSceneForState);
   subscribe('state_hydrated', rebuildWholeSceneForState);
   subscribe('state_reset', rebuildWholeSceneForState);
+  subscribe('zone_upgraded_bounce', (p) => {
+    if (p?.zoneId) zoneBounceTimers.set(p.zoneId, 0.45);
+  });
 
   subscribe('settings_changed', (nextSettings) => {
     const nextLow = Boolean(nextSettings?.lowGraphics);
@@ -6137,6 +6235,175 @@ export function initRenderer(canvasElement) {
     markersForceUpdate = true;
     sceneDirty = true;
   });
+}
+
+function ensureStreetEventRigs() {
+  if (!scene) return;
+  if (!cashVanRig) {
+    cashVanRig = new THREE.Group();
+    // Бронированное шасси и бамперы инкассаторского броневика
+    addBox(cashVanRig, 4.75, 0.28, 2.02, '#334155', -0.05, 0.34, 0);
+    addBox(cashVanRig, 0.24, 0.28, 2.08, '#cbd5e1', 2.38, 0.36, 0, { castShadow: false });
+    addBox(cashVanRig, 0.22, 0.26, 2.06, '#64748b', -2.42, 0.36, 0, { castShadow: false });
+
+    // 4 тяжёлых колеса + литые диски
+    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 14);
+    const hubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.34, 10);
+    for (const [wx, wz] of [[1.48, 1.0], [1.48, -1.0], [-1.35, 1.0], [-1.35, -1.0]]) {
+      const tire = new THREE.Mesh(wheelGeo, getLambertMat('#111827'));
+      tire.rotation.x = Math.PI * 0.5;
+      tire.position.set(wx, 0.42, wz);
+      tire.castShadow = true;
+      cashVanRig.add(tire);
+      const hub = new THREE.Mesh(hubGeo, getLambertMat('#cbd5e1'));
+      hub.rotation.x = Math.PI * 0.5;
+      hub.position.set(wx, 0.42, wz);
+      cashVanRig.add(hub);
+    }
+
+    // Передний капот, решётка, кабина, стёкла, фары
+    addBox(cashVanRig, 1.05, 0.84, 1.88, '#1e3a8a', 1.82, 0.58, 0);
+    addBox(cashVanRig, 0.16, 0.46, 1.38, '#64748b', 2.35, 0.78, 0, { castShadow: false });
+    addBox(cashVanRig, 1.32, 1.48, 1.92, '#1d4ed8', 1.02, 0.58, 0);
+    addBox(cashVanRig, 0.14, 0.56, 1.66, '#7dd3fc', 1.66, 1.38, 0, { castShadow: false });
+    addBox(cashVanRig, 0.84, 0.48, 1.96, '#7dd3fc', 1.04, 1.40, 0, { castShadow: false });
+    addBox(cashVanRig, 0.10, 0.22, 0.34, '#fef08a', 2.36, 0.72, 0.68, { castShadow: false });
+    addBox(cashVanRig, 0.10, 0.22, 0.34, '#fef08a', 2.36, 0.72, -0.68, { castShadow: false });
+    addBox(cashVanRig, 0.10, 0.24, 0.32, '#ef4444', -2.35, 0.74, 0.72, { castShadow: false });
+    addBox(cashVanRig, 0.10, 0.24, 0.32, '#ef4444', -2.35, 0.74, -0.72, { castShadow: false });
+
+    // Высокий бронеотсек, золотая полоса, рёбра жёсткости, задние двери и вывески
+    addBox(cashVanRig, 2.95, 1.86, 2.02, '#1e3a8a', -0.82, 0.58, 0);
+    addBox(cashVanRig, 3.00, 0.24, 2.06, '#fbbf24', -0.82, 1.12, 0, { castShadow: false });
+    addBox(cashVanRig, 0.12, 1.66, 2.06, '#334155', 0.15, 0.66, 0, { castShadow: false });
+    addBox(cashVanRig, 0.12, 1.66, 2.06, '#334155', -1.80, 0.66, 0, { castShadow: false });
+    addBox(cashVanRig, 0.12, 1.48, 1.62, '#475569', -2.30, 0.68, 0, { castShadow: false });
+    addBox(cashVanRig, 0.14, 1.48, 0.08, '#94a3b8', -2.31, 0.68, 0, { castShadow: false });
+    const signTxt = L('₽ БАНК', '$ BANK');
+    addSignBoard(cashVanRig, signTxt, 1.85, 0.54, '#0f172a', '#fbbf24', -0.82, 1.86, 0.96, 0);
+    addSignBoard(cashVanRig, signTxt, 1.85, 0.54, '#0f172a', '#fbbf24', -0.82, 1.86, -0.96, Math.PI);
+
+    // Вращающаяся люстра-мигалка на крыше
+    const siren = new THREE.Group();
+    siren.position.set(1.06, 2.12, 0);
+    addBox(siren, 0.32, 0.22, 0.42, '#fbbf24', 0, 0, 0.26, { castShadow: false });
+    addBox(siren, 0.32, 0.22, 0.42, '#38bdf8', 0, 0, -0.26, { castShadow: false });
+    cashVanRig.add(siren);
+    cashVanRig.userData.siren = siren;
+
+    const vanHitbox = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.4, 3.2), PICK_MAT);
+    vanHitbox.position.set(0, 1.4, 0);
+    cashVanRig.add(vanHitbox);
+
+    cashVanRig.visible = false;
+    scene.add(cashVanRig);
+  }
+  if (!skyBlimpRig) {
+    skyBlimpRig = new THREE.Group();
+    const hull = new THREE.Mesh(
+      new THREE.CapsuleGeometry(1.75, 4.4, 8, 14),
+      getLambertMat('#fbbf24')
+    );
+    hull.rotation.z = Math.PI * 0.5;
+    hull.castShadow = true;
+    skyBlimpRig.add(hull);
+    addBox(skyBlimpRig, 2.6, 0.85, 1.15, '#1e293b', 0, -2.05, 0);
+    addBox(skyBlimpRig, 1.4, 1.35, 0.14, '#ef4444', -3.0, 0.9, 0, { castShadow: false });
+    addBox(skyBlimpRig, 1.2, 0.14, 1.9, '#ef4444', -3.0, 0, 0, { castShadow: false });
+    const blimpHitbox = new THREE.Mesh(new THREE.BoxGeometry(9.5, 5.2, 4.8), PICK_MAT);
+    skyBlimpRig.add(blimpHitbox);
+    skyBlimpRig.visible = false;
+    scene.add(skyBlimpRig);
+  }
+  if (!microSpotRig) {
+    microSpotRig = new THREE.Group();
+    const caseGroup = new THREE.Group();
+    caseGroup.position.set(0, 0.78, 0);
+    addBox(caseGroup, 1.22, 0.82, 0.50, '#d97706', 0, -0.41, 0);
+    addBox(caseGroup, 1.26, 0.14, 0.54, '#fde047', 0, 0.02, 0, { castShadow: false });
+    addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', -0.34, -0.05, 0, { castShadow: false });
+    addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', 0.34, -0.05, 0, { castShadow: false });
+    addBox(caseGroup, 0.44, 0.18, 0.18, '#78350f', 0, 0.42, 0, { castShadow: false });
+    microSpotRig.add(caseGroup);
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.85, 3.2, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    beam.position.y = 1.65;
+    microSpotRig.add(beam);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.32, 24),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e })
+    );
+    ring.rotation.x = -Math.PI * 0.5;
+    ring.position.y = 0.08;
+    microSpotRig.add(ring);
+
+    const microHitbox = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.0, 3.4), PICK_MAT);
+    microHitbox.position.set(0, 1.3, 0);
+    microSpotRig.add(microHitbox);
+
+    microSpotRig.userData.caseBody = caseGroup;
+    microSpotRig.userData.ring = ring;
+    microSpotRig.visible = false;
+    scene.add(microSpotRig);
+  }
+}
+
+function updateStreetEventsVisuals(tSec) {
+  const evSnap = getActive3DEventsSnapshot();
+  if (evSnap.cashVan || evSnap.skyBlimp || evSnap.microSpot) {
+    ensureStreetEventRigs();
+  }
+  if (cashVanRig) {
+    if (evSnap.cashVan) {
+      cashVanRig.visible = true;
+      cashVanRig.position.set(evSnap.cashVan.x, 0.08, evSnap.cashVan.z);
+      cashVanRig.rotation.y = evSnap.cashVan.dir > 0 ? 0 : Math.PI;
+      if (cashVanRig.userData.siren) {
+        cashVanRig.userData.siren.rotation.y = tSec * 8;
+      }
+      sceneDirty = true;
+    } else {
+      cashVanRig.visible = false;
+    }
+  }
+  if (skyBlimpRig) {
+    if (evSnap.skyBlimp) {
+      skyBlimpRig.visible = true;
+      skyBlimpRig.position.set(
+        evSnap.skyBlimp.x,
+        evSnap.skyBlimp.y + Math.sin(tSec * 1.6) * 0.65,
+        evSnap.skyBlimp.z
+      );
+      skyBlimpRig.rotation.y = evSnap.skyBlimp.dir > 0 ? 0 : Math.PI;
+      sceneDirty = true;
+    } else {
+      skyBlimpRig.visible = false;
+    }
+  }
+  if (microSpotRig) {
+    if (evSnap.microSpot) {
+      microSpotRig.visible = true;
+      microSpotRig.position.set(evSnap.microSpot.x, 0.08, evSnap.microSpot.z);
+      if (microSpotRig.userData.caseBody) {
+        microSpotRig.userData.caseBody.rotation.y = tSec * 2.4;
+        microSpotRig.userData.caseBody.position.y = 0.75 + Math.sin(tSec * 4.2) * 0.22;
+      }
+      if (microSpotRig.userData.ring) {
+        const s = 1 + Math.sin(tSec * 5) * 0.14;
+        microSpotRig.userData.ring.scale.setScalar(s);
+        microSpotRig.userData.ring.material.color.setHex(
+          evSnap.microSpot.kind === 'green_wave' ? 0x22c55e : evSnap.microSpot.kind === 'vip_hail' ? 0xf59e0b : 0x38bdf8
+        );
+      }
+      sceneDirty = true;
+    } else {
+      microSpotRig.visible = false;
+    }
+  }
 }
 
 export function renderTerritoryFrame(realDtSec) {
@@ -6354,6 +6621,23 @@ export function renderTerritoryFrame(realDtSec) {
   }
 
   const nowMs = performance.now();
+  updateStreetEventsVisuals(nowMs * 0.001);
+  if (zoneBounceTimers.size > 0) {
+    for (const [zId, rem] of zoneBounceTimers.entries()) {
+      const next = Math.max(0, rem - clampedRealDt);
+      const t = 1 - next / 0.45;
+      const scaleY = next <= 0 ? 1 : 1 + Math.sin(t * Math.PI) * 0.16;
+      for (const target of clickablePickTargets) {
+        if (target.zoneId === zId) {
+          const grp = target.group || target.mesh?.parent;
+          if (grp) grp.scale.y = scaleY;
+        }
+      }
+      if (next <= 0) zoneBounceTimers.delete(zId);
+      else zoneBounceTimers.set(zId, next);
+      sceneDirty = true;
+    }
+  }
   syncCarHighlights(state, nowMs);
 
   const highlightPulseActive =

@@ -93,6 +93,9 @@ export function createStarterCar() {
     isBroken: false,
     tirePenaltyBreakdown: false,
     hardLockRealSec: 0,
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     status: 'idle', // idle | awaiting_manual | in_service | in_repair | on_trip
     inCity: false,
     parkedAtHomeBay: true,
@@ -138,6 +141,9 @@ function createCityStarterCar(cityCfg, seasonIndex = CONFIG.INITIAL.START_SEASON
     isBroken: false,
     tirePenaltyBreakdown: false,
     hardLockRealSec: 0,
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     status: 'idle',
     inCity: false,
     parkedAtHomeBay: true,
@@ -190,11 +196,12 @@ const PARK_SCOPED_KEYS = [
 export function createCityParkState(cityId, customName = null, { unlockedAtDay = 1, seasonIndex = CONFIG.INITIAL.START_SEASON_INDEX } = {}) {
   const cityCfg = getCityConfigById(cityId);
   const name = (customName && String(customName).trim()) || L(cityCfg.defaultNameRu, cityCfg.defaultNameEn);
+  const starterCar = createCityStarterCar(cityCfg, seasonIndex);
   return {
     id: cityCfg.id,
     name: name.slice(0, 24),
     unlockedAtDay,
-    cars: [createCityStarterCar(cityCfg, seasonIndex)],
+    cars: [starterCar],
     drivers: [],
     landSectors: createInitialLandSectors(),
     buildSlots: createInitialBuildSlots(cityCfg.id),
@@ -220,8 +227,8 @@ export function createCityParkState(cityId, customName = null, { unlockedAtDay =
       skill: CONFIG.INITIAL.PLAYER_DRIVER.skill,
       politeness: CONFIG.INITIAL.PLAYER_DRIVER.politeness,
       speed: CONFIG.INITIAL.PLAYER_DRIVER.speed,
-      assignedCarId: null,
-      isOnLine: false,
+      assignedCarId: starterCar.id,
+      isOnLine: true,
       status: 'idle'
     },
     usedCarMarket: { offers: [], nextRefreshTotalHours: 0 },
@@ -463,6 +470,9 @@ function createInitialStateObject(preserved = {}) {
     loginStreak: preserved.loginStreak ?? 0,
     lastLoginDate: preserved.lastLoginDate ?? null,
     pendingLoginReward: preserved.pendingLoginReward ?? null,
+    luckySpin: preserved.luckySpin ? { ...preserved.luckySpin } : { nextFreeAtMs: 0, totalSpins: 0, lastSliceId: null },
+    freeUpgradeTokens: preserved.freeUpgradeTokens ?? 0,
+    greenWaveUntilMs: 0,
     prestigePoints: preserved.prestigePoints ?? 0,
     purchases: preserved.purchases
       ? { ...preserved.purchases }
@@ -506,6 +516,11 @@ function createInitialStateObject(preserved = {}) {
       namingTargetCityId: null,
       tutorialOpen: false,
       tutorialStep: 0,
+      guidedTutorial: { active: false, step: 0, targetCarId: null },
+      dailyRewardsOpen: false,
+      luckySpinOpen: false,
+      luckySpinSpinning: false,
+      greenWaveUntilMs: 0,
       stateMapOpen: false,
       settingsOpen: false,
       leaderboardOpen: false,
@@ -747,6 +762,9 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     }
     c.tirePenaltyBreakdown = Boolean(c.tirePenaltyBreakdown);
     c.hardLockRealSec = Math.max(0, Number(c.hardLockRealSec) || 0);
+    c.nitroUntilMs = Math.max(0, Number(c.nitroUntilMs) || 0);
+    c.nitroCombo = Math.max(0, Number(c.nitroCombo) || 0);
+    c.nitroLastTapMs = Math.max(0, Number(c.nitroLastTapMs) || 0);
     c.accidentBreakdown = Boolean(c.accidentBreakdown);
     c.accidentRepairSec = Math.max(0, Number(c.accidentRepairSec) || 0);
     c.brokenSinceMs = Math.max(0, Number(c.brokenSinceMs) || 0);
@@ -1151,6 +1169,15 @@ export function hydrateStateFromSave(loadedData) {
     },
     lifetimeStats: { ...base.lifetimeStats, ...(loadedData.lifetimeStats || {}) },
     quest: { ...base.quest, ...(loadedData.quest || {}) },
+    luckySpin: loadedData.luckySpin && typeof loadedData.luckySpin === 'object'
+      ? {
+          nextFreeAtMs: Math.max(0, Number(loadedData.luckySpin.nextFreeAtMs) || 0),
+          totalSpins: Math.max(0, Number(loadedData.luckySpin.totalSpins) || 0),
+          lastSliceId: loadedData.luckySpin.lastSliceId || null
+        }
+      : { ...base.luckySpin },
+    freeUpgradeTokens: Math.max(0, Number(loadedData.freeUpgradeTokens) || 0),
+    greenWaveUntilMs: 0,
     purchases: { ...base.purchases, ...(loadedData.purchases || {}) },
     adBoosts: {
       untilTimestamp: Number(loadedData.adBoosts?.untilTimestamp) || 0,

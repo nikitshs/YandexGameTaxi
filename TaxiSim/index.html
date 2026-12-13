@@ -48,12 +48,14 @@
   <main class="viewport-3d">
     <canvas id="territory-canvas"></canvas>
     <div id="scene-markers-layer" class="scene-markers-layer"></div>
+    <canvas id="juice-fx-canvas" class="juice-fx-canvas" aria-hidden="true"></canvas>
   </main>
 
   <!-- Авторский интерфейс «Бортовой пульт и Таксометр» -->
   <div class="cockpit-ui">
     <header id="telemetry-pod" class="telemetry-pod" role="banner"></header>
     <aside id="side-console" class="side-console" aria-label="Консоль управления таксопарком"></aside>
+    <aside id="bonus-action-rail" class="bonus-action-rail" aria-label="Бонусы и события"></aside>
     <aside id="dispatch-feed" class="dispatch-feed" aria-label="Рация эфира и цель парка"></aside>
 
     <!-- Срочные предупреждения: экономика (40с), инциденты директора, шины, повышение ЗП -->
@@ -103,6 +105,13 @@
 
   <!-- Окно «Топ игроков» (реальные игроки Яндекс Игр) -->
   <div id="leaderboard-overlay" class="waybill-overlay" style="display:none;"></div>
+
+  <!-- Ежедневные награды 7 дней и Колесо удачи -->
+  <div id="daily-rewards-overlay" class="waybill-overlay" style="display:none;"></div>
+  <div id="lucky-spin-overlay" class="waybill-overlay" style="display:none;"></div>
+
+  <!-- Пошаговое интерактивное обучение -->
+  <div id="guided-tutorial-layer" class="guided-tutorial-layer" style="display:none;"></div>
 
   <!-- Уведомления статуса -->
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>

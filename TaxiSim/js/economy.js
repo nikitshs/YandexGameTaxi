@@ -40,6 +40,11 @@ export function getAdBoostRemainingSec(nowTimestamp = Date.now()) {
   return remMs > 0 ? Math.ceil(remMs / 1000) : 0;
 }
 
+export function isGreenWaveActive(nowMs = Date.now()) {
+  const st = getState();
+  return Math.max(Number(st.runtime?.greenWaveUntilMs) || 0, Number(st.greenWaveUntilMs) || 0) > nowMs;
+}
+
 export function getPrestigeRevenueMultiplier() {
   return 1 + getState().prestigePoints * CONFIG.PROGRESSION.PRESTIGE.REVENUE_BONUS_PER_POINT;
 }

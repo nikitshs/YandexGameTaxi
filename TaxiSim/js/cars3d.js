@@ -576,6 +576,17 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   smoke.visible = false;
   g.add(smoke);
 
+  const nitroFlame = new THREE.Group();
+  nitroFlame.position.set(0, spec.sillY + 0.14, spec.length * 0.5 + 0.10);
+  const flameOuterMat = getBasicMat(0x38bdf8);
+  const flameCoreMat = getBasicMat(0xfef08a);
+  addPart(nitroFlame, 0.22, 0.14, 0.56, flameOuterMat, -0.22, 0, 0.22, { castShadow: false });
+  addPart(nitroFlame, 0.22, 0.14, 0.56, flameOuterMat, 0.22, 0, 0.22, { castShadow: false });
+  addPart(nitroFlame, 0.12, 0.08, 0.36, flameCoreMat, -0.22, 0.02, 0.14, { castShadow: false });
+  addPart(nitroFlame, 0.12, 0.08, 0.36, flameCoreMat, 0.22, 0.02, 0.14, { castShadow: false });
+  nitroFlame.visible = false;
+  g.add(nitroFlame);
+
   return {
     group: g,
     bodyMesh,
@@ -585,6 +596,7 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     headlightBeams: [beam],
     taillightGlows: [tailGlow],
     smoke,
+    nitroFlame,
     visualKey: getCarVisualKey(car, paintHex, isTaxi)
   };
 }

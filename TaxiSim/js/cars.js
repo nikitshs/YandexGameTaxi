@@ -12,6 +12,7 @@ import {
   getCarById,
   getCarDisplayName,
   getCityPriceScale,
+  getCityFareScale,
   isBackgroundSim,
   getParkRt,
   addCar,
@@ -276,6 +277,10 @@ export function buyNewCar(catalogKey) {
     ownedTireSets: { summer: seasonTire === 'summer', winter: seasonTire === 'winter' },
     mileage: 12,
     isUsed: false,
+    isAutonomous: Boolean(item.isAutonomous),
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     hasHiddenDefect: false,
     defectRevealed: true,
     isBroken: false,
@@ -342,6 +347,10 @@ export function buyUsedCar(offerId) {
     ownedTireSets: { summer: tType === 'summer', winter: tType === 'winter' },
     mileage: offer.mileage,
     isUsed: true,
+    isAutonomous: false,
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     hasHiddenDefect: offer.hasHiddenDefect,
     defectRevealed: hasWorkshopDiagnostic() || offer.defectRevealed,
     isBroken: false,
@@ -414,6 +423,10 @@ export function buyUsedCarOnLoan(offerId) {
     ownedTireSets: { summer: tType === 'summer', winter: tType === 'winter' },
     mileage: offer.mileage,
     isUsed: true,
+    isAutonomous: false,
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     hasHiddenDefect: offer.hasHiddenDefect,
     defectRevealed: hasWorkshopDiagnostic() || offer.defectRevealed,
     isBroken: false,
@@ -1478,4 +1491,106 @@ export function swapAllFleetSeasonalTires() {
           ? L('СТО / Шиномонтаж сломан — почините станцию на карте!', 'Workshop / Tire Bay is broken — repair it first!')
           : ''
   };
+}
+
+export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0 } = {}) {
+  const item = CONFIG.CARS.CATALOG.find((c) => c.key === catalogKey);
+  if (!item) return { ok: false, grantedCash: fallbackCash };
+  const heli = isHelicopter(item);
+  const hasSlot = heli
+    ? getZoneLevel('heli_vip_pad') >= 1 && getHeliCarsCount() < getHelipadCapacity()
+    : getGroundCarsCount() < getParkingCapacity();
+
+  if (!hasSlot) {
+    if (fallbackCash > 0) adjustMoney(fallbackCash, 'bonus', { reason: 'free_car_fallback', modelKey: catalogKey });
+    return { ok: true, asCash: true, grantedCash: fallbackCash, car: null };
+  }
+
+  const classCfg = getCarClassConfig(item.carClass);
+  const seasonTire = getRequiredTireTypeForSeason();
+  const car = {
+    id: generateId('car'),
+    modelKey: item.key,
+    name: item.ru,
+    nameEn: item.en,
+    plate: generateLicensePlate(),
+    class: item.carClass,
+    condition: 100,
+    parts: { engine: 100, suspension: 100 },
+    fuel: 100,
+    cleanliness: 100,
+    tires: { type: seasonTire, condition: 100 },
+    ownedTireSets: { summer: seasonTire === 'summer', winter: seasonTire === 'winter' },
+    mileage: 0,
+    isUsed: false,
+    isAutonomous: Boolean(item.isAutonomous),
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
+    hasHiddenDefect: false,
+    defectRevealed: true,
+    isBroken: false,
+    tirePenaltyBreakdown: false,
+    hardLockRealSec: 0,
+    accidentBreakdown: false,
+    accidentRepairSec: 0,
+    brokenSinceMs: 0,
+    status: 'idle',
+    inCity: false,
+    parkedAtHomeBay: true,
+    serviceTask: null,
+    purchasePrice: item.price,
+    dailyUpkeep: classCfg.dailyUpkeep
+  };
+  addCar(car);
+  return { ok: true, asCash: false, grantedCash: 0, car };
+}
+
+export function activateCarNitro(carId, screenPos = null) {
+  const car = getCarById(carId);
+  if (!car || car.isBroken || car.status !== 'on_trip') return { ok: false };
+  const now = Date.now();
+  const cfg = CONFIG.NITRO;
+  const combo = (car.nitroLastTapMs || 0) > 0 && now - car.nitroLastTapMs <= cfg.COMBO_WINDOW_MS
+    ? Math.min(cfg.MAX_COMBO, (car.nitroCombo || 0) + 1)
+    : 1;
+
+  car.nitroUntilMs = now + cfg.DURATION_MS;
+  car.nitroCombo = combo;
+  car.nitroLastTapMs = now;
+
+  const bonusCash = Math.max(
+    50,
+    Math.round(cfg.BASE_TAP_BONUS * (1 + (combo - 1) * 0.35) * getCityFareScale())
+  );
+  adjustMoney(bonusCash, 'bonus', { reason: 'car_nitro', carId: car.id, combo });
+  playSfx('nitro');
+  emitEvent('car_nitro', { car, combo, bonusCash, screenPos });
+  return { ok: true, car, combo, bonusCash };
+}
+
+export function tuneAllFleetInstant() {
+  const state = getState();
+  let count = 0;
+  for (const car of state.cars) {
+    car.fuel = 100;
+    car.cleanliness = 100;
+    car.parts.engine = 100;
+    car.parts.suspension = 100;
+    car.tires.condition = 100;
+    car.isBroken = false;
+    car.tirePenaltyBreakdown = false;
+    car.hardLockRealSec = 0;
+    car.accidentBreakdown = false;
+    car.accidentRepairSec = 0;
+    car.condition = 100;
+    if (car.status === 'awaiting_manual' || car.status === 'in_repair' || car.status === 'in_service') {
+      car.status = 'idle';
+      car.serviceTask = null;
+      car.parkedAtHomeBay = true;
+    }
+    count += 1;
+  }
+  emitEvent('cars_changed', { action: 'tune_all', count });
+  return { tunedCount: count };
 }

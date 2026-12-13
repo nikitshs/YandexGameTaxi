@@ -24,6 +24,7 @@ import { hasResearch } from './tycoon.js';
 import { tryConsumeWarehouseResource, getResourceStock, getResourceCapacity } from './warehouse.js';
 import { getMarketResourceUnitCost } from './market.js';
 import { playSfx } from './audio.js';
+import { notifyHappyTime } from './sdk.js';
 
 let buildSoundAcc = 0;
 
@@ -252,7 +253,7 @@ export function getAvailableBuildingsForSlot(slotId, { includeLockedTiers = fals
   });
 }
 
-export function canBuildInSlot(slotId, zoneId) {
+export function canBuildInSlot(slotId, zoneId, { useFreeToken = false } = {}) {
   const state = getState();
   const cityCfg = getCurrentCityConfig();
   const slotCfg = getSlotConfig(slotId, cityCfg);
@@ -282,21 +283,25 @@ export function canBuildInSlot(slotId, zoneId) {
   if (z.level > 0 || z.isConstructing) {
     return { ok: false, reason: L('Уже построено', 'Already built') };
   }
-  const cost = roundCityCost(zCfg.costs[0] || 0);
-  if (state.money < cost) {
-    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
+  const hasFree = useFreeToken && (state.freeUpgradeTokens || 0) > 0;
+  const cost = hasFree ? 0 : roundCityCost(zCfg.costs[0] || 0);
+  if (!hasFree && state.money < cost) {
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
   }
-  return { ok: true, cost, reason: '' };
+  return { ok: true, cost, usedFreeToken: hasFree, reason: '' };
 }
 
 export function computeBuildDurationSec(zoneId, targetLevel = 1, costOverride = null) {
   const cfg = getZoneConfig(zoneId);
   const lvlIdx = Math.max(0, Math.min((cfg?.costs?.length || 1) - 1, targetLevel - 1));
+  if (Array.isArray(cfg?.buildSec) && Number.isFinite(cfg.buildSec[lvlIdx])) {
+    return Math.max(20, Math.round(cfg.buildSec[lvlIdx]));
+  }
   const cost = costOverride ?? roundCityCost(cfg?.costs?.[lvlIdx] || 25000);
-  const costSec = 45 + Math.pow(Math.max(1000, cost) / 1000, 0.72) * 5.8;
-  const levelMult = 1 + Math.max(0, targetLevel - 1) * 0.55;
+  const costSec = 28 + Math.pow(Math.max(5000, cost) / 5000, 0.55) * 9.5;
+  const levelMult = 1 + Math.max(0, targetLevel - 1) * 0.4;
   const typeMult = zoneId?.startsWith('inflatable_') ? 0.65 : 1.0;
-  return Math.min(1800, Math.max(45, Math.round((costSec * levelMult * typeMult) / 5) * 5));
+  return Math.min(300, Math.max(30, Math.round(costSec * levelMult * typeMult)));
 }
 
 function formatBuildTimeShort(sec) {
@@ -308,11 +313,8 @@ function formatBuildTimeShort(sec) {
 }
 
 export function getRequiredAdsForBuildDuration(totalSec) {
-  const cfg = CONFIG.CONSTRUCTION_AD_SKIP || { SHORT_MAX_SEC: 180, MEDIUM_MAX_SEC: 600, MAX_ADS: 3 };
   const sec = Math.max(0, Number(totalSec) || 0);
-  if (sec <= cfg.SHORT_MAX_SEC) return 1;
-  if (sec <= cfg.MEDIUM_MAX_SEC) return 2;
-  return cfg.MAX_ADS;
+  return sec <= 180 ? 1 : 2;
 }
 
 export function getZoneAdSkipInfo(zoneId) {
@@ -333,23 +335,28 @@ export function getZoneAdSkipInfo(zoneId) {
   };
 }
 
-export function startBuildInSlot(slotId, zoneId) {
-  const check = canBuildInSlot(slotId, zoneId);
+export function startBuildInSlot(slotId, zoneId, { useFreeToken = false } = {}) {
+  const check = canBuildInSlot(slotId, zoneId, { useFreeToken });
   if (!check.ok) return check;
 
   const state = getState();
   const slotSt = getSlotState(slotId);
   const zCfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
-  const durationSec = computeBuildDurationSec(zoneId, 1, check.cost);
+  const durationSec = check.usedFreeToken ? 3 : computeBuildDurationSec(zoneId, 1, check.cost);
 
-  adjustMoney(-check.cost, 'construction', { zoneId, slotId, targetLevel: 1 });
+  if (check.usedFreeToken) {
+    state.freeUpgradeTokens = Math.max(0, (state.freeUpgradeTokens || 0) - 1);
+  } else {
+    adjustMoney(-check.cost, 'construction', { zoneId, slotId, targetLevel: 1 });
+  }
   slotSt.buildingId = zoneId;
   z.slotId = slotId;
   z.targetLevel = 1;
   z.isConstructing = true;
   z.buildRemainingSec = durationSec;
   z.buildTotalSec = durationSec;
+  z.buildEndsAtMs = Date.now() + durationSec * 1000;
   z.buildAdsRequired = getRequiredAdsForBuildDuration(durationSec);
   z.buildAdsWatched = 0;
   z.investedCost = (z.investedCost || 0) + check.cost;
@@ -371,6 +378,7 @@ function completeZoneConstruction(z, state = getState()) {
   z.level = z.targetLevel;
   z.isConstructing = false;
   z.buildRemainingSec = 0;
+  z.buildEndsAtMs = 0;
   z.buildAdsRequired = 1;
   z.buildAdsWatched = 0;
 
@@ -380,7 +388,7 @@ function completeZoneConstruction(z, state = getState()) {
     }
   }
 
-  playSfx('service_done');
+  playSfx('fanfare');
   if (cfg) {
     pushFloatingFeedback({
       text: `${L(cfg.ru, cfg.en)} — ${L('Ур.', 'Lvl')} ${z.level}!`,
@@ -388,6 +396,9 @@ function completeZoneConstruction(z, state = getState()) {
       color: '#4ade80'
     });
   }
+  notifyHappyTime();
+  emitEvent('zone_upgraded_bounce', { zoneId: z.id, level: z.level });
+  emitEvent('juice_celebrate', { kind: 'upgrade', zoneId: z.id, level: z.level });
   emitEvent('zone_completed', { zoneId: z.id, level: z.level });
   emitEvent('zones_changed', { zoneId: z.id });
 }
@@ -810,7 +821,7 @@ export function getNextZoneBuildDuration(zoneId) {
   return computeBuildDurationSec(zoneId, (z.level || 0) + 1, getNextZoneUpgradeCost(zoneId));
 }
 
-export function canUpgradeZone(zoneId) {
+export function canUpgradeZone(zoneId, { useFreeToken = false } = {}) {
   const state = getState();
   const cfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
@@ -821,26 +832,33 @@ export function canUpgradeZone(zoneId) {
     return { ok: false, reason: L('Выберите свободный слот на земле', 'Choose an open land slot on the map') };
   }
 
-  const cost = getNextZoneUpgradeCost(zoneId);
-  if (state.money < cost) {
-    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
+  const hasFree = useFreeToken && (state.freeUpgradeTokens || 0) > 0;
+  const cost = hasFree ? 0 : getNextZoneUpgradeCost(zoneId);
+  if (!hasFree && state.money < cost) {
+    return { ok: false, cost, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} ₽`) };
   }
-  return { ok: true, cost, nextLevel: z.level + 1, reason: '' };
+  return { ok: true, cost, nextLevel: z.level + 1, usedFreeToken: hasFree, reason: '' };
 }
 
-export function startZoneUpgrade(zoneId) {
-  const check = canUpgradeZone(zoneId);
+export function startZoneUpgrade(zoneId, { useFreeToken = false } = {}) {
+  const check = canUpgradeZone(zoneId, { useFreeToken });
   if (!check.ok) return check;
 
+  const state = getState();
   const cfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
-  const durationSec = getNextZoneBuildDuration(zoneId);
+  const durationSec = check.usedFreeToken ? 3 : getNextZoneBuildDuration(zoneId);
 
-  adjustMoney(-check.cost, 'construction', { zoneId, targetLevel: check.nextLevel });
+  if (check.usedFreeToken) {
+    state.freeUpgradeTokens = Math.max(0, (state.freeUpgradeTokens || 0) - 1);
+  } else {
+    adjustMoney(-check.cost, 'construction', { zoneId, targetLevel: check.nextLevel });
+  }
   z.targetLevel = check.nextLevel;
   z.isConstructing = true;
   z.buildRemainingSec = durationSec;
   z.buildTotalSec = durationSec;
+  z.buildEndsAtMs = Date.now() + durationSec * 1000;
   z.buildAdsRequired = getRequiredAdsForBuildDuration(durationSec);
   z.buildAdsWatched = 0;
   z.investedCost = (z.investedCost || 0) + check.cost;
@@ -1238,25 +1256,26 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
   }
 }
 
-export function tickBuildings(dtSec, dtGameHours, realDtSec = dtSec) {
+export function tickZoneConstructionsRealTime(realDtSec) {
   const state = getState();
-  const rt = getParkRt();
   const isBg = isBackgroundSim();
-  const breakGapMult = isBg ? 1 / CONFIG.NETWORK_SIM.BG_BREAK_MULT : 1.0;
+  const step = Math.max(0, Number(realDtSec) || 0);
+  if (step <= 0) return;
 
-  // 1. Завершение строек и апгрейдов
+  const nowMs = Date.now();
   let anyConstructing = false;
   for (const z of Object.values(state.zones)) {
     if (!z.isConstructing) continue;
     anyConstructing = true;
-    z.buildRemainingSec -= dtSec;
+    z.buildRemainingSec -= step;
+    z.buildEndsAtMs = nowMs + Math.max(0, z.buildRemainingSec) * 1000;
     if (z.buildRemainingSec <= 0) {
       completeZoneConstruction(z, state);
     }
   }
 
   if (anyConstructing && !isBg) {
-    buildSoundAcc += dtSec;
+    buildSoundAcc += step;
     if (buildSoundAcc >= 2.4) {
       buildSoundAcc = 0;
       playSfx('build_work');
@@ -1264,8 +1283,39 @@ export function tickBuildings(dtSec, dtGameHours, realDtSec = dtSec) {
   } else if (!isBg) {
     buildSoundAcc = 0;
   }
+}
 
-  // 2. Смены, события отлучек (обед/перекур/туалет/пересменка) и ЗП текущей активной смены
+export function reconcileOfflineZoneConstructions(nowMs = Date.now(), savedAtMs = 0) {
+  const state = getState();
+  const elapsedOfflineSec = savedAtMs > 0 ? Math.max(0, (nowMs - savedAtMs) / 1000) : 0;
+  let completedCount = 0;
+
+  for (const z of Object.values(state.zones)) {
+    if (!z.isConstructing) continue;
+    let remaining = Number(z.buildRemainingSec) || 0;
+    if (Number(z.buildEndsAtMs) > 0) {
+      remaining = Math.min(remaining, Math.max(0, (z.buildEndsAtMs - nowMs) / 1000));
+    } else if (elapsedOfflineSec > 0) {
+      remaining = Math.max(0, remaining - elapsedOfflineSec);
+    }
+    z.buildRemainingSec = remaining;
+    if (z.buildRemainingSec <= 0) {
+      completeZoneConstruction(z, state);
+      completedCount += 1;
+    } else {
+      z.buildEndsAtMs = nowMs + z.buildRemainingSec * 1000;
+    }
+  }
+  return completedCount;
+}
+
+export function tickBuildings(dtSec, dtGameHours, realDtSec = dtSec) {
+  const state = getState();
+  const rt = getParkRt();
+  const isBg = isBackgroundSim();
+  const breakGapMult = isBg ? 1 / CONFIG.NETWORK_SIM.BG_BREAK_MULT : 1.0;
+
+  // Смены, события отлучек (обед/перекур/туалет/пересменка) и ЗП текущей активной смены
   const currentShiftKey = getCurrentShiftKey();
   const shiftJustChanged = rt.lastShiftKey !== null && rt.lastShiftKey !== currentShiftKey;
   rt.lastShiftKey = currentShiftKey;

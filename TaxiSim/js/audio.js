@@ -215,6 +215,23 @@ export function playSfx(kind) {
         { freq: 880, duration: 0.11, type: 'sine', volume: 0.42, delay: 0.06 }
       ]);
       break;
+    case 'nitro':
+      playToneSequence([
+        { freq: 340, endFreq: 760, duration: 0.12, type: 'sawtooth', volume: 0.24, delay: 0 },
+        { freq: 680, endFreq: 1120, duration: 0.14, type: 'triangle', volume: 0.26, delay: 0.07 }
+      ]);
+      break;
+    case 'wheel_tick':
+      playToneSequence([{ freq: 860, endFreq: 520, duration: 0.032, type: 'triangle', volume: 0.24 }]);
+      break;
+    case 'fanfare':
+      playToneSequence([
+        { freq: 523, duration: 0.07, type: 'triangle', volume: 0.3, delay: 0 },
+        { freq: 659, duration: 0.07, type: 'triangle', volume: 0.3, delay: 0.07 },
+        { freq: 784, duration: 0.08, type: 'triangle', volume: 0.32, delay: 0.14 },
+        { freq: 1046, duration: 0.20, type: 'triangle', volume: 0.36, delay: 0.22 }
+      ]);
+      break;
     case 'order_new':
       playToneSequence([
         { freq: 587, duration: 0.055, type: 'triangle', volume: 0.28, delay: 0 },

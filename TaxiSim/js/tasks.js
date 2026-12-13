@@ -4,6 +4,7 @@
 import { CONFIG } from './config.js';
 import {
   getState,
+  clamp,
   unlockAchievement,
   setLoginStreakState,
   addPrestigePoints,
@@ -21,13 +22,14 @@ import { calculateParkValuation, formatRubles } from './economy.js';
 import { getZoneLevel, getBaseStaffHiredCount, getDistinctStaffRolesHiredCount, getStaffLevel, getOwnedLandSectorsCount, getBuiltBuildingsCount } from './buildings.js';
 import { fillAllWarehouseToMax } from './warehouse.js';
 import { getMarketingBonuses, getNetworkSummary } from './tycoon.js';
-import { isElectricCar, findBestCarForInstantAdRepair, applyInstantAdRepair } from './cars.js';
+import { isElectricCar, findBestCarForInstantAdRepair, applyInstantAdRepair, grantFreeCarByModelKey, tuneAllFleetInstant } from './cars.js';
 import {
   showRewardedVideoAd,
   tryShowInterstitialAd,
   purchaseYandexProduct,
   consumeYandexPurchase,
-  getServerTimestamp
+  getServerTimestamp,
+  notifyHappyTime
 } from './sdk.js';
 import { saveGame } from './save.js';
 import { playSfx } from './audio.js';
@@ -165,25 +167,197 @@ export function claimCurrentQuestReward() {
   return { ok: true, reward: status.reward };
 }
 
-// --- 7-ДНЕВНАЯ СЕРИЯ ВХОДОВ ---
+// --- 7-ДНЕВНАЯ СЕРИЯ ВХОДОВ И КОЛЕСО УДАЧИ ---
 
-export function claimLoginStreakReward() {
+export function getDailyRewardsStatus() {
+  const state = getState();
+  const streak = clamp(Number(state.loginStreak) || 1, 1, 7);
+  const canClaim = Boolean(state.pendingLoginReward);
+  const daysCfg = Array.isArray(CONFIG.DAILY_REWARDS) ? CONFIG.DAILY_REWARDS : [];
+  return {
+    currentDay: streak,
+    canClaim,
+    claimedToday: !canClaim,
+    freeUpgradeTokens: state.freeUpgradeTokens || 0,
+    days: daysCfg.map((entry) => ({
+      ...entry,
+      isClaimed: entry.day < streak || (entry.day === streak && !canClaim),
+      isCurrent: entry.day === streak,
+      isClaimable: entry.day === streak && canClaim
+    }))
+  };
+}
+
+export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
   const state = getState();
   const pending = state.pendingLoginReward;
   if (!pending) return { ok: false, reason: L('Уже получено сегодня', 'Already claimed today') };
 
-  const amount = pending.amount || CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS[0];
+  if (doubledByAd) {
+    const adRes = await showRewardedVideoAd();
+    if (!adRes.rewarded) return { ok: false, reason: adRes.reason || L('Реклама не досмотрена', 'Ad not completed') };
+  }
+
+  const day = clamp(Number(pending.day || state.loginStreak) || 1, 1, 7);
+  const cfg = CONFIG.DAILY_REWARDS?.[day - 1] || {
+    day,
+    icon: '🎁',
+    cash: pending.amount || CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS[0],
+    ru: 'Ежедневный бонус',
+    en: 'Daily Bonus'
+  };
+  const mult = doubledByAd ? 2 : 1;
+
   setLoginStreakState(state.loginStreak, state.lastLoginDate, null);
-  adjustMoney(amount, 'bonus', { reason: 'login_streak', streak: state.loginStreak });
-  playSfx('achievement');
+
+  let feedbackSub = L(`Награда дня #${day}`, `Daily Reward Day ${day}`) + (doubledByAd ? L(' (2× за рекламу!)', ' (2× Ad!)') : '');
+  let totalCash = 0;
+
+  if (cfg.carKey) {
+    const fallback = (cfg.fallbackCash || 180000) * mult;
+    const grantRes = grantFreeCarByModelKey(cfg.carKey, { fallbackCash: fallback });
+    const bonusCash = (cfg.cash || 0) * mult;
+    if (bonusCash > 0) adjustMoney(bonusCash, 'bonus', { reason: 'login_streak_car_bonus', day });
+    totalCash = bonusCash + (grantRes.asCash ? grantRes.grantedCash : 0);
+    feedbackSub = grantRes.car
+      ? `${L(grantRes.car.name, grantRes.car.nameEn)} ${L('добавлена в парк!', 'added to Fleet!')}${bonusCash > 0 ? ` + ${formatRubles(bonusCash)}` : ''}`
+      : `${L('Мест нет → компенсация', 'Bay full → cash bonus')} ${formatRubles(totalCash)}`;
+  } else if (cfg.freeUpgrade) {
+    const tokens = (cfg.freeUpgrade || 1) * mult;
+    state.freeUpgradeTokens = (state.freeUpgradeTokens || 0) + tokens;
+    feedbackSub = `+${tokens} ${L('жетон бесплатного апгрейда базы!', 'Free Base Upgrade Token!')}`;
+    emitEvent('zones_changed', { freeUpgradeTokens: state.freeUpgradeTokens });
+  } else if (cfg.boostMin) {
+    const boostMs = (cfg.boostMin || 10) * 60 * 1000 * mult;
+    const now = getServerTimestamp();
+    const baseTime = Math.max(now, state.adBoosts?.untilTimestamp || 0);
+    setAdRevenueBoost(baseTime + boostMs);
+    totalCash = (cfg.cash || 0) * mult;
+    if (totalCash > 0) adjustMoney(totalCash, 'bonus', { reason: 'login_streak_boost', day, doubledByAd });
+    feedbackSub = `${L('Выручка 2× на', '2× Revenue for')} ${(cfg.boostMin || 10) * mult} ${L('мин', 'min')}${totalCash > 0 ? ` + ${formatRubles(totalCash)}` : ''}`;
+  } else {
+    totalCash = (cfg.cash || pending.amount || CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS[0]) * mult;
+    adjustMoney(totalCash, 'bonus', { reason: 'login_streak', day, doubledByAd });
+    feedbackSub = `+${formatRubles(totalCash)} (${feedbackSub})`;
+  }
+
+  playSfx('fanfare');
+  notifyHappyTime();
+  emitEvent('juice_celebrate', { kind: 'daily_reward', day, amount: totalCash });
+  emitEvent('daily_reward_changed', getDailyRewardsStatus());
   pushFloatingFeedback({
-    text: `🎁 +${formatRubles(amount)}`,
-    subtext: L(`День входа #${state.loginStreak}`, `Login day #${state.loginStreak}`),
+    text: `${cfg.icon || '🎁'} ${L(cfg.ru, cfg.en)}!`,
+    subtext: feedbackSub,
     color: '#fbbf24'
   });
+
   checkAllAchievements();
   saveGame({ flushCloud: true });
-  return { ok: true, amount };
+  return { ok: true, day, cfg, amount: totalCash, doubledByAd };
+}
+
+export function claimLoginStreakReward() {
+  return claimDailyLoginReward({ doubledByAd: false });
+}
+
+export function getLuckySpinStatus(nowTs = getServerTimestamp()) {
+  const state = getState();
+  const ls = state.luckySpin || { nextFreeAtMs: 0, totalSpins: 0 };
+  const totalSpins = Number(ls.totalSpins) || 0;
+  const nextFreeAtMs = Number(ls.nextFreeAtMs) || 0;
+  const canFreeSpin = totalSpins === 0 || nowTs >= nextFreeAtMs;
+  const cooldownSec = canFreeSpin ? 0 : Math.ceil((nextFreeAtMs - nowTs) / 1000);
+  return {
+    slices: CONFIG.LUCKY_SPIN?.SLICES || [],
+    canFreeSpin,
+    cooldownSec,
+    totalSpins,
+    lastSliceId: ls.lastSliceId || null
+  };
+}
+
+function pickLuckySliceIndex(slices) {
+  const weights = [20, 16, 15, 16, 12, 9, 7, 5];
+  const total = slices.reduce((acc, _s, idx) => acc + (weights[idx] ?? 10), 0);
+  let roll = Math.random() * total;
+  for (let i = 0; i < slices.length; i += 1) {
+    roll -= weights[i] ?? 10;
+    if (roll <= 0) return i;
+  }
+  return 0;
+}
+
+export async function spinLuckyWheel({ useAd = false, deferCelebration = false } = {}) {
+  const state = getState();
+  const now = getServerTimestamp();
+  const status = getLuckySpinStatus(now);
+  const slices = status.slices;
+  if (!slices.length) return { ok: false, reason: L('Колесо недоступно', 'Wheel unavailable') };
+
+  if (useAd) {
+    const adRes = await showRewardedVideoAd();
+    if (!adRes.rewarded) return { ok: false, reason: adRes.reason || L('Реклама не просмотрена', 'Ad skipped') };
+  } else {
+    if (!status.canFreeSpin) {
+      return { ok: false, reason: L(`След. бесплатно через ${status.cooldownSec}с`, `Next free spin in ${status.cooldownSec}s`) };
+    }
+    state.luckySpin.nextFreeAtMs = now + (CONFIG.LUCKY_SPIN?.COOLDOWN_MS || 300000);
+  }
+
+  const sliceIndex = pickLuckySliceIndex(slices);
+  const slice = slices[sliceIndex];
+  const prevTotalSpins = Number(state.luckySpin?.totalSpins) || 0;
+  state.luckySpin.totalSpins = prevTotalSpins + 1;
+  state.luckySpin.lastSliceId = slice.id;
+
+  let prizeText = L(slice.labelRu || slice.label, slice.labelEn || slice.label);
+  let cashWon = 0;
+
+  if (slice.type === 'cash') {
+    const rawCash = getRewardedCashGrantAmount() * 0.45 * (slice.mult || 1);
+    cashWon = Math.max(2500, Math.round(rawCash / 500) * 500);
+    adjustMoney(cashWon, 'bonus', { reason: 'lucky_spin', sliceId: slice.id });
+    prizeText = `+${formatRubles(cashWon)}!`;
+  } else if (slice.type === 'boost') {
+    const baseTime = Math.max(now, state.adBoosts?.untilTimestamp || 0);
+    setAdRevenueBoost(baseTime + (slice.boostMin || 5) * 60 * 1000);
+    prizeText = `⚡ ${L('Выручка 2×', '2× Revenue')} (${slice.boostMin || 5} ${L('мин', 'min')})!`;
+  } else if (slice.type === 'tune') {
+    const res = tuneAllFleetInstant();
+    prizeText = `🛠️ ${res.tunedCount || state.cars.length} ${L('авто обслужены 100%!', 'Cars Tuned 100%!')}`;
+  } else if (slice.type === 'wave') {
+    state.greenWaveUntilMs = Date.now() + (slice.durationMs || 45000);
+    prizeText = L('🟢 Зелёная волна (+45% скорость)!', '🟢 Green Wave (+45% Speed)!');
+    emitEvent('green_wave_changed', { untilMs: state.greenWaveUntilMs });
+  } else if (slice.type === 'upgrade') {
+    state.freeUpgradeTokens = (state.freeUpgradeTokens || 0) + 1;
+    prizeText = L('🏗️ +1 жетон апгрейда!', '🏗️ +1 Free Upgrade Token!');
+    emitEvent('zones_changed', { freeUpgradeTokens: state.freeUpgradeTokens });
+  }
+
+  const triggerCelebration = () => {
+    playSfx('fanfare');
+    notifyHappyTime();
+    emitEvent('lucky_spin_result', { sliceIndex, slice, prizeText, cashWon });
+    emitEvent('juice_celebrate', { kind: 'lucky_spin', sliceId: slice.id, amount: cashWon });
+    pushFloatingFeedback({
+      text: `${slice.icon} ${L(slice.labelRu || slice.label, slice.labelEn || slice.label)}`,
+      subtext: prizeText,
+      color: slice.color || '#fbbf24'
+    });
+  };
+
+  if (!deferCelebration) {
+    triggerCelebration();
+  }
+
+  saveGame({ flushCloud: false });
+
+  if (!useAd && prevTotalSpins >= 1) {
+    tryShowInterstitialAd({ trigger: 'lucky_spin_free' });
+  }
+
+  return { ok: true, sliceIndex, slice, prizeText, cashWon, celebrate: triggerCelebration };
 }
 
 // --- ДОСТИЖЕНИЯ ---

@@ -37,7 +37,7 @@ import {
   getTimeFareMultiplier,
   isNightPeriod
 } from './time.js';
-import { getTotalRevenueMultiplier, formatRubles } from './economy.js';
+import { getTotalRevenueMultiplier, formatRubles, isGreenWaveActive } from './economy.js';
 import {
   checkCarReadyForTrip,
   isElectricCar,
@@ -326,7 +326,7 @@ function computeNextOrderSpawnDelaySec() {
   return clamp(baseSec / Math.max(0.12, timeDemand * ratingFactor * mkt * priceDemand * eventDemand * discipline * fleetVisibility), 0.45, 26);
 }
 
-export function spawnSingleOrder({ silent = false } = {}) {
+export function spawnSingleOrder({ silent = false, isFlash = false } = {}) {
   const state = getState();
   if (state.orders.length >= getMaxOrderQueueSize()) return null;
   if (state.aggregatorBlockRemainingSec > 0 || state.director?.aggregatorFrozen) return null;
@@ -364,7 +364,9 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const tariffMult = getClassFarePriceMultiplier(orderClass);
   const timeMult = getTimeFareMultiplier();
   const ratingMult = getParkRatingFareMultiplier();
-  const vipMult = isVip && !isHeliOrder ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0;
+  const vipMult = isFlash
+    ? (CONFIG.FLASH_ORDERS?.FARE_MULT || 2.2)
+    : (isVip && !isHeliOrder ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0);
 
   const rawFare = ((clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm) * getCityFareScale();
   const baseFare = Math.round(rawFare * tariffMult * dispBonus * highClsBonus * timeMult * ratingMult * vipMult);
@@ -380,10 +382,13 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const isNightUnpleasant =
     isNightPeriod() && Math.random() < CONFIG.ORDERS.BASE_UNPLEASANT_CHANCE * period.unpleasantChanceMultiplier;
 
-  const ttlSec =
-    CONFIG.ORDERS.ORDER_TTL_SEC +
-    (CONFIG.STAFF_ROLES.dispatcher.ttlBonusSec?.[dispLvl] || 0) +
-    (uniq.ttlBonusSec || 0);
+  const ttlSec = isFlash
+    ? (CONFIG.FLASH_ORDERS?.TTL_SEC || 15)
+    : (
+      CONFIG.ORDERS.ORDER_TTL_SEC +
+      (CONFIG.STAFF_ROLES.dispatcher.ttlBonusSec?.[dispLvl] || 0) +
+      (uniq.ttlBonusSec || 0)
+    );
 
   const fromRu = fromRuArr[fromIdx];
   const fromEn = fromEnArr[fromIdx % fromEnArr.length];
@@ -393,7 +398,8 @@ export function spawnSingleOrder({ silent = false } = {}) {
   const order = {
     id: generateId('ord'),
     orderClass,
-    isVip,
+    isVip: isVip || isFlash,
+    isFlash: Boolean(isFlash),
     isHeli: isHeliOrder,
     fromRu,
     fromEn,
@@ -426,7 +432,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   removeOrder(orderId);
 
   const speedFactor = getDriverSpeedFactor(driver) * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
-  const isManualRide = Boolean(driver.isPlayer);
+  const isManualRide = Boolean(driver.isPlayer && !state.runtime.guidedTutorial?.active);
   const durationSec = isManualRide ? 10.0 : estimateOrderDurationSec(order.distanceKm, speedFactor, Boolean(order.isHeli || isHelicopter(car)));
   const startedAlreadyOut = Boolean(!isManualRide && car.inCity);
   const rideMode = isManualRide ? pickNextRideMiniGameMode(state.runtime.lastRideMiniGameMode) : null;
@@ -852,7 +858,10 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
   if (state.aggregatorBlockRemainingSec <= 0 && !state.director?.aggregatorFrozen) {
     const nextSpawn = state.orderSpawnTimerSec - dtSec;
     if (nextSpawn <= 0) {
-      spawnSingleOrder({ silent: isBg });
+      const flashRoll = !isBg && (state.lifetimeStats.totalTripsCompleted || 0) >= 1
+        && !state.orders.some((o) => o.isFlash)
+        && Math.random() < (CONFIG.FLASH_ORDERS?.CHANCE || 0.24);
+      spawnSingleOrder({ silent: isBg, isFlash: flashRoll });
       setOrderSpawnTimer(computeNextOrderSpawnDelaySec());
     } else {
       state.orderSpawnTimerSec = nextSpawn;
@@ -890,10 +899,15 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
       continue;
     }
 
-    const stepSec = Math.min(dtSec, trip.durationSec - trip.elapsedSec);
+    const nowMs = Date.now();
+    const nitroActive = (car.nitroUntilMs || 0) > nowMs;
+    const waveActive = isGreenWaveActive(nowMs);
+    const tripSpeedMult = (nitroActive ? (CONFIG.NITRO?.SPEED_MULT || 2.15) : 1.0) * (waveActive ? 1.45 : 1.0);
+    const effectiveDtSec = dtSec * tripSpeedMult;
+    const stepSec = Math.min(effectiveDtSec, Math.max(0, trip.durationSec - trip.elapsedSec));
     const stepRatio = stepSec / Math.max(0.1, trip.durationSec);
     const deltaKm = trip.order.distanceKm * stepRatio;
-    trip.elapsedSec += dtSec;
+    trip.elapsedSec += effectiveDtSec;
     trip.kmDrivenSoFar += deltaKm;
 
     const wearRes = applyTripStepWearToCar(car, deltaKm, trip.driverSnapshot.skill, dtGameHours);

@@ -16,7 +16,9 @@ import {
 import { tickGameTime } from './time.js';
 import { initAudio, syncAudioMuteState } from './audio.js';
 import { initEconomy } from './economy.js';
-import { tickBuildings } from './buildings.js';
+import { tickBuildings, tickZoneConstructionsRealTime } from './buildings.js';
+import { initJuiceFx } from './fx.js';
+import { tickStreetEvents } from './events3d.js';
 import { tickWarehouse } from './warehouse.js';
 import { tickBranches } from './tycoon.js';
 import { tickCars, ensureUsedMarketPopulated } from './cars.js';
@@ -176,6 +178,10 @@ function gameLoop(nowMs) {
     }
 
     if (!getState().runtime.isPaused) {
+      forEachUnlockedPark(() => {
+        tickZoneConstructionsRealTime(realDtSec);
+      });
+      tickStreetEvents(realDtSec);
       tickDirectorControl(realDtSec, totalGameHoursThisFrame);
     }
 
@@ -205,6 +211,7 @@ async function bootstrapGame() {
     setupBrowserModerationGuards();
     initAudio();
     initEconomy();
+    initJuiceFx();
 
     if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
       window.cheatMoney = () => {

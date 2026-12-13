@@ -966,3 +966,5 @@ export async function fetchParkLeaderboardEntries() {
     return { available: false, reason: 'error', entries: [], userRank: null };
   }
 }
+
+export function notifyHappyTime() {}

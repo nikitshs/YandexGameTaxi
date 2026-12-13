@@ -38,6 +38,7 @@ import {
   setPendingWaybill,
   updateSettings,
   emitEvent,
+  adjustMoney,
   resetStateForNewGame
 } from './state.js';
 import { L, getLang, formatNumber, formatDecimal, getCurrencySymbol, onLangChange } from './i18n.js';
@@ -55,7 +56,8 @@ import {
   getTotalRevenueMultiplier,
   getAdBoostRemainingSec,
   calculateParkValuation,
-  getDailyPnLSummary
+  getDailyPnLSummary,
+  isGreenWaveActive
 } from './economy.js';
 import {
   getParkingCapacity,
@@ -177,7 +179,8 @@ import {
   swapAllFleetSeasonalTires,
   openMiniGameForWaitingCar,
   getManualBayActionLabel,
-  generateUsedCarOffers
+  generateUsedCarOffers,
+  activateCarNitro
 } from './cars.js';
 import {
   canHireCandidate,
@@ -209,6 +212,10 @@ import {
   getCurrentQuestStatus,
   claimCurrentQuestReward,
   claimLoginStreakReward,
+  getDailyRewardsStatus,
+  claimDailyLoginReward,
+  getLuckySpinStatus,
+  spinLuckyWheel,
   getRewardedCashGrantAmount,
   getRewardedCashCooldownSec,
   activateRewardedCashGrant,
@@ -234,6 +241,7 @@ import {
   tryShowInterstitialAd,
   tryShowMenuStartFallbackAd,
   syncStickyBanner,
+  notifyHappyTime,
   getDeviceProfile
 } from './sdk.js';
 import { saveGame } from './save.js';
@@ -257,6 +265,12 @@ let hudDirtyCooldownSec = 0;
 let hudTickerSec = 0;
 let toastTimeoutId = null;
 let toastActive = false;
+let luckySpinAngleDeg = 0;
+let luckySpinResultInfo = null;
+let lastNitroUsedAtMs = Date.now();
+let idleWithOrdersSec = 0;
+let smartHintAccSec = 10;
+const smartHintLastShownMs = Object.create(null);
 let lastHudPodBottomPx = -1;
 let lastHudBannerTopPx = -1;
 let hudLayoutRafPending = false;
@@ -1191,6 +1205,291 @@ const MAIN_MENU_NEWS = Object.freeze([
   }
 ]);
 
+// --- 3-ШАГОВОЕ ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ, НАГРАДЫ 7 ДНЕЙ И КОЛЕСО УДАЧИ ---
+
+export function startGuidedTutorial() {
+  const st = getState();
+  if (st.tutorialCompleted) return;
+  st.runtime.guidedTutorial = { active: true, step: 0, targetCarId: null };
+  st.hasNamedStarterPark = true;
+  renderGuidedTutorial();
+}
+
+export function finishGuidedTutorial({ rewardBonus = true } = {}) {
+  const st = getState();
+  if (!st.runtime.guidedTutorial?.active && st.tutorialCompleted) return;
+  st.runtime.guidedTutorial = { active: false, step: 3, targetCarId: null };
+  st.tutorialCompleted = true;
+  st.hasNamedStarterPark = true;
+  if (rewardBonus) {
+    const bonus = 15000;
+    adjustMoney(bonus, 'bonus', { reason: 'guided_tutorial_complete' });
+    playSfx('fanfare');
+    notifyHappyTime();
+    emitEvent('juice_celebrate', { kind: 'tutorial_complete', count: 56, coins: 12 });
+    showToast(L(`🎉 Обучение пройдено! Стартовый бонус +${formatRubles(bonus)}!`, `🎉 Onboarding Complete! +${formatRubles(bonus)} Bonus!`), 'good');
+  }
+  renderGuidedTutorial();
+  saveGame({ flushCloud: false });
+}
+
+export function advanceGuidedTutorial(targetStep) {
+  const st = getState();
+  const gt = st.runtime.guidedTutorial;
+  if (!gt || !gt.active) return;
+  if (targetStep >= 3) {
+    finishGuidedTutorial({ rewardBonus: true });
+    return;
+  }
+  if (gt.step < targetStep) {
+    gt.step = targetStep;
+    playSfx('coin');
+    renderGuidedTutorial();
+  }
+}
+
+export function renderGuidedTutorial() {
+  const layer = document.getElementById('guided-tutorial-layer');
+  if (!layer) return;
+  const st = getState();
+  const gt = st.runtime.guidedTutorial;
+  if (
+    !gt ||
+    !gt.active ||
+    st.runtime.mainMenuOpen ||
+    st.runtime.namingModalMode ||
+    st.runtime.dailyRewardsOpen ||
+    st.runtime.luckySpinOpen
+  ) {
+    layer.style.display = 'none';
+    layer.innerHTML = '';
+    return;
+  }
+
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  let targetEl = null;
+  let title = '';
+  let desc = '';
+  let ctaHtml = '';
+
+  if (gt.step === 0) {
+    targetEl = document.querySelector('[data-action="accept-order"]') || document.querySelector('#dispatch-feed .radio-feed-card');
+    title = L('Примите первый заказ!', 'Accept Your First Ride!');
+    desc = L('Нажмите кнопку заказа, чтобы отправить стартовое такси на маршрут.', 'Tap the Dispatch button to send your starter cab onto the street.');
+    ctaHtml = `<button class="btn ghost" data-action="tutorial-finish">${L('Пропустить', 'Skip')}</button>`;
+  } else if (gt.step === 1) {
+    const hasTouch = Boolean(getDeviceProfile?.().isTouch);
+    title = L('Ускоряйте поездку Нитро!', 'Boost Trips with Nitro!');
+    desc = hasTouch
+      ? L('Тапните в любое пустое место на карте, чтобы включить Нитро и получить бонус!', 'Tap any empty spot on the 3D map to fire Nitro and earn bonus cash!')
+      : L('Нажмите в любое пустое место на карте (или Пробел), пока такси едет — ×2.15 скорость + бонус!', 'Click any empty spot on the map (or press Space) while driving for 2.15× speed + cash!');
+    ctaHtml = `
+      <button class="btn amber" data-action="tutorial-nitro">⚡ ${L('Нитро!', 'Nitro!')}</button>
+      <button class="btn ghost" data-action="tutorial-finish">${L('Пропустить', 'Skip')}</button>
+    `;
+  } else {
+    const deskGarage = document.querySelector('#cockpit-dock [data-action="open-hub"][data-hub="garage"]');
+    const deskRect = deskGarage?.getBoundingClientRect();
+    targetEl = (deskRect && deskRect.width > 0)
+      ? deskGarage
+      : (document.querySelector('#cockpit-dock .dock-menu-toggle') || document.querySelector('.cockpit-dock'));
+    title = L('Развивайте таксопарк!', 'Grow Your Taxi Empire!');
+    desc = L('Откройте раздел «Парк», чтобы улучшать здания, покупать участки и новые машины.', 'Open Park to upgrade buildings, unlock lots, and buy more cabs.');
+    ctaHtml = `
+      <button class="btn emerald" data-action="open-hub" data-hub="garage" data-sub="market">🚕 ${L('Открыть Парк', 'Open Park')}</button>
+      <button class="btn amber" data-action="tutorial-finish">${L('Забрать', 'Claim')} +${formatRubles(15000)}!</button>
+    `;
+  }
+
+  if (gt.step === 1) {
+    layer.style.display = 'block';
+    layer.innerHTML = `
+      <div class="gt-tooltip-card gt-step-center">
+        <div class="gt-step-badge">${L('ШАГ 2 / 3 · НИТРО', 'STEP 2 / 3 · NITRO')}</div>
+        <strong>${escapeHtml(title)}</strong>
+        <p>${escapeHtml(desc)}</p>
+        <div class="gt-tap-hint" aria-hidden="true">👆 ${L('Тап по карте / Пробел', 'Tap Map / Spacebar')}</div>
+        <div class="gt-actions">${ctaHtml}</div>
+      </div>
+    `;
+    return;
+  }
+
+  let rect = { left: vw * 0.5 - 120, top: vh * 0.45 - 40, width: 240, height: 80 };
+  if (targetEl) {
+    const r = targetEl.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      rect = {
+        left: Math.max(8, r.left - 6),
+        top: Math.max(8, r.top - 6),
+        width: Math.min(vw - 16, r.width + 12),
+        height: Math.min(vh - 16, r.height + 12)
+      };
+    }
+  }
+
+  const tipWidth = Math.min(310, vw - 24);
+  const placeLeft = gt.step === 0 && rect.left > tipWidth + 28;
+  const tipLeft = placeLeft
+    ? rect.left - tipWidth - 18
+    : Math.max(12, Math.min(vw - tipWidth - 12, rect.left + rect.width * 0.5 - tipWidth * 0.5));
+  const showAbove = rect.top > vh * 0.52;
+  const tipTop = placeLeft
+    ? Math.max(12, Math.min(vh - 170, rect.top - 24))
+    : showAbove
+      ? Math.max(12, rect.top - 172)
+      : Math.min(vh - 175, rect.top + rect.height + 14);
+
+  const handLeft = Math.max(12, Math.min(vw - 44, rect.left + rect.width * 0.5 - 14));
+  const handTop = Math.max(12, Math.min(vh - 44, rect.top + rect.height * 0.5 - 10));
+
+  layer.style.display = 'block';
+  layer.innerHTML = `
+    <div class="gt-spotlight-box" style="left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;"></div>
+    <div class="gt-hand-pointer" style="left:${Math.round(handLeft)}px;top:${Math.round(handTop)}px;">👆</div>
+    <div class="gt-tooltip-card" style="left:${Math.round(tipLeft)}px;top:${Math.round(tipTop)}px;">
+      <div class="gt-step-badge">${L(`ШАГ ${gt.step + 1} / 3 · БЫСТРЫЙ СТАРТ`, `STEP ${gt.step + 1} / 3 · QUICK START`)}</div>
+      <strong>${escapeHtml(title)}</strong>
+      <p>${escapeHtml(desc)}</p>
+      <div class="gt-actions">${ctaHtml}</div>
+    </div>
+  `;
+}
+
+export function renderDailyRewardsOverlay() {
+  const el = document.getElementById('daily-rewards-overlay');
+  if (!el) return;
+  const st = getState();
+  if (!st.runtime.dailyRewardsOpen) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  const dr = getDailyRewardsStatus();
+  const cardsHtml = dr.days.map((d) => {
+    const cls = [
+      'daily-day-card',
+      d.day === 7 ? 'day-7' : '',
+      d.isCurrent ? 'is-current' : '',
+      d.isClaimed ? 'is-claimed' : ''
+    ].filter(Boolean).join(' ');
+    const badge = d.isClaimed
+      ? `<span class="pill good">✓ ${L('Получено', 'Claimed')}</span>`
+      : d.isClaimable
+        ? `<span class="pill warn">${L('ГОТОВО!', 'READY!')}</span>`
+        : `<span class="pill">${L('День', 'Day')} ${d.day}</span>`;
+    return `
+      <div class="${cls}">
+        ${badge}
+        <div class="daily-day-icon">${d.icon}</div>
+        <div class="daily-day-label">${escapeHtml(L(d.labelRu, d.labelEn))}</div>
+        <div class="card-sub">${escapeHtml(L(d.ru, d.en))}</div>
+      </div>
+    `;
+  }).join('');
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <section class="daily-rewards-card" role="dialog" aria-modal="true" aria-label="${L('Награды за 7 дней', '7-Day Daily Rewards')}">
+      <div class="card-top">
+        <div>
+          <div class="mg-kicker">${L('КАЛЕНДАРЬ СЕРИИ ВХОДОВ', '7-DAY STREAK CALENDAR')}</div>
+          <h3 style="margin:2px 0 0;font-size:20px;">🎁 ${L('Ежедневные награды', 'Daily Login Rewards')}</h3>
+        </div>
+        <button class="icon-ctrl-btn" data-action="close-daily-rewards" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
+      </div>
+      <div class="daily-grid">${cardsHtml}</div>
+      ${
+        dr.canClaim
+          ? `<div class="btn-row">
+              <button class="btn amber" style="flex:1" data-action="claim-daily-reward">🎁 ${L('Забрать День', 'Claim Day')} ${dr.currentDay}</button>
+              <button class="btn emerald" style="flex:1" data-action="claim-daily-reward-2x">${svgIcon('video', 15)} <span>${L('2× Награда (Реклама)', '2× Reward (Ad)')}</span></button>
+            </div>`
+          : `<div class="card-sub" style="text-align:center;">${L(`Сегодняшняя награда получена! Заходите завтра за Днём ${Math.min(7, dr.currentDay + 1)}.`, `Today's reward collected! Come back tomorrow for Day ${Math.min(7, dr.currentDay + 1)}.`)}</div>`
+      }
+    </section>
+  `;
+}
+
+function buildLuckyWheelSvg(slices) {
+  const n = slices.length || 8;
+  const cx = 150;
+  const cy = 150;
+  const r = 146;
+  const sliceDeg = 360 / n;
+  const paths = slices.map((s, idx) => {
+    const a0 = ((idx * sliceDeg - 90 - sliceDeg * 0.5) * Math.PI) / 180;
+    const a1 = (((idx + 1) * sliceDeg - 90 - sliceDeg * 0.5) * Math.PI) / 180;
+    const x0 = cx + r * Math.cos(a0);
+    const y0 = cy + r * Math.sin(a0);
+    const x1 = cx + r * Math.cos(a1);
+    const y1 = cy + r * Math.sin(a1);
+    const midDeg = idx * sliceDeg;
+    const lbl = L(s.labelRu || s.label, s.labelEn || s.label);
+    return `
+      <g>
+        <path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${s.color}" stroke="#0f172a" stroke-width="2" />
+        <g transform="translate(${cx},${cy}) rotate(${midDeg}) translate(0,-100)">
+          <text x="0" y="-6" text-anchor="middle" font-size="22">${s.icon}</text>
+          <text x="0" y="14" text-anchor="middle" fill="#0f172a" font-family="Rubik,Montserrat,sans-serif" font-weight="700" font-size="10">${escapeHtml(lbl)}</text>
+        </g>
+      </g>
+    `;
+  }).join('');
+  return `<svg viewBox="0 0 300 300" width="100%" height="100%" aria-hidden="true">${paths}</svg>`;
+}
+
+export function renderLuckySpinOverlay() {
+  const el = document.getElementById('lucky-spin-overlay');
+  if (!el) return;
+  const st = getState();
+  if (!st.runtime.luckySpinOpen) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  const ls = getLuckySpinStatus();
+  const isSpinning = Boolean(st.runtime.luckySpinSpinning);
+  if (isSpinning && document.getElementById('lucky-wheel-rotator')) {
+    el.querySelectorAll('button').forEach((btn) => { btn.disabled = true; });
+    return;
+  }
+  const cdMin = Math.floor(ls.cooldownSec / 60);
+  const cdSec = String(ls.cooldownSec % 60).padStart(2, '0');
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <section class="lucky-spin-card" role="dialog" aria-modal="true" aria-label="${L('Колесо Удачи', 'Lucky Spin Wheel')}">
+      <div class="card-top" style="width:100%;">
+        <div style="text-align:left;">
+          <div class="mg-kicker">${L('КАЖДЫЕ 5 МИН · КРУПНЫЕ ПРИЗЫ', 'EVERY 5 MIN · BIG PRIZES')}</div>
+          <h3 style="margin:2px 0 0;font-size:20px;">🎡 ${L('Колесо Удачи', 'Lucky Spin Wheel')}</h3>
+        </div>
+        <button class="icon-ctrl-btn" data-action="close-lucky-spin" aria-label="${L('Закрыть', 'Close')}" ${isSpinning ? 'disabled' : ''}>${svgIcon('close', 16)}</button>
+      </div>
+      <div class="wheel-stage">
+        <div class="wheel-pointer"></div>
+        <div class="wheel-rotator" id="lucky-wheel-rotator" style="transform:rotate(${luckySpinAngleDeg}deg);">
+          ${buildLuckyWheelSvg(ls.slices)}
+        </div>
+        <div class="wheel-center-cap">${L('КРУТИ', 'SPIN')}</div>
+      </div>
+      <div id="lucky-spin-result-box" class="card-sub" style="min-height:22px;font-weight:700;color:#fde68a;">
+        ${luckySpinResultInfo ? `${escapeHtml(luckySpinResultInfo)}` : L('Крутите колесо: деньги, буст 2×, Зелёная волна и апгрейд!', 'Spin to win Cash, 2× Surge, Green Wave, or Free Upgrades!')}
+      </div>
+      <div class="btn-row" style="width:100%;">
+        <button class="btn amber" style="flex:1" data-action="spin-lucky-free" ${ls.canFreeSpin && !isSpinning ? '' : 'disabled'}>
+          ${ls.canFreeSpin ? `🎡 ${L('БЕСПЛАТНО!', 'FREE SPIN!')}` : `⏳ ${cdMin}:${cdSec}`}
+        </button>
+        <button class="btn emerald" style="flex:1" data-action="spin-lucky-ad" ${isSpinning ? 'disabled' : ''}>
+          ${svgIcon('video', 15)} <span>${L('За рекламу!', 'Ad Spin!')}</span>
+        </button>
+      </div>
+    </section>
+  `;
+}
+
 export function renderMainMenuOverlay() {
   const el = document.getElementById('main-menu-overlay');
   if (!el) return;
@@ -1306,6 +1605,7 @@ export function renderSettingsOverlay() {
     : `
         <div class="btn-row" style="margin-top:4px;">
           <button class="btn emerald" style="flex:1" data-action="manual-save">${svgIcon('check', 15)} <span>${L('Сохранить', 'Save Game')}</span></button>
+          <button class="btn ghost" style="flex:1" data-action="reset-cam">${svgIcon('compass', 15)} <span>${L('Сброс камеры (R)', 'Reset Cam (R)')}</span></button>
           <button class="btn ghost" style="flex:1" data-action="open-tutorial">${svgIcon('target', 15)} <span>${L('Обучение', 'Tutorial')}</span></button>
         </div>
         <button class="btn ghost full" data-action="return-main-menu">${svgIcon('empire', 15)} <span>${L('В главное меню', 'Main Menu')}</span></button>
@@ -1620,6 +1920,37 @@ export function renderWaybillOverlay() {
 
 // --- РЕНДЕР БОРТОВОГО КОКПИТА ---
 
+function bonusGiftSvg() {
+  return `<svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <rect x="6" y="15" width="24" height="16" rx="3" fill="#fef08a" stroke="#451a03" stroke-width="2"/>
+    <rect x="4" y="10" width="28" height="6.5" rx="2.5" fill="#fde047" stroke="#451a03" stroke-width="2"/>
+    <rect x="15.2" y="10" width="5.6" height="21" fill="#e11d48" stroke="#451a03" stroke-width="1.6"/>
+    <path d="M18 10C15 5.2 9 4.5 9 8.2C9 10 14 10 18 10Z" fill="#f43f5e" stroke="#451a03" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M18 10C21 5.2 27 4.5 27 8.2C27 10 22 10 18 10Z" fill="#f43f5e" stroke="#451a03" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M8.5 5.5L9.3 3.5L10.1 5.5L12.1 6.3L10.1 7.1L9.3 9.1L8.5 7.1L6.5 6.3Z" fill="#ffffff"/>
+    <path d="M29.5 18.5L30.1 17L30.7 18.5L32.2 19.1L30.7 19.7L30.1 21.2L29.5 19.7L28 19.1Z" fill="#ffffff"/>
+  </svg>`;
+}
+
+function bonusWheelSvg() {
+  return `<svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <circle cx="18" cy="18" r="14.5" fill="#1e1b4b" stroke="#fde047" stroke-width="2"/>
+    <g class="bonus-wheel-rotor">
+      <path d="M18 18L18 5.5A12.5 12.5 0 0 1 26.8 9.2Z" fill="#f59e0b"/>
+      <path d="M18 18L26.8 9.2A12.5 12.5 0 0 1 30.5 18Z" fill="#ec4899"/>
+      <path d="M18 18L30.5 18A12.5 12.5 0 0 1 26.8 26.8Z" fill="#10b981"/>
+      <path d="M18 18L26.8 26.8A12.5 12.5 0 0 1 18 30.5Z" fill="#38bdf8"/>
+      <path d="M18 18L18 30.5A12.5 12.5 0 0 1 9.2 26.8Z" fill="#a855f7"/>
+      <path d="M18 18L9.2 26.8A12.5 12.5 0 0 1 5.5 18Z" fill="#fb7185"/>
+      <path d="M18 18L5.5 18A12.5 12.5 0 0 1 9.2 9.2Z" fill="#facc15"/>
+      <path d="M18 18L9.2 9.2A12.5 12.5 0 0 1 18 5.5Z" fill="#34d399"/>
+      <circle cx="18" cy="18" r="12.5" stroke="#0f172a" stroke-width="1.3"/>
+    </g>
+    <circle cx="18" cy="18" r="4.2" fill="#fde047" stroke="#451a03" stroke-width="1.8"/>
+    <polygon points="18,7 14.5,1.5 21.5,1.5" fill="#ef4444" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>
+  </svg>`;
+}
+
 export function renderHudAll() {
   hudDirty = false;
   hudDirtyCooldownSec = 0;
@@ -1700,45 +2031,66 @@ export function renderHudAll() {
     if (gearSlot) {
       gearSlot.setAttribute('aria-label', L('Скорость симуляции', 'Simulation Speed'));
       setHtmlIfChanged(gearSlot, 'pod_gear', `
-        <button class="gear-btn ${paused ? 'paused' : ''}" data-action="pause-sim" aria-pressed="${paused}" aria-label="${L('Пауза', 'Pause')}">
-          ${svgIcon('pause', 14)}
-        </button>
-        <button class="gear-btn ${!paused && spd === 1 ? 'active' : ''}" data-action="set-speed" data-speed="1" aria-pressed="${!paused && spd === 1}">1×</button>
-        <button class="gear-btn ${!paused && spd === 2 ? 'active' : ''}" data-action="set-speed" data-speed="2" aria-pressed="${!paused && spd === 2}">2×</button>
-        <button class="gear-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4" aria-pressed="${!paused && spd === 4}">4×</button>
-        <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="${L('Звук', 'Sound')}">
-          ${svgIcon(state.settings.soundEnabled ? 'volume' : 'mute', 15)}
-        </button>
-        <button class="icon-ctrl-btn" data-action="reset-cam" aria-label="${L('Центрировать камеру', 'Reset Camera')}" title="${L('Сброс камеры (R)', 'Reset Camera (R)')}">
-          ${svgIcon('compass', 15)}
-        </button>
-        <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="${L('Топ игроков', 'Top Players')}" title="${L('Топ игроков', 'Top Players')}">
-          ${svgIcon('trophy', 15)}
-        </button>
-        <button class="icon-ctrl-btn" data-action="open-settings" aria-label="${L('Настройки', 'Settings')}" title="${L('Настройки (язык и звук)', 'Settings (language & sound)')}">
-          ${svgIcon('settings', 15)}
-        </button>
+        <div class="speed-segment" role="group" aria-label="${L('Скорость симуляции', 'Simulation Speed')}">
+          <button class="gear-btn ${paused ? 'paused' : ''}" data-action="pause-sim" aria-pressed="${paused}" aria-label="${L('Пауза', 'Pause')}">
+            ${svgIcon('pause', 14)}
+          </button>
+          <button class="gear-btn ${!paused && spd === 1 ? 'active' : ''}" data-action="set-speed" data-speed="1" aria-pressed="${!paused && spd === 1}">1×</button>
+          <button class="gear-btn ${!paused && spd === 2 ? 'active' : ''}" data-action="set-speed" data-speed="2" aria-pressed="${!paused && spd === 2}">2×</button>
+          <button class="gear-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4" aria-pressed="${!paused && spd === 4}">4×</button>
+        </div>
+        <div class="hud-utility-group">
+          <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="${L('Звук', 'Sound')}" title="${L('Звук', 'Sound')}">
+            ${svgIcon(state.settings.soundEnabled ? 'volume' : 'mute', 15)}
+          </button>
+          <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="${L('Топ игроков', 'Top Players')}" title="${L('Топ игроков', 'Top Players')}">
+            ${svgIcon('trophy', 15)}
+          </button>
+          <button class="icon-ctrl-btn" data-action="open-settings" aria-label="${L('Настройки', 'Settings')}" title="${L('Настройки (язык и звук)', 'Settings (language & sound)')}">
+            ${svgIcon('settings', 15)}
+          </button>
+        </div>
       `);
     }
+  }
+
+  // 1b. Левая панель бонусов (Ежедневные награды 7 дней и Колесо Удачи)
+  const bonusRail = document.getElementById('bonus-action-rail');
+  if (bonusRail) {
+    const dailyCanClaim = Boolean(state.pendingLoginReward);
+    const streakDay = Math.max(1, Number(state.loginStreak) || 1);
+    const spinStatus = getLuckySpinStatus();
+    const spinCdMin = Math.floor(spinStatus.cooldownSec / 60);
+    const spinCdSec = String(spinStatus.cooldownSec % 60).padStart(2, '0');
+    const spinTag = spinStatus.canFreeSpin ? L('КРУТИ!', 'FREE!') : `${spinCdMin}:${spinCdSec}`;
+    setHtmlIfChanged(bonusRail, 'bonus_rail', `
+      <button
+        class="bonus-fab bonus-fab--daily ${dailyCanClaim ? 'is-ready' : ''}"
+        data-action="open-daily-rewards"
+        aria-label="${L('Ежедневные награды', 'Daily Login Rewards')}"
+        title="${L('Ежедневные награды (7 дней)', 'Daily Login Rewards')}"
+      >
+        <span class="bonus-fab-art" aria-hidden="true">${bonusGiftSvg()}</span>
+        <span class="bonus-fab-tag ${dailyCanClaim ? 'tag-ready' : ''}">${dailyCanClaim ? L('ЗАБРАТЬ!', 'CLAIM!') : `${L('ДЕНЬ', 'DAY')} ${streakDay}`}</span>
+        ${dailyCanClaim ? '<span class="bonus-fab-badge" aria-hidden="true">!</span>' : ''}
+      </button>
+      <button
+        class="bonus-fab bonus-fab--spin ${spinStatus.canFreeSpin ? 'is-ready' : ''}"
+        data-action="open-lucky-spin"
+        aria-label="${L('Колесо Удачи', 'Lucky Spin Wheel')}"
+        title="${L('Колесо Удачи', 'Lucky Spin Wheel')}"
+      >
+        <span class="bonus-fab-art" aria-hidden="true">${bonusWheelSvg()}</span>
+        <span class="bonus-fab-tag ${spinStatus.canFreeSpin ? 'tag-ready' : ''}">${spinTag}</span>
+        ${spinStatus.canFreeSpin ? '<span class="bonus-fab-badge" aria-hidden="true">1</span>' : ''}
+      </button>
+    `);
   }
 
   // 2. Правая лента рации
   const feed = document.getElementById('dispatch-feed');
   if (feed) {
     const quest = getCurrentQuestStatus();
-    const loginHtml = state.pendingLoginReward
-      ? `
-        <div class="feed-card contract-card ready" data-action="claim-login-streak">
-          <div class="contract-head">
-            <span>${svgIcon('gift', 14)} ${L('ЕЖЕДНЕВНАЯ СМЕНА', 'SHIFT BONUS')} #${state.pendingLoginReward.streak}</span>
-          </div>
-          <div class="contract-foot">
-            <span class="contract-prog">${L('Забрать бонус', 'Claim reward')}</span>
-            <span class="contract-reward">+${formatRubles(state.pendingLoginReward.amount)}</span>
-          </div>
-        </div>
-      `
-      : '';
 
     const dispStatus = getActiveShiftStatus('dispatcher');
     const autoActive = isAutoDispatchActive();
@@ -1769,9 +2121,9 @@ export function renderHudAll() {
             const isManualBonus = Boolean(check.ok && check.crew?.driver?.isPlayer);
             const payout = Math.round(ord.fare * revMult * (isManualBonus ? 1.5 : 1.0));
             return `
-              <div class="radio-order-item">
+              <div class="radio-order-item ${ord.isFlash ? 'flash-order-card' : ''}">
                 <div class="card-top">
-                  <span class="pill ${ord.orderClass}">${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+                  <span class="pill ${ord.orderClass}">${ord.isFlash ? `<span class="flash-badge">⚡ 2.2×</span> ` : ''}${L(cls.ru, cls.en)}${ord.isVip && !ord.isFlash ? ' · VIP' : ''}</span>
                   <span class="radio-fare">+${formatRubles(payout)}${isManualBonus ? ' ×1.5' : ''}</span>
                 </div>
                 <div class="radio-route">
@@ -1883,7 +2235,6 @@ export function renderHudAll() {
       ${waybillAlertHtml}
       ${marketHtml}
       ${finesAlertHtml}
-      ${loginHtml}
       <div class="feed-card radio-feed-card">
         <div class="radio-header">
           <span>📡 ${L('ЭФИР', 'RADIO')} (${state.orders.length}/${getMaxOrderQueueSize()})</span>
@@ -1967,6 +2318,7 @@ export function renderHudAll() {
 
   const ordersCount = (state.orders || []).length;
   const readyOrdersCount = (state.orders || []).filter((o) => checkOrderAcceptability(o).ok).length;
+  const opp = computeSmartOpportunities(state, anyLowRes);
 
   const mobileDrawerEl = document.getElementById('mobile-dock-drawer');
   if (mobileDrawerEl) {
@@ -1974,7 +2326,7 @@ export function renderHudAll() {
       <div class="mobile-drawer-grid">
         <button class="mobile-drawer-btn ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
           ${svgIcon('taxi', 18)} <span>${L('Парк', 'Park')}</span>
-          ${hasBroken ? '<span class="hub-alert-dot"></span>' : ''}
+          ${hasBroken ? '<span class="hub-alert-dot"></span>' : opp.parkReady ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
         <button class="mobile-drawer-btn ${activeHub === 'supply' ? 'active' : ''}" data-action="open-hub" data-hub="supply">
           ${svgIcon('supply', 18)} <span>${L('Склад', 'Supply')}</span>
@@ -1982,7 +2334,7 @@ export function renderHudAll() {
         </button>
         <button class="mobile-drawer-btn ${activeHub === 'staff' ? 'active' : ''}" data-action="open-hub" data-hub="staff">
           ${svgIcon('users', 18)} <span>${L('Штат', 'Staff')}</span>
-          ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : ''}
+          ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : opp.canHireStaff ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
         <button class="mobile-drawer-btn ${activeHub === 'fines' ? 'active' : ''}" data-action="open-hub" data-hub="fines">
           ${svgIcon('document', 18)} <span>${L('Штрафы', 'Fines')}</span>
@@ -1993,6 +2345,7 @@ export function renderHudAll() {
         </button>
         <button class="mobile-drawer-btn ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
           ${svgIcon('map', 18)} <span>${L('Карта', 'Map')}</span>
+          ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
       </div>
       <div class="mobile-drawer-gauges">
@@ -2018,24 +2371,25 @@ export function renderHudAll() {
       <button class="dock-hub-btn dock-desktop-item ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
         ${svgIcon('taxi', 19)}
         <span>${L('Парк', 'Park')}</span>
-        ${hasBroken ? '<span class="hub-alert-dot"></span>' : ''}
+        ${hasBroken ? '<span class="hub-alert-dot"></span>' : opp.parkReady ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
 
       <button class="dock-hub-btn dock-desktop-item ${activeHub === 'supply' ? 'active' : ''}" data-action="open-hub" data-hub="supply">
         ${svgIcon('supply', 19)}
         <span>${L('Склад', 'Supply')}</span>
+        ${awaitingDeliveryCount > 0 || anyLowRes ? '<span class="hub-alert-dot"></span>' : ''}
       </button>
 
       <button class="dock-hub-btn dock-desktop-item ${activeHub === 'staff' ? 'active' : ''}" data-action="open-hub" data-hub="staff">
         ${svgIcon('users', 19)}
         <span>${L('Штат', 'Staff')}</span>
-        ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : ''}
+        ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : opp.canHireStaff ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
 
       <button class="dock-hub-btn dock-mobile-item dock-menu-toggle ${mobileDockMenuOpen ? 'active' : ''}" data-action="toggle-mobile-menu" aria-expanded="${mobileDockMenuOpen}">
         ${svgIcon('menu', 19)}
         <span>${L('Меню', 'Menu')}</span>
-        ${menuAlerts > 0 ? `<span class="hub-count-badge">${menuAlerts}</span>` : anyLowRes ? '<span class="hub-alert-dot"></span>' : ''}
+        ${menuAlerts > 0 ? `<span class="hub-count-badge">${menuAlerts}</span>` : anyLowRes ? '<span class="hub-alert-dot"></span>' : opp.anyReady ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
 
       <button class="dock-taxi-switch ${pd.isOnLine ? 'online' : ''}" data-action="toggle-player-online">
@@ -2063,6 +2417,7 @@ export function renderHudAll() {
       <button class="dock-hub-btn dock-desktop-item ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
         ${svgIcon('map', 19)}
         <span>${L('Карта', 'Map')}</span>
+        ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
     `);
   }
@@ -2355,6 +2710,7 @@ function buildBuildingInspectorView() {
     upgradeHtml = `<span class="pill good">${svgIcon('check', 14)} ${L('Максимальный архитектурный уровень', 'Max Architectural Level')}</span>`;
   } else {
     const upgDur = getNextZoneBuildDuration(zoneId);
+    const hasToken = (state.freeUpgradeTokens || 0) > 0;
     upgradeHtml = `
       <div class="game-card accent">
         <div class="card-top">
@@ -2365,6 +2721,7 @@ function buildBuildingInspectorView() {
         <button class="btn amber full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="upgrade-zone" data-zone="${zoneId}">
           ${L('Модернизировать здание', 'Upgrade Building')} — ${formatRubles(check.cost || 0)}
         </button>
+        ${hasToken ? `<button class="btn emerald full affordable-pulse" style="margin-top:6px;" data-action="upgrade-zone-free" data-zone="${zoneId}">🎟️ ${L('Бесплатный апгрейд', 'Use Free Upgrade Token')} (${state.freeUpgradeTokens})</button>` : ''}
       </div>
     `;
   }
@@ -2454,6 +2811,7 @@ function buildSlotBuilderView() {
   const unlockedList = allForSlot.filter((z) => (z.minCityTier || 1) <= curTier);
   const lockedList = allForSlot.filter((z) => (z.minCityTier || 1) > curTier);
 
+  const hasToken = (state.freeUpgradeTokens || 0) > 0;
   const cards = unlockedList.length
     ? unlockedList.map((zCfg) => {
         const check = canBuildInSlot(slotId, zCfg.id);
@@ -2468,6 +2826,7 @@ function buildSlotBuilderView() {
             <button class="btn amber full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="build-in-slot" data-slot="${slotId}" data-zone="${zCfg.id}">
               ${check.ok ? `🔨 ${formatRubles(check.cost)}` : escapeHtml(check.reason)}
             </button>
+            ${hasToken ? `<button class="btn emerald full affordable-pulse" style="margin-top:6px;" data-action="build-in-slot-free" data-slot="${slotId}" data-zone="${zCfg.id}">🎟️ ${L('Построить по жетону', 'Use Free Token')} (${state.freeUpgradeTokens})</button>` : ''}
           </div>
         `;
       }).join('')
@@ -3860,10 +4219,10 @@ function buildOrdersHubView() {
       const isManualBonus = Boolean(check.ok && check.crew?.driver?.isPlayer);
       const dispFare = Math.round(ord.fare * mult * (isManualBonus ? 1.5 : 1.0));
       return `
-        <div class="game-card">
+        <div class="game-card ${ord.isFlash ? 'flash-order-card' : ''}">
           <div class="card-top">
             <div>
-              <span class="pill ${ord.orderClass}">${ord.isHeli ? '🚁 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+              <span class="pill ${ord.orderClass}">${ord.isFlash ? `<span class="flash-badge">⚡ 2.2×</span> ` : ''}${ord.isHeli ? '🚁 ' : ''}${L(cls.ru, cls.en)}${ord.isVip && !ord.isFlash ? ' · VIP' : ''}</span>
               <div><strong>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm, 1.14, Boolean(ord.isHeli)))}${L('с', 's')})</strong></div>
             </div>
             <span class="price-tag">+${formatRubles(dispFare)}${isManualBonus ? ' ×1.5' : ''}</span>
@@ -4150,6 +4509,22 @@ function setupUiEvents() {
         setMobileDockMenuOpen(false);
         return;
       }
+      if (st.runtime.luckySpinOpen && !st.runtime.luckySpinSpinning) {
+        e.preventDefault();
+        playSfx('click');
+        st.runtime.luckySpinOpen = false;
+        renderLuckySpinOverlay();
+        renderGuidedTutorial();
+        return;
+      }
+      if (st.runtime.dailyRewardsOpen) {
+        e.preventDefault();
+        playSfx('click');
+        st.runtime.dailyRewardsOpen = false;
+        renderDailyRewardsOverlay();
+        renderGuidedTutorial();
+        return;
+      }
       if (st.runtime.settingsOpen) {
         e.preventDefault();
         playSfx('click');
@@ -4242,8 +4617,8 @@ function setupUiEvents() {
       return;
     }
 
-    // Плавное управление камерой по удержанию клавиш и горячие клавиши разделов
-    if (!activeScope && !st.runtime.activeMiniGame && !st.runtime.namingModalMode) {
+    // Плавное управление камерой по удержанию клавиш, Нитро на Пробел и горячие клавиши разделов
+    if (!activeScope && !st.runtime.activeMiniGame && !st.runtime.namingModalMode && !st.runtime.dailyRewardsOpen && !st.runtime.luckySpinOpen) {
       const camKeys = new Set([
         'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
         'KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyQ', 'KeyE',
@@ -4252,6 +4627,15 @@ function setupUiEvents() {
       if (camKeys.has(e.code)) {
         e.preventDefault();
         setCameraKeyState(e.code, true);
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        const nowMs = Date.now();
+        const drivingCar =
+          st.cars.find((c) => c.status === 'on_trip' && (c.nitroUntilMs || 0) <= nowMs) ||
+          st.cars.find((c) => c.status === 'on_trip');
+        if (drivingCar) {
+          activateCarNitro(drivingCar.id, { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 });
+        }
       } else if (e.code === 'KeyR' || e.code === 'Digit0') {
         e.preventDefault();
         resetCameraView();
@@ -4331,7 +4715,25 @@ function setupUiEvents() {
       case 'build-in-slot': {
         const res = startBuildInSlot(el.getAttribute('data-slot'), el.getAttribute('data-zone'));
         if (!res.ok) showToast(res.reason, 'warn');
-        else setSelectedBuilding(el.getAttribute('data-zone'));
+        else {
+          setSelectedBuilding(el.getAttribute('data-zone'));
+          if (getState().runtime.guidedTutorial?.active && getState().runtime.guidedTutorial.step === 2) {
+            advanceGuidedTutorial(3);
+          }
+        }
+        consoleDirty = true;
+        break;
+      }
+      case 'build-in-slot-free': {
+        const res = startBuildInSlot(el.getAttribute('data-slot'), el.getAttribute('data-zone'), { useFreeToken: true });
+        if (!res.ok) showToast(res.reason, 'warn');
+        else {
+          setSelectedBuilding(el.getAttribute('data-zone'));
+          showToast(L('🎟️ Бесплатная стройка запущена!', '🎟️ Free Construction Started!'), 'good');
+          if (getState().runtime.guidedTutorial?.active && getState().runtime.guidedTutorial.step === 2) {
+            advanceGuidedTutorial(3);
+          }
+        }
         consoleDirty = true;
         break;
       }
@@ -4529,7 +4931,120 @@ function setupUiEvents() {
       case 'upgrade-zone': {
         const res = startZoneUpgrade(el.getAttribute('data-zone'));
         if (!res.ok) showToast(res.reason, 'warn');
+        else if (getState().runtime.guidedTutorial?.active && getState().runtime.guidedTutorial.step === 2) {
+          advanceGuidedTutorial(3);
+        }
         consoleDirty = true;
+        break;
+      }
+      case 'upgrade-zone-free': {
+        const res = startZoneUpgrade(el.getAttribute('data-zone'), { useFreeToken: true });
+        if (!res.ok) showToast(res.reason, 'warn');
+        else {
+          showToast(L('🎟️ Бесплатный апгрейд запущен!', '🎟️ Free Upgrade Started!'), 'good');
+          if (getState().runtime.guidedTutorial?.active && getState().runtime.guidedTutorial.step === 2) {
+            advanceGuidedTutorial(3);
+          }
+        }
+        consoleDirty = true;
+        break;
+      }
+      case 'open-daily-rewards': {
+        playSfx('click');
+        getState().runtime.dailyRewardsOpen = true;
+        renderDailyRewardsOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'close-daily-rewards': {
+        playSfx('click');
+        getState().runtime.dailyRewardsOpen = false;
+        renderDailyRewardsOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'claim-daily-reward':
+      case 'claim-daily-reward-2x': {
+        const res = await claimDailyLoginReward({ doubledByAd: action === 'claim-daily-reward-2x' });
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        renderDailyRewardsOverlay();
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'open-lucky-spin': {
+        playSfx('click');
+        luckySpinResultInfo = null;
+        getState().runtime.luckySpinOpen = true;
+        renderLuckySpinOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'close-lucky-spin': {
+        if (getState().runtime.luckySpinSpinning) break;
+        playSfx('click');
+        getState().runtime.luckySpinOpen = false;
+        renderLuckySpinOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'spin-lucky-free':
+      case 'spin-lucky-ad': {
+        const st = getState();
+        if (st.runtime.luckySpinSpinning) break;
+        const startAngle = luckySpinAngleDeg;
+        st.runtime.luckySpinSpinning = true;
+        luckySpinResultInfo = null;
+        renderLuckySpinOverlay();
+        const res = await spinLuckyWheel({ useAd: action === 'spin-lucky-ad', deferCelebration: true });
+        if (!res.ok) {
+          st.runtime.luckySpinSpinning = false;
+          if (res.reason) showToast(res.reason, 'warn');
+          renderLuckySpinOverlay();
+          break;
+        }
+        const nSlices = CONFIG.LUCKY_SPIN?.SLICES?.length || 8;
+        const sliceDeg = 360 / nSlices;
+        const desiredMod = (360 - res.sliceIndex * sliceDeg) % 360;
+        const curMod = ((startAngle % 360) + 360) % 360;
+        const delta = (desiredMod - curMod + 360) % 360;
+        const targetAngle = startAngle + 360 * 5 + delta;
+        luckySpinAngleDeg = targetAngle;
+
+        const rotator = document.getElementById('lucky-wheel-rotator');
+        if (rotator) {
+          rotator.style.transform = `rotate(${startAngle}deg)`;
+          void rotator.getBoundingClientRect();
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const elRot = document.getElementById('lucky-wheel-rotator');
+              if (elRot) elRot.style.transform = `rotate(${targetAngle}deg)`;
+            });
+          });
+        }
+        for (const delay of [120, 260, 420, 610, 830, 1090, 1390, 1740, 2150, 2620, 3120]) {
+          setTimeout(() => playSfx('wheel_tick'), delay);
+        }
+        setTimeout(() => {
+          res.celebrate?.();
+          st.runtime.luckySpinSpinning = false;
+          luckySpinResultInfo = `🎉 ${res.slice.icon} ${L(res.slice.labelRu || res.slice.label, res.slice.labelEn || res.slice.label)}: ${res.prizeText}`;
+          renderLuckySpinOverlay();
+          renderHudAll();
+        }, 3480);
+        break;
+      }
+      case 'tutorial-nitro': {
+        const st = getState();
+        const drivingCar = st.cars.find((c) => c.status === 'on_trip') || st.cars[0];
+        if (drivingCar) {
+          activateCarNitro(drivingCar.id, { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 });
+        }
+        advanceGuidedTutorial(2);
+        break;
+      }
+      case 'tutorial-finish': {
+        finishGuidedTutorial({ rewardBonus: true });
         break;
       }
       case 'send-car-bay': {
@@ -4777,7 +5292,7 @@ function setupUiEvents() {
         setPauseReason('naming', false);
         renderParkNameOverlay();
         if (!st.tutorialCompleted) {
-          setTutorialOpen(true, 0);
+          startGuidedTutorial();
         }
         renderHudAll();
         consoleDirty = true;
@@ -5057,6 +5572,9 @@ function setupUiEvents() {
         renderDaySummaryOverlay();
         renderWaybillOverlay();
         renderTutorialOverlay();
+        renderDailyRewardsOverlay();
+        renderLuckySpinOverlay();
+        renderGuidedTutorial();
         renderStateMapOverlay();
         renderMainMenuOverlay();
         break;
@@ -5068,7 +5586,7 @@ function setupUiEvents() {
         if (!getState().hasNamedStarterPark) {
           openParkNamingModal('starter', getState().activeCityId);
         } else if (!getState().tutorialCompleted) {
-          setTutorialOpen(true, 0);
+          startGuidedTutorial();
         } else {
           tryShowMenuStartFallbackAd();
         }
@@ -5309,7 +5827,38 @@ export function initUi() {
   subscribe('raise_demands_changed', markDirty);
   subscribe('station_broken', markDirty);
   subscribe('station_repaired', markDirty);
-  subscribe('trips_changed', markDirty);
+  subscribe('trips_changed', () => {
+    markDirty();
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 0 && getState().activeTrips.length > 0) {
+      advanceGuidedTutorial(1);
+    }
+  });
+  subscribe('car_nitro', () => {
+    lastNitroUsedAtMs = Date.now();
+    markDirty();
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 1) {
+      advanceGuidedTutorial(2);
+    }
+  });
+  subscribe('trip_completed', () => {
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 1) {
+      advanceGuidedTutorial(2);
+    }
+  });
+  subscribe('cars_changed', () => {
+    markDirty();
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 2 && getState().cars.length >= 2) {
+      advanceGuidedTutorial(3);
+    }
+  });
+  subscribe('daily_reward_changed', () => {
+    renderDailyRewardsOverlay();
+    hudDirty = true;
+  });
   subscribe('driver_accident', (ev) => {
     markDirty();
     if (!getState().runtime?.activeMiniGame && ev) {
@@ -5383,6 +5932,9 @@ export function initUi() {
     renderMainMenuOverlay();
     renderSettingsOverlay();
     renderLeaderboardOverlay();
+    renderDailyRewardsOverlay();
+    renderLuckySpinOverlay();
+    renderGuidedTutorial();
     renderTopNotifications();
     renderHudAll();
   });
@@ -5391,6 +5943,9 @@ export function initUi() {
     renderMainMenuOverlay();
     renderSettingsOverlay();
     renderLeaderboardOverlay();
+    renderDailyRewardsOverlay();
+    renderLuckySpinOverlay();
+    renderGuidedTutorial();
     renderHudAll();
   });
 
@@ -5413,8 +5968,14 @@ export function initUi() {
     renderHudAll();
   });
 
-  window.addEventListener('resize', syncHudBannerTopOffset);
-  window.addEventListener('orientationchange', scheduleHudOffsetSync);
+  window.addEventListener('resize', () => {
+    syncHudBannerTopOffset();
+    renderGuidedTutorial();
+  });
+  window.addEventListener('orientationchange', () => {
+    scheduleHudOffsetSync();
+    setTimeout(renderGuidedTutorial, 140);
+  });
   window.visualViewport?.addEventListener('resize', scheduleHudOffsetSync);
 
   onLangChange(() => {
@@ -5427,6 +5988,9 @@ export function initUi() {
     renderWaybillOverlay();
     renderZeroMoneyOverlay();
     renderTutorialOverlay();
+    renderDailyRewardsOverlay();
+    renderLuckySpinOverlay();
+    renderGuidedTutorial();
     renderStateMapOverlay();
   });
 
@@ -5439,14 +6003,124 @@ export function initUi() {
   renderWaybillOverlay();
   renderZeroMoneyOverlay();
   renderTutorialOverlay();
+  renderDailyRewardsOverlay();
+  renderLuckySpinOverlay();
+  renderGuidedTutorial();
   renderStateMapOverlay();
 
   if (!getState().runtime.mainMenuOpen) {
     if (!getState().hasNamedStarterPark) {
       openParkNamingModal('starter', getState().activeCityId);
     } else if (!getState().tutorialCompleted) {
-      setTutorialOpen(true, 0);
+      startGuidedTutorial();
     }
+  }
+}
+
+function computeSmartOpportunities(state, anyLowResHint = null) {
+  const canBuyCar = (CONFIG.CARS?.CATALOG || []).some((c) => canBuyNewCar(c.key).ok);
+  const canUpgradeBuilding = Object.values(state.zones || {}).some((z) => z && z.level >= 1 && !z.isConstructing && canUpgradeZone(z.id).ok);
+  const cityCfg = getCurrentCityConfig();
+  const canBuyLot = getCityLotIds(cityCfg).some((slotId) => !isSlotOwned(slotId) && canBuyBuildSlot(slotId).ok) ||
+    Object.keys(state.landSectors || {}).some((secId) => canBuyLandSector(secId).ok);
+  const shiftKey = getCurrentShiftKey();
+  const canHireShift = Object.keys(CONFIG.STAFF_ROLES || {}).some((roleId) => canUpgradeStaffShift(roleId, shiftKey).ok);
+  const unassignedCars = (state.cars || []).some((c) => !c.isAutonomous && !getDriverAssignedToCar(c.id));
+  const canHireDriver = unassignedCars && (state.driverCandidates?.list || []).some((cand) => canHireCandidate(cand.id).ok);
+  const canHireStaff = canHireShift || canHireDriver;
+  const canUnlockCity = (CONFIG.CITIES || []).some((c) => !state.parks?.[c.id] && canUnlockCityPark(c.id).ok);
+  const needsRestock = anyLowResHint !== null
+    ? anyLowResHint
+    : Object.values(CONFIG.WAREHOUSE?.RESOURCES || {}).some((res) => {
+        const cap = Math.max(1, getResourceCapacity(res.id));
+        return getResourceStock(res.id) / cap < 0.25;
+      });
+  const idleCarWithOrders = (state.orders || []).length > 0 &&
+    !isAutoDispatchActive() &&
+    (state.cars || []).some((c) => c.status === 'idle' && !c.isBroken && !isCarNeedsOrInWorkshop(c));
+  const drivingCarNeedsNitro = (state.cars || []).some((c) => c.status === 'on_trip') && (Date.now() - lastNitroUsedAtMs) > 45000;
+  const parkReady = canBuyCar || canUpgradeBuilding || canBuyLot;
+  const anyReady = parkReady || canHireStaff || canUnlockCity;
+  return {
+    canBuyCar,
+    canUpgradeBuilding,
+    canBuyLot,
+    canHireStaff,
+    canUnlockCity,
+    needsRestock,
+    idleCarWithOrders,
+    drivingCarNeedsNitro,
+    parkReady,
+    anyReady
+  };
+}
+
+function tickSmartHints(realDtSec) {
+  const st = getState();
+  if (
+    st.runtime.isPaused ||
+    st.runtime.mainMenuOpen ||
+    st.runtime.guidedTutorial?.active ||
+    st.runtime.activeModal ||
+    st.runtime.stateMapOpen ||
+    st.runtime.dailyRewardsOpen ||
+    st.runtime.luckySpinOpen ||
+    st.runtime.settingsOpen ||
+    st.runtime.leaderboardOpen ||
+    st.runtime.activeMiniGame ||
+    toastActive
+  ) {
+    return;
+  }
+
+  const opp = computeSmartOpportunities(st);
+  if (opp.idleCarWithOrders) idleWithOrdersSec += realDtSec;
+  else idleWithOrdersSec = 0;
+
+  smartHintAccSec += realDtSec;
+  if (smartHintAccSec < 26) return;
+  smartHintAccSec = 0;
+
+  const now = Date.now();
+  const canShow = (key, cdMs = 90000) => now - (smartHintLastShownMs[key] || 0) >= cdMs;
+  const hasTouch = Boolean(getDeviceProfile?.().isTouch);
+  const pickHint = () => {
+    if (opp.idleCarWithOrders && idleWithOrdersSec >= 18 && canShow('idle_orders', 75000)) {
+      return { key: 'idle_orders', msg: L('📡 Есть заказы в Эфире, а такси ждёт — отправьте машину!', '📡 Orders waiting in Radio while a cab sits idle — dispatch a ride!') };
+    }
+    if (opp.needsRestock && canShow('low_supply', 90000)) {
+      return { key: 'low_supply', msg: L('⛽ Запасы на Складе заканчиваются — пополните ресурсы!', '⛽ Supply Depot running low — restock fuel & parts!') };
+    }
+    if (opp.drivingCarNeedsNitro && canShow('nitro', 95000)) {
+      return {
+        key: 'nitro',
+        msg: hasTouch
+          ? L('⚡ Нажмите в пустое место 3D-карты во время поездки для Нитро + бонуса!', '⚡ Tap empty space on the 3D map while a cab drives for Nitro + bonus cash!')
+          : L('⚡ Нажмите Пробел или кликните пустое место на карте для Нитро-ускорения!', '⚡ Press Space or tap open map during a ride for Nitro boost + bonus!')
+      };
+    }
+    if (opp.canUnlockCity && canShow('unlock_city', 110000)) {
+      return { key: 'unlock_city', msg: L('🗺️ Можно открыть новый город на Карте сети!', '🗺️ Enough funds to unlock a new City on the World Map!') };
+    }
+    if (opp.canBuyCar && canShow('buy_car', 95000)) {
+      return { key: 'buy_car', msg: L('🚕 Хватает денег на новое такси в разделе Парк!', '🚕 You can afford a new taxi in Park!') };
+    }
+    if (opp.canUpgradeBuilding && canShow('upgrade_zone', 95000)) {
+      return { key: 'upgrade_zone', msg: L('🏗️ Доступно улучшение здания в разделе Парк!', '🏗️ Building upgrade available in Park!') };
+    }
+    if (opp.canBuyLot && canShow('buy_lot', 110000)) {
+      return { key: 'buy_lot', msg: L('📐 Хватает на покупку нового участка в разделе Парк!', '📐 Ready to buy a new building lot in Park!') };
+    }
+    if (opp.canHireStaff && canShow('hire_staff', 100000)) {
+      return { key: 'hire_staff', msg: L('👥 Можно нанять сотрудника или водителя в разделе Штат!', '👥 Hire staff or a driver in the Staff tab!') };
+    }
+    return null;
+  };
+
+  const hint = pickHint();
+  if (hint) {
+    smartHintLastShownMs[hint.key] = now;
+    showToast(hint.msg, 'good');
   }
 }
 
@@ -5487,5 +6161,9 @@ export function tickUi(realDtSec) {
     if (!interactingInput && !pointerDownInConsole) {
       renderSideConsole();
     }
+  }
+
+  if (!isPaused) {
+    tickSmartHints(realDtSec);
   }
 }

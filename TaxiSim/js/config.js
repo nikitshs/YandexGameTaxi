@@ -608,7 +608,7 @@ export const CONFIG = Object.freeze({
         'Flagship solar-roofed hub with boards & 14 bays'
       ],
       costs: [0, 68000, 165000, 360000],
-      buildSec: [0, 18, 26, 36],
+      buildSec: [0, 35, 95, 195],
       baysByLevel: [0, 3, 6, 10, 14],
       consumableMult: [1, 1.0, 1.0, 1.0, 1.0]
     },
@@ -635,7 +635,7 @@ export const CONFIG = Object.freeze({
         '3-bay energy hub with EV superchargers, pylon & 4 tanks'
       ],
       costs: [0, 115000, 265000],
-      buildSec: [0, 22, 34],
+      buildSec: [0, 40, 110],
       baysByLevel: [0, 1, 2, 3],
       consumableMult: [1, 1.0, 0.90, 0.80]
     },
@@ -662,7 +662,7 @@ export const CONFIG = Object.freeze({
         'Twin express aqua-center with glass walls & air dryers'
       ],
       costs: [0, 96000, 225000],
-      buildSec: [0, 20, 32],
+      buildSec: [0, 35, 95],
       baysByLevel: [0, 1, 1, 2],
       consumableMult: [1, 1.0, 0.88, 0.78]
     },
@@ -689,7 +689,7 @@ export const CONFIG = Object.freeze({
         'Two-part tech center with glass diagnostic bay & engine wing'
       ],
       costs: [0, 130000, 290000],
-      buildSec: [0, 25, 38],
+      buildSec: [0, 45, 120],
       baysByLevel: [0, 1, 2, 2],
       consumableMult: [1, 1.0, 0.90, 0.80]
     },
@@ -709,7 +709,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Стела тарифов LED', 'Медиа-арка с плафоном', '3-гранный LED-маяк'],
       levelVisualEn: ['Plot', 'LED tariff pylon', 'Twin media arch', 'Tri-sided LED beacon'],
       costs: [58000, 115000, 210000],
-      buildSec: [16, 24, 32],
+      buildSec: [35, 90, 180],
       demandBonus: [0.0, 0.15, 0.28, 0.45]
     },
     roadside_fuel: {
@@ -726,7 +726,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Через дорогу', 'Навес, 2 ТРК и маркет', '3 полосы и 4 ТРК', 'Энерго-хаб EV'],
       levelVisualEn: ['Across highway', '2 pump islands & shop', '3 lanes & 4 pumps', 'Flagship EV plaza'],
       costs: [78000, 148000, 265000],
-      buildSec: [18, 26, 34],
+      buildSec: [35, 90, 185],
       clientsPerHour: [0, 4.2, 7.0, 10.5],
       markupMult: [1.0, 1.48, 1.60, 1.75]
     },
@@ -744,7 +744,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['У дороги', 'Экспресс-киоск', 'Маркет + терраса', '2-эт. фуд-хаб'],
       levelVisualEn: ['Roadside', 'Express kiosk', 'Market & patio', '2-floor food hub'],
       costs: [66000, 128000, 230000],
-      buildSec: [18, 24, 32],
+      buildSec: [30, 80, 165],
       clientsPerHour: [0, 4.5, 7.5, 11.0],
       markupMult: [1.0, 1.9, 2.1, 2.35]
     },
@@ -762,7 +762,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['У дороги', 'Подиум с такси', 'Двойной зал', 'Премиум-автоцентр'],
       levelVisualEn: ['Roadside', 'Display podium', 'Twin showroom', 'Two-story glass hub'],
       costs: [95000, 185000, 320000],
-      buildSec: [20, 28, 36],
+      buildSec: [50, 130, 260],
       discountByLevel: [0, 0.06, 0.11, 0.16]
     },
 
@@ -780,7 +780,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Панорамное бистро', 'Зимний сад', 'Лаунж-терраса'],
       levelVisualEn: ['Lot', 'Bistro deck', 'Winter lounge', 'Rooftop cafe'],
       costs: [62000, 125000, 225000],
-      buildSec: [18, 26, 34],
+      buildSec: [35, 85, 175],
       restSpeed: [1.0, 1.85, 2.35, 2.9],
       salaryDisc: [0.0, 0.08, 0.13, 0.18],
       lunchReduction: [1.0, 0.78, 0.62, 0.48]
@@ -800,7 +800,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Офис с антенной', '2-эт. аналитика', 'Башня с РЛС'],
       levelVisualEn: ['Lot', 'Dispatch office', '2F analytics', 'Radar tower'],
       costs: [115000, 210000, 360000],
-      buildSec: [24, 32, 42],
+      buildSec: [45, 115, 225],
       extraQueue: [0, 3, 6, 10],
       vipBonus: [0, 0.08, 0.15, 0.24]
     },
@@ -818,7 +818,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Ангар + СЭС', 'Двойной терминал', 'Авто-склад СЭС'],
       levelVisualEn: ['Lot', 'Solar hangar', 'Twin dock hub', 'Automated solar depot'],
       costs: [135000, 240000, 405000],
-      buildSec: [24, 32, 42],
+      buildSec: [50, 125, 250],
       capMult: [1.0, 1.5, 2.1, 2.9],
       solarKwhPerHour: [0, 9, 20, 36]
     },
@@ -837,7 +837,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Бокс на 1 пост', 'Цех на 2 поста', 'Питстоп 3 поста'],
       levelVisualEn: ['Lot', '1-bay tire shop', '2-bay shop', '3-bay pitstop'],
       costs: [74000, 142000, 248000],
-      buildSec: [18, 26, 34],
+      buildSec: [35, 90, 185],
       baysByLevel: [0, 1, 2, 3],
       consumableMult: [1, 1.0, 0.90, 0.80]
     },
@@ -855,7 +855,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Класс и площадка', '2-эт. автодром', 'Крытый полигон'],
       levelVisualEn: ['Lot', 'Training pad', '2F skidpad', 'Indoor academy'],
       costs: [88000, 165000, 285000],
-      buildSec: [20, 28, 36],
+      buildSec: [45, 115, 230],
       fineReduction: [0, 0.15, 0.28, 0.40],
       trainCost: [0, 6500, 5500, 4500]
     },
@@ -874,7 +874,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Деловой павильон', '2-эт. особняк УК', '3-эт. штаб-квартира'],
       levelVisualEn: ['Lot', 'Legal office', '2F HQ hall', '3F corporate tower'],
       costs: [92000, 178000, 315000],
-      buildSec: [20, 28, 38],
+      buildSec: [45, 120, 240],
       penaltyReduction: [0, 0.30, 0.50, 0.70],
       extraGraceDays: [0, 0, 1, 1],
       upkeepDiscount: [0, 0.08, 0.14, 0.20]
@@ -893,7 +893,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Медкабинет', 'Клиника осмотра', '2-эт. центр здоровья'],
       levelVisualEn: ['Lot', 'Med cabin', 'Clinic porch', '2F health hub'],
       costs: [76000, 146000, 255000],
-      buildSec: [18, 26, 34],
+      buildSec: [40, 100, 200],
       staminaBonus: [0, 0.15, 0.28, 0.40],
       ratingBonus: [0, 0.08, 0.14, 0.20]
     },
@@ -911,7 +911,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок', 'Навес эвакуатора', '2 бокса спецтехники', 'Депо с рампой'],
       levelVisualEn: ['Lot', 'Tow bay', 'Twin bays', 'Recovery ramp depot'],
       costs: [82000, 158000, 275000],
-      buildSec: [18, 26, 34],
+      buildSec: [40, 105, 210],
       deliverySpeedMult: [1.0, 0.85, 0.72, 0.60],
       breakdownPenaltyMult: [1.0, 0.78, 0.60, 0.45]
     },
@@ -931,7 +931,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Квартал улицы', 'Бургер-киоск с верандой', 'Угловое кафе', '2-эт. гастро-бар'],
       levelVisualEn: ['Street lot', 'Burger kiosk deck', 'Corner bistro', '2F gastro bar'],
       costs: [85000, 165000, 290000],
-      buildSec: [16, 22, 30],
+      buildSec: [35, 90, 180],
       clientsPerHour: [0, 5.5, 9.0, 14.0],
       markupMult: [1.0, 2.05, 2.30, 2.65]
     },
@@ -949,7 +949,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Квартал улицы', 'Витринный павильон', 'Бутик-галерея', 'Неоновый мини-ТЦ'],
       levelVisualEn: ['Street lot', 'Glass boutique', 'Retail arcade', 'Neon mini-mall'],
       costs: [145000, 280000, 480000],
-      buildSec: [20, 28, 36],
+      buildSec: [45, 115, 225],
       hourlyPassiveIncome: [0, 1450, 2850, 5100],
       demandBonus: [0, 0.08, 0.16, 0.26]
     },
@@ -967,7 +967,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Квартал улицы', '2 быстрых чарджера', 'Навес с 4 колонками', 'Стеклянный EV-терминал'],
       levelVisualEn: ['Street lot', '2 fast chargers', '4-bay EV canopy', 'Solar EV terminal'],
       costs: [160000, 310000, 540000],
-      buildSec: [20, 28, 36],
+      buildSec: [45, 115, 230],
       hourlyPassiveIncome: [0, 1300, 2600, 4700],
       solarKwhPerHour: [0, 8, 16, 28]
     },
@@ -985,7 +985,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Квартал улицы', 'Бокс нано-мойки', 'Двойная студия', 'Стеклянный VIP-СПА'],
       levelVisualEn: ['Street lot', 'Nano-wash box', 'Twin studio', 'Glass VIP spa'],
       costs: [220000, 420000, 740000],
-      buildSec: [22, 30, 40],
+      buildSec: [50, 130, 260],
       hourlyPassiveIncome: [0, 1950, 3900, 6900],
       dirtMult: [1.0, 0.85, 0.75, 0.65]
     },
@@ -1003,7 +1003,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Квартал улицы', 'Двусторонний щит', 'Угловой медиа-экран', 'Башня с 3D-экраном'],
       levelVisualEn: ['Street lot', 'Twin billboard', 'Corner LED screen', '3D media tower'],
       costs: [260000, 490000, 860000],
-      buildSec: [22, 30, 40],
+      buildSec: [55, 140, 280],
       demandBonus: [0, 0.18, 0.32, 0.50],
       vipBonus: [0, 0.05, 0.10, 0.18]
     },
@@ -1024,7 +1024,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок (Трасса)', 'Шиферный ангар', 'Кирпичная мехбаза', 'Агро-техкомплекс'],
       levelVisualEn: ['Lot', 'Timber barn', 'Brick mech-barn', 'Agro-tech hub'],
       costs: [54000, 105000, 185000],
-      buildSec: [16, 22, 30],
+      buildSec: [35, 85, 175],
       suspWearMult: [1.0, 0.80, 0.68, 0.55],
       hourlyPassiveIncome: [0, 450, 850, 1400]
     },
@@ -1043,7 +1043,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок (Лес)', 'Сруб и палатки', 'Кемпинг у ручья', 'Эко-лодж комплекс'],
       levelVisualEn: ['Lot', 'Timber lodge', 'Creek camp', 'Eco-resort lodge'],
       costs: [62000, 120000, 210000],
-      buildSec: [18, 24, 32],
+      buildSec: [40, 100, 200],
       staminaBonus: [0, 0.12, 0.22, 0.30],
       hourlyPassiveIncome: [0, 620, 1180, 1950]
     },
@@ -1062,7 +1062,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['У дороги (Деревня)', 'Кирпичная пекарня', 'Торговый ряд', 'Ярмарочный терем'],
       levelVisualEn: ['Roadside', 'Brick bakery', 'Village market', 'Fair pavilion'],
       costs: [68000, 132000, 235000],
-      buildSec: [18, 24, 32],
+      buildSec: [35, 85, 175],
       clientsPerHour: [0, 5.2, 8.6, 12.8],
       markupMult: [1.0, 2.05, 2.30, 2.60],
       staminaBonus: [0, 0.12, 0.22, 0.34]
@@ -1082,7 +1082,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок (Промзона)', 'Контейнерный двор', 'Рампа с козловым краном', 'Грузовой мегатерминал'],
       levelVisualEn: ['Lot', 'Container yard', 'Gantry crane dock', 'Industrial mega-hub'],
       costs: [105000, 200000, 350000],
-      buildSec: [20, 28, 36],
+      buildSec: [50, 130, 260],
       capMult: [1.0, 1.10, 1.20, 1.32],
       hourlyPassiveIncome: [0, 1050, 2100, 3600]
     },
@@ -1101,7 +1101,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['У дороги (Город)', 'Павильон с часами', 'Терминал рейсов', 'Вокзал-холл'],
       levelVisualEn: ['Roadside', 'Clock pavilion', 'Dual wing hub', 'Grand station'],
       costs: [86000, 168000, 295000],
-      buildSec: [20, 28, 36],
+      buildSec: [45, 120, 240],
       demandBonus: [0, 0.22, 0.38, 0.55],
       ttlBonusSec: [0, 15, 25, 40]
     },
@@ -1120,7 +1120,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['У променада', 'Пляжный павильон', 'Терраса с пальмами', 'Яхт-клуб с маяком'],
       levelVisualEn: ['Promenade lot', 'Beach lounge', 'Palm terrace', 'Marina yacht club'],
       costs: [145000, 275000, 480000],
-      buildSec: [22, 30, 38],
+      buildSec: [45, 115, 225],
       demandBonus: [0, 0.20, 0.32, 0.45],
       hourlyPassiveIncome: [0, 1750, 3400, 6000]
     },
@@ -1139,7 +1139,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок (Центр)', 'Стеклянный атриум', 'Конгресс-лаунж', 'Бизнес-башня VIP'],
       levelVisualEn: ['Lot', 'Glass atrium', 'Congress lounge', 'VIP executive tower'],
       costs: [175000, 330000, 560000],
-      buildSec: [22, 30, 40],
+      buildSec: [55, 140, 280],
       fareBonusHighClass: [0, 0.12, 0.22, 0.34],
       dirtMult: [1.0, 0.82, 0.74, 0.65]
     },
@@ -1157,7 +1157,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Участок (Тир 7+)', 'Платформа H (1 борт)', '2-эт. скай-холл (2 борта)', 'Флагман-скайпорт (3 борта)'],
       levelVisualEn: ['Lot (Tier 7+)', 'H-pad deck (1 heli)', '2F sky terminal (2 helis)', 'Flagship skyport (3 helis)'],
       costs: [225000, 420000, 740000],
-      buildSec: [26, 36, 46],
+      buildSec: [60, 150, 300],
       baysByLevel: [0, 1, 2, 3],
       vipBonus: [0, 0.20, 0.36, 0.55],
       hourlyPassiveIncome: [0, 2800, 5600, 10200]
@@ -1177,7 +1177,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Терминал', 'Стойка прилёта VIP', 'Галерея вылета', 'Международный скай-хаб'],
       levelVisualEn: ['Terminal lot', 'VIP arrivals hall', 'Boarding gallery', 'International sky-hub'],
       costs: [320000, 620000, 1050000],
-      buildSec: [28, 38, 48],
+      buildSec: [60, 150, 300],
       fareBonusHighClass: [0, 0.24, 0.42, 0.65],
       vipBonus: [0, 0.25, 0.40, 0.60],
       hourlyPassiveIncome: [0, 4200, 8400, 15000]
@@ -1198,7 +1198,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Обочина', 'Зелёный аэромен', 'Прожекторы 24/7', 'Пара гигантов'],
       levelVisualEn: ['Shoulder', 'Green tube-man', 'Spotlit beacon', 'Twin neon dancers'],
       costs: [12000, 26000, 48000],
-      buildSec: [6, 8, 10],
+      buildSec: [25, 60, 120],
       trafficBonus: [0, 0.25, 0.45, 0.70],
       themeColor: '#10b981',
       accentColor: '#ffb800'
@@ -1217,7 +1217,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Обочина', 'Коралловый аэромен', 'Стрелка заезда', 'Пара с иллюминацией'],
       levelVisualEn: ['Shoulder', 'Coral tube-man', 'Spotlit arrow', 'Twin festive dancers'],
       costs: [12000, 26000, 48000],
-      buildSec: [6, 8, 10],
+      buildSec: [25, 60, 120],
       trafficBonus: [0, 0.25, 0.45, 0.70],
       themeColor: '#fb7185',
       accentColor: '#fde047'
@@ -1236,7 +1236,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Обочина', 'Голубой аэромен', 'Неоновый указатель', 'Дуэт у ворот'],
       levelVisualEn: ['Shoulder', 'Sky tube-man', 'Spotlit gate sign', 'Twin gate dancers'],
       costs: [12000, 26000, 48000],
-      buildSec: [6, 8, 10],
+      buildSec: [25, 60, 120],
       cafeBonus: [0, 0.15, 0.28, 0.42],
       demandBonus: [0, 0.08, 0.15, 0.24],
       themeColor: '#38bdf8',
@@ -2138,6 +2138,44 @@ export const CONFIG = Object.freeze({
       { id: 'vip_unlocked', ru: 'Безупречный рейтинг', en: '5-Star Reputation', descRu: 'Держите рейтинг ≥ 4.80 после 15+ поездок.', descEn: 'Hold ≥ 4.80★ rating after 15+ trips.', reward: 22000 },
       { id: 'trips_100', ru: 'Сотня маршрутов', en: '100 Rides', descRu: 'Завершите 100 пассажирских поездок.', descEn: 'Complete 100 passenger trips.', reward: 38000 },
       { id: 'millionaire', ru: 'Первый миллион', en: 'First Million', descRu: 'Достигните оценки парка в 1 000 000 ₽.', descEn: 'Reach 1,000,000 $ park valuation.', reward: 45000 }
+    ])
+  }),
+
+  NITRO: Object.freeze({
+    SPEED_MULT: 2.15,
+    DURATION_MS: 4500,
+    COMBO_WINDOW_MS: 2200,
+    MAX_COMBO: 5,
+    BASE_TAP_BONUS: 250
+  }),
+
+  FLASH_ORDERS: Object.freeze({
+    CHANCE: 0.24,
+    FARE_MULT: 2.2,
+    TTL_SEC: 15
+  }),
+
+  DAILY_REWARDS: Object.freeze([
+    { day: 1, icon: '💵', cash: 15000, labelRu: '+15 000 ₽', labelEn: '+15,000 ₽', ru: 'Стартовый бонус', en: 'Welcome Cash' },
+    { day: 2, icon: '⚡', cash: 25000, boostMin: 10, labelRu: '2× 10м + 25К', labelEn: '2× 10m + 25K', ru: 'Доход ×2 на 10 мин', en: '2× Income Rush' },
+    { day: 3, icon: '🛠️', freeUpgrade: 1, labelRu: 'Беспл. апгрейд', labelEn: 'Free Upgrade', ru: 'Бесплатный апгрейд', en: 'Free Base Upgrade' },
+    { day: 4, icon: '💰', cash: 75000, labelRu: '+75 000 ₽', labelEn: '+75,000 ₽', ru: 'Заначка магната', en: 'Tycoon Stash' },
+    { day: 5, icon: '🚕', carKey: 'comf_octavia', fallbackCash: 180000, labelRu: 'Шкорда Октава', labelEn: 'Skorda Oktava', ru: 'Комфорт-такси', en: 'Free Comfort Cab' },
+    { day: 6, icon: '🔥', cash: 180000, boostMin: 20, labelRu: '2× 20м + 180К', labelEn: '2× 20m + 180K', ru: 'Мега-буст 2×', en: 'Mega Surge' },
+    { day: 7, icon: '👑', carKey: 'ev_zeekr', cash: 250000, fallbackCash: 500000, labelRu: 'Зикер EV + 250К', labelEn: 'Ziker EV + 250K', ru: 'Главный приз 7 дня!', en: 'VIP Day 7 Grand Prize' }
+  ]),
+
+  LUCKY_SPIN: Object.freeze({
+    COOLDOWN_MS: 300000,
+    SLICES: Object.freeze([
+      { id: 'cash_small', icon: '💵', label: 'Cash', labelRu: 'Кэш', labelEn: 'Cash Drop', color: '#f59e0b', type: 'cash', mult: 1.0 },
+      { id: 'boost_5m', icon: '⚡', label: '2× 5m', labelRu: '2× 5м', labelEn: '2× Income', color: '#10b981', type: 'boost', boostMin: 5 },
+      { id: 'full_tune', icon: '🛠️', label: 'Tune', labelRu: 'ТО 100%', labelEn: 'Full Tune', color: '#38bdf8', type: 'tune' },
+      { id: 'cash_med', icon: '💰', label: 'Big Bag', labelRu: 'Куш!', labelEn: 'Big Bag', color: '#eab308', type: 'cash', mult: 2.2 },
+      { id: 'green_wave', icon: '🟢', label: 'Wave', labelRu: 'Волна', labelEn: 'Green Wave', color: '#22c55e', type: 'wave', durationMs: 45000 },
+      { id: 'free_upg', icon: '🏗️', label: 'Upgrade', labelRu: 'Апгрейд', labelEn: 'Free Upg', color: '#a855f7', type: 'upgrade' },
+      { id: 'boost_15m', icon: '💎', label: 'VIP 15m', labelRu: 'VIP 15м', labelEn: 'VIP Vault', color: '#fb7185', type: 'boost', boostMin: 15 },
+      { id: 'jackpot', icon: '👑', label: 'Jackpot', labelRu: 'Джекпот', labelEn: 'Jackpot!', color: '#facc15', type: 'cash', mult: 4.5 }
     ])
   })
 });
