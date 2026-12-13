@@ -1568,6 +1568,7 @@ export function renderSettingsOverlay() {
         <div class="btn-row" style="margin-top:4px;">
           <button class="btn emerald" style="flex:1" data-action="manual-save">${svgIcon('check', 15)} <span>${L('Сохранить', 'Save Game')}</span></button>
           <button class="btn ghost" style="flex:1" data-action="open-tutorial">${svgIcon('target', 15)} <span>${L('Обучение', 'Tutorial')}</span></button>
+          <button class="btn ghost" style="flex:1" data-action="reset-cam">${svgIcon('compass', 15)} <span>${L('Камера', 'Reset Cam')}</span></button>
         </div>
         <button class="btn ghost full" data-action="return-main-menu">${svgIcon('empire', 15)} <span>${L('В главное меню', 'Main Menu')}</span></button>
         <button class="btn danger full" data-action="hard-reset">${svgIcon('trash', 15)} <span>${L('Сбросить прогресс и начать заново', 'Reset All Progress')}</span></button>
@@ -1870,6 +1871,37 @@ export function renderWaybillOverlay() {
 
 // --- РЕНДЕР БОРТОВОГО КОКПИТА ---
 
+function bonusGiftSvg() {
+  return `<svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <rect x="6" y="15" width="24" height="16" rx="3" fill="#fef08a" stroke="#451a03" stroke-width="2"/>
+    <rect x="4" y="10" width="28" height="6.5" rx="2.5" fill="#fde047" stroke="#451a03" stroke-width="2"/>
+    <rect x="15.2" y="10" width="5.6" height="21" fill="#e11d48" stroke="#451a03" stroke-width="1.6"/>
+    <path d="M18 10C15 5.2 9 4.5 9 8.2C9 10 14 10 18 10Z" fill="#f43f5e" stroke="#451a03" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M18 10C21 5.2 27 4.5 27 8.2C27 10 22 10 18 10Z" fill="#f43f5e" stroke="#451a03" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M8.5 5.5L9.3 3.5L10.1 5.5L12.1 6.3L10.1 7.1L9.3 9.1L8.5 7.1L6.5 6.3Z" fill="#ffffff"/>
+    <path d="M29.5 18.5L30.1 17L30.7 18.5L32.2 19.1L30.7 19.7L30.1 21.2L29.5 19.7L28 19.1Z" fill="#ffffff"/>
+  </svg>`;
+}
+
+function bonusWheelSvg() {
+  return `<svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <circle cx="18" cy="18" r="14.5" fill="#1e1b4b" stroke="#fde047" stroke-width="2"/>
+    <g class="bonus-wheel-rotor">
+      <path d="M18 18L18 5.5A12.5 12.5 0 0 1 26.8 9.2Z" fill="#f59e0b"/>
+      <path d="M18 18L26.8 9.2A12.5 12.5 0 0 1 30.5 18Z" fill="#ec4899"/>
+      <path d="M18 18L30.5 18A12.5 12.5 0 0 1 26.8 26.8Z" fill="#10b981"/>
+      <path d="M18 18L26.8 26.8A12.5 12.5 0 0 1 18 30.5Z" fill="#38bdf8"/>
+      <path d="M18 18L18 30.5A12.5 12.5 0 0 1 9.2 26.8Z" fill="#a855f7"/>
+      <path d="M18 18L9.2 26.8A12.5 12.5 0 0 1 5.5 18Z" fill="#fb7185"/>
+      <path d="M18 18L5.5 18A12.5 12.5 0 0 1 9.2 9.2Z" fill="#facc15"/>
+      <path d="M18 18L9.2 9.2A12.5 12.5 0 0 1 18 5.5Z" fill="#34d399"/>
+      <circle cx="18" cy="18" r="12.5" stroke="#0f172a" stroke-width="1.3"/>
+    </g>
+    <circle cx="18" cy="18" r="4.2" fill="#fde047" stroke="#451a03" stroke-width="1.8"/>
+    <polygon points="18,7 14.5,1.5 21.5,1.5" fill="#ef4444" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>
+  </svg>`;
+}
+
 export function renderHudAll() {
   hudDirty = false;
   hudDirtyCooldownSec = 0;
@@ -1929,7 +1961,6 @@ export function renderHudAll() {
           <span>${curCity.emoji || '📍'} ${escapeHtml(curPark?.name || L(curCity.defaultNameRu, curCity.defaultNameEn))}</span>
           <small>${Object.keys(state.parks || {}).length}/${CONFIG.CITIES.length}</small>
         </button>
-        <button class="hud-park-edit" data-action="open-park-rename" data-city-id="${curCity.id}" title="${L('Переименовать', 'Rename')}">✎</button>
       `);
     }
     if (ratingSlot) {
@@ -1948,55 +1979,69 @@ export function renderHudAll() {
       `);
     }
     if (gearSlot) {
-      const dailyCanClaim = Boolean(state.pendingLoginReward);
-      const spinCanFree = getLuckySpinStatus().canFreeSpin;
       gearSlot.setAttribute('aria-label', 'Quick controls');
       setHtmlIfChanged(gearSlot, 'pod_gear', `
-        <button class="hud-pill-btn ${dailyCanClaim ? 'highlight' : ''}" data-action="open-daily-rewards" title="Daily Rewards (D)" aria-label="Daily Rewards">
-          <span aria-hidden="true">🎁</span><span class="hud-pill-text">Daily</span>${dailyCanClaim ? '<span class="hud-notif-dot"></span>' : ''}
-        </button>
-        <button class="hud-pill-btn ${spinCanFree ? 'highlight' : ''}" data-action="open-lucky-spin" title="Lucky Spin (L)" aria-label="Lucky Spin">
-          <span aria-hidden="true">🎡</span><span class="hud-pill-text">Spin</span>${spinCanFree ? '<span class="hud-notif-dot"></span>' : ''}
-        </button>
-        <button class="gear-btn ${paused ? 'paused' : ''}" data-action="pause-sim" aria-pressed="${paused}" aria-label="Pause">
-          ${svgIcon('pause', 14)}
-        </button>
-        <button class="gear-btn ${!paused && spd === 1 ? 'active' : ''}" data-action="set-speed" data-speed="1" aria-pressed="${!paused && spd === 1}">1×</button>
-        <button class="gear-btn ${!paused && spd === 2 ? 'active' : ''}" data-action="set-speed" data-speed="2" aria-pressed="${!paused && spd === 2}">2×</button>
-        <button class="gear-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4" aria-pressed="${!paused && spd === 4}">4×</button>
-        <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="Sound">
-          ${svgIcon(state.settings.soundEnabled ? 'volume' : 'mute', 15)}
-        </button>
-        <button class="icon-ctrl-btn" data-action="reset-cam" aria-label="Reset Camera" title="Reset Camera (R)">
-          ${svgIcon('compass', 15)}
-        </button>
-        <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="Top Players" title="Top Players">
-          ${svgIcon('trophy', 15)}
-        </button>
-        <button class="icon-ctrl-btn" data-action="open-settings" aria-label="Settings" title="Settings">
-          ${svgIcon('settings', 15)}
-        </button>
+        <div class="speed-segment" role="group" aria-label="Simulation speed">
+          <button class="gear-btn ${paused ? 'paused' : ''}" data-action="pause-sim" aria-pressed="${paused}" aria-label="Pause">
+            ${svgIcon('pause', 13)}
+          </button>
+          <button class="gear-btn ${!paused && spd === 1 ? 'active' : ''}" data-action="set-speed" data-speed="1" aria-pressed="${!paused && spd === 1}">1×</button>
+          <button class="gear-btn ${!paused && spd === 2 ? 'active' : ''}" data-action="set-speed" data-speed="2" aria-pressed="${!paused && spd === 2}">2×</button>
+          <button class="gear-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4" aria-pressed="${!paused && spd === 4}">4×</button>
+        </div>
+        <div class="hud-utility-group" role="group" aria-label="Utility controls">
+          <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="Sound" title="Sound">
+            ${svgIcon(state.settings.soundEnabled ? 'volume' : 'mute', 15)}
+          </button>
+          <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="Top Players" title="Top Players">
+            ${svgIcon('trophy', 15)}
+          </button>
+          <button class="icon-ctrl-btn" data-action="open-settings" aria-label="Settings" title="Settings">
+            ${svgIcon('settings', 15)}
+          </button>
+        </div>
       `);
     }
+  }
+
+  // 1b. Выделенная левая панель бонусов: Daily Rewards и Lucky Spin
+  const bonusRail = document.getElementById('bonus-action-rail');
+  if (bonusRail) {
+    const dailyCanClaim = Boolean(state.pendingLoginReward);
+    const streakDay = Math.max(1, Number(state.loginStreak) || 1);
+    const spinStatus = getLuckySpinStatus();
+    const spinTag = spinStatus.canFreeSpin
+      ? 'FREE!'
+      : `${Math.floor(spinStatus.cooldownSec / 60)}:${String(spinStatus.cooldownSec % 60).padStart(2, '0')}`;
+
+    setHtmlIfChanged(bonusRail, 'bonus_rail', `
+      <button
+        class="bonus-fab bonus-fab--daily ${dailyCanClaim ? 'is-ready' : ''}"
+        data-action="open-daily-rewards"
+        title="Daily Rewards (D)"
+        aria-label="${dailyCanClaim ? 'Daily Rewards — Ready to claim' : `Daily Rewards — Day ${streakDay}`}"
+      >
+        <span class="bonus-fab-art" aria-hidden="true">${bonusGiftSvg()}</span>
+        <span class="bonus-fab-tag ${dailyCanClaim ? 'tag-ready' : ''}">${dailyCanClaim ? 'CLAIM!' : `DAY ${streakDay}`}</span>
+        ${dailyCanClaim ? '<span class="bonus-fab-badge" aria-hidden="true">!</span>' : ''}
+      </button>
+      <button
+        class="bonus-fab bonus-fab--spin ${spinStatus.canFreeSpin ? 'is-ready' : ''}"
+        data-action="open-lucky-spin"
+        title="Lucky Spin (L)"
+        aria-label="${spinStatus.canFreeSpin ? 'Lucky Spin — Free spin ready' : `Lucky Spin — Free spin in ${spinTag}`}"
+      >
+        <span class="bonus-fab-art" aria-hidden="true">${bonusWheelSvg()}</span>
+        <span class="bonus-fab-tag ${spinStatus.canFreeSpin ? 'tag-ready' : ''}">${spinTag}</span>
+        ${spinStatus.canFreeSpin ? '<span class="bonus-fab-badge" aria-hidden="true">1</span>' : ''}
+      </button>
+    `);
   }
 
   // 2. Правая лента рации
   const feed = document.getElementById('dispatch-feed');
   if (feed) {
     const quest = getCurrentQuestStatus();
-    const loginHtml = state.pendingLoginReward
-      ? `
-        <div class="feed-card contract-card ready" data-action="open-daily-rewards">
-          <div class="contract-head">
-            <span>${svgIcon('gift', 14)} DAILY REWARD #${state.loginStreak || 1}</span>
-          </div>
-          <div class="contract-foot">
-            <span class="contract-prog">Open 7-Day Calendar</span>
-            <span class="contract-reward">CLAIM 🎁</span>
-          </div>
-        </div>
-      `
-      : '';
 
     const dispStatus = getActiveShiftStatus('dispatcher');
     const autoActive = isAutoDispatchActive();
@@ -2142,7 +2187,6 @@ export function renderHudAll() {
       ${waybillAlertHtml}
       ${marketHtml}
       ${finesAlertHtml}
-      ${loginHtml}
       <div class="feed-card radio-feed-card">
         <div class="radio-header">
           <span>📡 ${L('ЭФИР', 'RADIO')} (${state.orders.length}/${getMaxOrderQueueSize()})</span>

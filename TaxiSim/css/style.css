@@ -81,7 +81,8 @@ h1, h2, h3, h4,
 .meter-money,
 .boot-box h1,
 .menu-btn strong,
-.hud-pill-btn,
+.bonus-fab,
+.bonus-fab-tag,
 .play-pill-btn {
   font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
 }
@@ -288,6 +289,7 @@ input:focus-visible {
 
 .telemetry-pod,
 .side-console.open,
+.bonus-action-rail,
 .dispatch-feed,
 .cockpit-dock,
 .instrument-gauges,
@@ -405,17 +407,35 @@ input:focus-visible {
   color: var(--text-secondary);
 }
 
-/* Коробка передач времени внутри капсулы таксометра */
+/* Коробка передач времени и утилиты внутри капсулы таксометра */
 .gearbox-controls {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+}
+
+.speed-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+}
+
+.hud-utility-group {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
 }
 
 .gear-btn,
 .icon-ctrl-btn {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 34px;
+  min-height: 34px;
   padding: 0 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -429,17 +449,26 @@ input:focus-visible {
   justify-content: center;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
+.speed-segment .gear-btn {
+  min-width: 32px;
+  min-height: 30px;
+  padding: 0 7px;
+  border-color: transparent;
+  background: transparent;
+}
 .gear-btn:hover,
 .icon-ctrl-btn:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
-.gear-btn.active {
+.gear-btn.active,
+.speed-segment .gear-btn.active {
   background: var(--emerald-free);
   border-color: #34d399;
   color: #042f1e;
 }
-.gear-btn.paused {
+.gear-btn.paused,
+.speed-segment .gear-btn.paused {
   background: var(--amber-primary);
   border-color: var(--amber-bright);
   color: var(--text-on-amber);
@@ -2192,15 +2221,31 @@ input:focus-visible {
     .telemetry-inner .gearbox-controls {
       width: 100%;
       justify-content: space-between;
+      gap: 6px;
       padding-top: 3px;
       border-top: 1px solid var(--border-subtle);
     }
-    .telemetry-inner .gear-btn,
-    .telemetry-inner .icon-ctrl-btn {
-      flex: 1;
+    .telemetry-inner .speed-segment {
+      flex: 1 1 auto;
+      display: inline-flex;
+    }
+    .telemetry-inner .speed-segment .gear-btn {
+      flex: 1 1 0;
       min-width: 0;
       min-height: 30px;
       padding: 0 4px;
+    }
+    .telemetry-inner .hud-utility-group {
+      flex: 0 0 auto;
+      padding-left: 6px;
+      border-left: 1px solid var(--border-subtle);
+      gap: 4px;
+    }
+    .telemetry-inner .hud-utility-group .icon-ctrl-btn {
+      flex: 0 0 auto;
+      min-width: 34px;
+      min-height: 30px;
+      padding: 0;
     }
   }
 
@@ -4349,12 +4394,16 @@ body.touch-device .hud-cash-plus-btn {
     max-width: 64px;
   }
   .telemetry-inner .gearbox-controls {
-    gap: 3px;
+    gap: 5px;
   }
-  .telemetry-inner .gearbox-controls > button {
-    min-width: 28px;
+  .telemetry-inner .speed-segment .gear-btn {
+    min-width: 0;
     flex: 1 1 0;
     padding: 0 3px;
+  }
+  .telemetry-inner .hud-utility-group .icon-ctrl-btn {
+    min-width: 32px;
+    padding: 0;
   }
   .dock-hub-btn {
     min-height: 44px;
@@ -4655,8 +4704,16 @@ body.touch-device .hud-cash-plus-btn {
     width: auto;
     border-top: none;
     padding-top: 0;
-    gap: 3px;
+    gap: 5px;
     flex-shrink: 0;
+  }
+  .telemetry-inner .speed-segment {
+    flex: 0 0 auto;
+  }
+  .telemetry-inner .hud-utility-group {
+    flex: 0 0 auto;
+    padding-left: 5px;
+    gap: 3px;
   }
   .telemetry-inner .gear-btn,
   .telemetry-inner .icon-ctrl-btn,
@@ -4960,56 +5017,250 @@ body.device-tv [data-action]:focus-visible {
   animation: moneyPopBounce 0.34s var(--ease-out-expo);
 }
 
-/* HUD quick pills (Daily, Spin, World, Active Street Events) */
-.hud-pill-btn {
+/* Left-Edge Bonus Action Rail (Daily Rewards & Lucky Spin glossy medallions) */
+.bonus-action-rail {
+  position: absolute;
+  top: calc(var(--hud-pod-bottom, 74px) + 10px);
+  left: max(16px, var(--safe-left));
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.side-console.open ~ .bonus-action-rail {
+  opacity: 0;
+  transform: translateX(-32px);
+  pointer-events: none;
+}
+
+.bonus-fab {
   position: relative;
-  display: inline-flex;
+  width: 66px;
+  height: 66px;
+  border-radius: 19px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(26, 29, 36, 0.92);
-  color: #f8fafc;
-  font-size: 12px;
-  font-weight: 600;
+  justify-content: center;
+  padding: 0 0 6px;
   cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.16s ease;
+}
+
+.bonus-fab::before {
+  content: '';
+  position: absolute;
+  inset: 2px 3px 50%;
+  border-radius: 15px 15px 40% 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+
+.bonus-fab:hover {
+  transform: translateY(-2px) scale(1.05);
+  filter: brightness(1.07);
+}
+
+.bonus-fab:active {
+  transform: translateY(2px) scale(0.96);
+}
+
+.bonus-fab:focus-visible {
+  outline: 3px solid #fde047;
+  outline-offset: 3px;
+}
+
+.bonus-fab--daily {
+  background: linear-gradient(155deg, #ffd43b 0%, #ff8c00 58%, #f43f5e 100%);
+  border: 2.5px solid #fef08a;
+  box-shadow:
+    0 4px 0 #b45309,
+    0 10px 22px rgba(245, 158, 11, 0.45),
+    0 6px 14px rgba(0, 0, 0, 0.55),
+    inset 0 2px 3px rgba(255, 255, 255, 0.45);
+}
+
+.bonus-fab--spin {
+  background: linear-gradient(155deg, #c084fc 0%, #ec4899 58%, #7c3aed 100%);
+  border: 2.5px solid #f5d0fe;
+  box-shadow:
+    0 4px 0 #5b21b6,
+    0 10px 22px rgba(168, 85, 247, 0.48),
+    0 6px 14px rgba(0, 0, 0, 0.55),
+    inset 0 2px 3px rgba(255, 255, 255, 0.42);
+}
+
+.bonus-fab-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.38));
+  pointer-events: none;
+}
+
+.bonus-fab-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.bonus-fab-tag {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  min-width: 58px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #0f172a;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
   white-space: nowrap;
-  flex-shrink: 0;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
-.hud-pill-btn:hover {
-  border-color: var(--amber-primary);
-  transform: translateY(-1px);
+
+.bonus-fab-tag.tag-ready {
+  background: linear-gradient(180deg, #22c55e, #15803d);
+  border-color: #dcfce7;
+  color: #ffffff;
 }
-.hud-pill-btn.highlight {
-  background: linear-gradient(135deg, rgba(255, 184, 0, 0.24), rgba(16, 185, 129, 0.18));
-  border-color: rgba(255, 184, 0, 0.65);
-  color: #fde68a;
+
+.bonus-fab-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ff3b5c, #dc2626);
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 8px rgba(220, 38, 38, 0.65);
+  pointer-events: none;
 }
-.hud-notif-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ef4444;
-  box-shadow: 0 0 8px #ef4444;
-  flex-shrink: 0;
+
+.bonus-fab.is-ready {
+  animation: bonusFabAttention 2.8s ease-in-out infinite;
 }
-@media (max-width: 600px) {
-  .hud-pill-btn {
-    padding: 4px 6px;
-    justify-content: center;
-    gap: 2px;
+
+.bonus-fab--spin.is-ready {
+  animation-delay: 1.3s;
+}
+
+.bonus-wheel-rotor {
+  transform-origin: 18px 18px;
+}
+
+.bonus-fab--spin.is-ready .bonus-wheel-rotor {
+  animation: bonusWheelIdleSpin 12s linear infinite;
+}
+
+@keyframes bonusFabAttention {
+  0%, 72%, 100% {
+    transform: translateY(0) scale(1) rotate(0deg);
   }
-  .hud-pill-btn .hud-pill-text {
-    display: none;
+  78% {
+    transform: translateY(-3px) scale(1.06) rotate(-4deg);
   }
-  .hud-pill-btn .hud-notif-dot {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    width: 6px;
-    height: 6px;
+  84% {
+    transform: translateY(-2px) scale(1.06) rotate(4deg);
+  }
+  90% {
+    transform: translateY(0) scale(1.03) rotate(-2deg);
+  }
+}
+
+@keyframes bonusWheelIdleSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bonus-fab.is-ready,
+  .bonus-fab--spin.is-ready .bonus-wheel-rotor {
+    animation: none;
+  }
+}
+
+@media (max-width: 860px) and (min-height: 521px) {
+  .bonus-action-rail {
+    top: calc(var(--hud-banner-top, 200px) + 6px);
+    left: max(10px, var(--safe-left));
+    gap: 15px;
+  }
+  .bonus-fab {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    padding-bottom: 5px;
+  }
+  .bonus-fab-art {
+    width: 32px;
+    height: 32px;
+  }
+  .bonus-fab-tag {
+    min-width: 52px;
+    font-size: 9.5px;
+    padding: 1.5px 6px;
+    bottom: -8px;
+  }
+  .bonus-fab-badge {
+    min-width: 20px;
+    height: 20px;
+    font-size: 10px;
+    top: -5px;
+    right: -5px;
+  }
+}
+
+@media (max-height: 520px) {
+  .bonus-action-rail {
+    top: calc(var(--hud-pod-bottom, 48px) + 8px);
+    left: max(10px, var(--safe-left));
+    gap: 13px;
+  }
+  .bonus-fab {
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    padding-bottom: 4px;
+  }
+  .bonus-fab-art {
+    width: 28px;
+    height: 28px;
+  }
+  .bonus-fab-tag {
+    min-width: 50px;
+    font-size: 9.5px;
+    padding: 1.5px 5px;
+    bottom: -8px;
+  }
+  .bonus-fab-badge {
+    min-width: 18px;
+    height: 18px;
+    font-size: 10px;
+    top: -5px;
+    right: -5px;
   }
 }
 
