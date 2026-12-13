@@ -439,7 +439,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['', 'Concrete apron & 3 bays', 'LED arched terminal (6 bays)', 'Two-row skybridge (10 bays)', 'Flagship solar hub (14 bays)'],
       levelVisualEn: ['', 'Concrete apron & steel canopy (3 bays)', 'LED-lit arched gallery (6 bays)', 'Two-row skybridge hub (10 bays)', 'Solar flagship terminal (14 bays)'],
       costs: [0, 650, 2400, 7500],
-      buildSec: [0, 6, 10, 14],
+      buildSec: [0, 35, 95, 195],
       baysByLevel: [0, 3, 6, 10, 14],
       consumableMult: [1, 1.0, 1.0, 1.0, 1.0]
     },
@@ -456,7 +456,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['', 'Single pump bay', 'Twin pump canopy', '3-bay EV Superhub'],
       levelVisualEn: ['', 'Single pump island & tank', 'Twin pump canopy & lounge', '3-bay EV Supercharger hub'],
       costs: [0, 520, 1900],
-      buildSec: [0, 6, 10],
+      buildSec: [0, 40, 110],
       baysByLevel: [0, 1, 2, 3],
       consumableMult: [1, 1.0, 0.90, 0.80]
     },
@@ -473,7 +473,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['', 'Open wash arch', 'Glass wash tunnel', 'Twin turbo dryers'],
       levelVisualEn: ['', 'Open pressure wash arch', 'Enclosed glass tunnel', 'Twin turbo wash center'],
       costs: [0, 420, 1600],
-      buildSec: [0, 6, 10],
+      buildSec: [0, 35, 95],
       baysByLevel: [0, 1, 1, 2],
       consumableMult: [1, 1.0, 0.88, 0.78]
     },
@@ -490,7 +490,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['', 'Open lift rack', 'Twin steel garage', 'Glass diagnostic hub'],
       levelVisualEn: ['', 'Open service lift rack', 'Twin-door steel garage', 'Diagnostic tech center'],
       costs: [0, 580, 2100],
-      buildSec: [0, 7, 11],
+      buildSec: [0, 45, 120],
       baysByLevel: [0, 1, 2, 2],
       consumableMult: [1, 1.0, 0.90, 0.80]
     },
@@ -509,7 +509,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Plot', 'LED Pylon', 'Media Arch', 'Tri-sided Beacon'],
       levelVisualEn: ['Plot', 'LED tariff pylon', 'Twin media arch', 'Tri-sided LED beacon'],
       costs: [950, 2200, 5200],
-      buildSec: [6, 9, 12],
+      buildSec: [35, 90, 180],
       demandBonus: [0.0, 0.15, 0.28, 0.45]
     },
     roadside_fuel: {
@@ -526,7 +526,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Across street', '2-pump plaza', '3-lane plaza', 'Flagship EV plaza'],
       levelVisualEn: ['Across street', '2-pump island & shop', '3 lanes & 4 pumps', 'Flagship EV plaza'],
       costs: [750, 1800, 4200],
-      buildSec: [7, 10, 14],
+      buildSec: [35, 90, 185],
       clientsPerHour: [0, 4.5, 7.5, 11.0],
       markupMult: [1.0, 1.50, 1.65, 1.85]
     },
@@ -544,7 +544,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Roadside', 'Coffee kiosk', 'Patio market', '2F food hub'],
       levelVisualEn: ['Roadside', 'Express coffee kiosk', 'Patio market', '2F food hub'],
       costs: [620, 1500, 3600],
-      buildSec: [6, 9, 12],
+      buildSec: [30, 80, 165],
       clientsPerHour: [0, 4.8, 7.8, 11.5],
       markupMult: [1.0, 1.95, 2.2, 2.5]
     },
@@ -562,7 +562,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Roadside', 'Display podium', 'Twin showroom', 'Glass auto hub'],
       levelVisualEn: ['Roadside', 'Display podium', 'Twin showroom', 'Two-story glass hub'],
       costs: [1600, 3600, 8200],
-      buildSec: [8, 11, 15],
+      buildSec: [50, 130, 260],
       discountByLevel: [0, 0.06, 0.11, 0.16]
     },
     driver_cafe: {
@@ -579,7 +579,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Diner deck', 'Lounge cafe', 'Rooftop diner'],
       levelVisualEn: ['Lot', 'Diner deck', 'Cozy lounge', 'Rooftop diner'],
       costs: [680, 1650, 3900],
-      buildSec: [6, 9, 12],
+      buildSec: [35, 85, 175],
       restSpeed: [1.0, 1.9, 2.4, 3.0],
       salaryDisc: [0.0, 0.08, 0.13, 0.18],
       lunchReduction: [1.0, 0.75, 0.60, 0.45]
@@ -599,7 +599,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Dispatch office', '2F analytics', 'Radar tower'],
       levelVisualEn: ['Lot', 'Dispatch office', '2F analytics hub', 'Radar tower'],
       costs: [950, 2400, 5800],
-      buildSec: [7, 10, 14],
+      buildSec: [45, 115, 225],
       extraQueue: [0, 3, 6, 10],
       vipBonus: [0, 0.10, 0.18, 0.28]
     },
@@ -617,7 +617,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Solar hangar', 'Twin dock hub', 'Auto solar depot'],
       levelVisualEn: ['Lot', 'Solar hangar', 'Twin dock hub', 'Automated solar depot'],
       costs: [1400, 3200, 7400],
-      buildSec: [8, 12, 16],
+      buildSec: [50, 125, 250],
       capMult: [1.0, 1.5, 2.1, 2.9],
       solarKwhPerHour: [0, 12, 26, 45]
     },
@@ -636,7 +636,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', '1-bay tire shop', '2-bay shop', '3-bay pitstop'],
       levelVisualEn: ['Lot', '1-bay tire shop', '2-bay shop', '3-bay pitstop'],
       costs: [720, 1750, 4100],
-      buildSec: [6, 9, 12],
+      buildSec: [35, 90, 185],
       baysByLevel: [0, 1, 2, 3],
       consumableMult: [1, 1.0, 0.90, 0.80]
     },
@@ -654,7 +654,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Training pad', '2F skidpad', 'Indoor academy'],
       levelVisualEn: ['Lot', 'Training pad', '2F skidpad', 'Indoor academy'],
       costs: [1100, 2600, 5800],
-      buildSec: [7, 10, 14],
+      buildSec: [45, 115, 230],
       fineReduction: [0, 0.15, 0.28, 0.40],
       trainCost: [0, 220, 180, 140]
     },
@@ -673,7 +673,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Legal office', '2F HQ hall', '3F corporate tower'],
       levelVisualEn: ['Lot', 'Legal office', '2F HQ hall', '3F corporate tower'],
       costs: [1200, 2800, 6400],
-      buildSec: [7, 11, 15],
+      buildSec: [45, 120, 240],
       penaltyReduction: [0, 0.30, 0.50, 0.70],
       extraGraceDays: [0, 0, 1, 1],
       upkeepDiscount: [0, 0.08, 0.14, 0.20]
@@ -692,7 +692,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Health cabin', 'Clinic porch', '2F wellness hub'],
       levelVisualEn: ['Lot', 'Wellness pod', 'Clinic porch', '2F wellness hub'],
       costs: [850, 2000, 4600],
-      buildSec: [6, 9, 13],
+      buildSec: [40, 100, 200],
       staminaBonus: [0, 0.15, 0.28, 0.40],
       ratingBonus: [0, 0.08, 0.14, 0.20]
     },
@@ -710,7 +710,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Tow bay', 'Twin bays', 'Recovery depot'],
       levelVisualEn: ['Lot', 'Tow bay', 'Twin bays', 'Recovery ramp depot'],
       costs: [900, 2100, 4900],
-      buildSec: [6, 9, 13],
+      buildSec: [40, 105, 210],
       deliverySpeedMult: [1.0, 0.85, 0.72, 0.60],
       breakdownPenaltyMult: [1.0, 0.78, 0.60, 0.45]
     },
@@ -729,7 +729,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Street lot', 'Burger stand', 'Corner bistro', '2F gastro bar'],
       levelVisualEn: ['Street lot', 'Burger kiosk deck', 'Corner bistro', '2F gastro bar'],
       costs: [1400, 3200, 7200],
-      buildSec: [6, 9, 12],
+      buildSec: [35, 90, 180],
       clientsPerHour: [0, 5.5, 9.0, 14.0],
       markupMult: [1.0, 2.05, 2.30, 2.65]
     },
@@ -747,7 +747,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Street lot', 'Glass boutique', 'Retail arcade', 'Neon mini-mall'],
       levelVisualEn: ['Street lot', 'Glass boutique', 'Retail arcade', 'Neon mini-mall'],
       costs: [2200, 4900, 10500],
-      buildSec: [7, 10, 14],
+      buildSec: [45, 115, 225],
       hourlyPassiveIncome: [0, 90, 185, 340],
       demandBonus: [0, 0.08, 0.16, 0.26]
     },
@@ -765,7 +765,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Street lot', '2 chargers', '4-bay EV canopy', 'Solar EV hub'],
       levelVisualEn: ['Street lot', '2 fast chargers', '4-bay EV canopy', 'Solar EV terminal'],
       costs: [2400, 5400, 12000],
-      buildSec: [7, 10, 14],
+      buildSec: [45, 115, 230],
       hourlyPassiveIncome: [0, 85, 170, 310],
       solarKwhPerHour: [0, 10, 20, 36]
     },
@@ -783,7 +783,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Street lot', 'Nano-wash bay', 'Twin studio', 'Glass VIP spa'],
       levelVisualEn: ['Street lot', 'Nano-wash box', 'Twin studio', 'Glass VIP spa'],
       costs: [3200, 7200, 16000],
-      buildSec: [8, 12, 16],
+      buildSec: [50, 130, 260],
       hourlyPassiveIncome: [0, 130, 260, 480],
       dirtMult: [1.0, 0.85, 0.75, 0.65]
     },
@@ -801,7 +801,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Street lot', 'Twin billboard', 'Corner LED screen', '3D media tower'],
       levelVisualEn: ['Street lot', 'Twin billboard', 'Corner LED screen', '3D media tower'],
       costs: [4200, 9400, 21000],
-      buildSec: [8, 12, 16],
+      buildSec: [55, 140, 280],
       demandBonus: [0, 0.18, 0.32, 0.50],
       vipBonus: [0, 0.05, 0.10, 0.18]
     },
@@ -822,7 +822,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Roadside', 'Brick bakery', 'Patio market', 'Fair pavilion'],
       levelVisualEn: ['Roadside', 'Brick bakery', 'Village market', 'Fair pavilion'],
       costs: [680, 1600, 3800],
-      buildSec: [6, 9, 12],
+      buildSec: [35, 85, 175],
       clientsPerHour: [0, 5.2, 8.6, 12.8],
       markupMult: [1.0, 2.05, 2.30, 2.60],
       staminaBonus: [0, 0.12, 0.22, 0.34]
@@ -842,7 +842,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Promenade lot', 'Beach lounge', 'Palm terrace', 'Marina yacht club'],
       levelVisualEn: ['Promenade lot', 'Beach lounge', 'Palm terrace', 'Marina yacht club'],
       costs: [1400, 3100, 6900],
-      buildSec: [7, 10, 14],
+      buildSec: [45, 115, 225],
       demandBonus: [0, 0.20, 0.32, 0.45],
       hourlyPassiveIncome: [0, 110, 220, 410]
     },
@@ -861,7 +861,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Roadside', 'Clock pavilion', 'Dual wing hub', 'Grand station'],
       levelVisualEn: ['Roadside', 'Clock pavilion', 'Dual wing hub', 'Grand station'],
       costs: [1900, 4300, 9500],
-      buildSec: [7, 10, 14],
+      buildSec: [45, 120, 240],
       demandBonus: [0, 0.22, 0.38, 0.55],
       ttlBonusSec: [0, 15, 25, 40]
     },
@@ -880,7 +880,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Container yard', 'Gantry crane dock', 'Logistics mega-hub'],
       levelVisualEn: ['Lot', 'Container yard', 'Gantry crane dock', 'Logistics mega-hub'],
       costs: [2500, 5600, 12500],
-      buildSec: [8, 12, 16],
+      buildSec: [50, 130, 260],
       capMult: [1.0, 1.10, 1.20, 1.32],
       hourlyPassiveIncome: [0, 140, 280, 520]
     },
@@ -899,7 +899,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot', 'Glass atrium', 'Sky lounge', 'VIP neon tower'],
       levelVisualEn: ['Lot', 'Glass atrium', 'Neon sky lounge', 'VIP executive tower'],
       costs: [3400, 7600, 17000],
-      buildSec: [9, 13, 18],
+      buildSec: [55, 140, 280],
       fareBonusHighClass: [0, 0.12, 0.22, 0.34],
       dirtMult: [1.0, 0.82, 0.74, 0.65]
     },
@@ -917,7 +917,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Lot (Tier 5+)', 'H-pad deck (1 heli)', '2F sky terminal (2)', 'Flagship skyport (3)'],
       levelVisualEn: ['Lot (Tier 5+)', 'H-pad deck (1 heli)', '2F sky terminal (2 helis)', 'Flagship skyport (3 helis)'],
       costs: [4800, 10800, 24000],
-      buildSec: [10, 14, 20],
+      buildSec: [60, 150, 300],
       baysByLevel: [0, 1, 2, 3],
       vipBonus: [0, 0.20, 0.36, 0.55],
       hourlyPassiveIncome: [0, 220, 440, 820]
@@ -937,7 +937,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Terminal lot', 'VIP arrivals hall', 'Boarding gallery', 'Royal sky-hub'],
       levelVisualEn: ['Terminal lot', 'VIP arrivals hall', 'Boarding gallery', 'Royal sky-hub'],
       costs: [6500, 14500, 32000],
-      buildSec: [10, 14, 20],
+      buildSec: [60, 150, 300],
       fareBonusHighClass: [0, 0.24, 0.42, 0.65],
       vipBonus: [0, 0.25, 0.40, 0.60],
       hourlyPassiveIncome: [0, 340, 680, 1300]
@@ -957,7 +957,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Shoulder', 'Green tube-man', 'Spotlit beacon', 'Twin neon dancers'],
       levelVisualEn: ['Shoulder', 'Green tube-man', 'Spotlit beacon', 'Twin neon dancers'],
       costs: [280, 680, 1500],
-      buildSec: [4, 5, 6],
+      buildSec: [25, 60, 120],
       trafficBonus: [0, 0.25, 0.45, 0.70],
       themeColor: '#10b981',
       accentColor: '#ffb800'
@@ -976,7 +976,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Shoulder', 'Coral tube-man', 'Spotlit arrow', 'Twin dancers'],
       levelVisualEn: ['Shoulder', 'Coral tube-man', 'Spotlit arrow', 'Twin festive dancers'],
       costs: [280, 680, 1500],
-      buildSec: [4, 5, 6],
+      buildSec: [25, 60, 120],
       trafficBonus: [0, 0.25, 0.45, 0.70],
       themeColor: '#fb7185',
       accentColor: '#fde047'
@@ -995,7 +995,7 @@ export const CONFIG = Object.freeze({
       levelVisualRu: ['Shoulder', 'Sky tube-man', 'Gate neon sign', 'Twin gate dancers'],
       levelVisualEn: ['Shoulder', 'Sky tube-man', 'Spotlit gate sign', 'Twin gate dancers'],
       costs: [280, 680, 1500],
-      buildSec: [4, 5, 6],
+      buildSec: [25, 60, 120],
       cafeBonus: [0, 0.15, 0.28, 0.42],
       demandBonus: [0, 0.08, 0.15, 0.24],
       themeColor: '#38bdf8',

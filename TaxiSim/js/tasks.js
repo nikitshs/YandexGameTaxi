@@ -296,7 +296,7 @@ function pickLuckySliceIndex(slices) {
   return 0;
 }
 
-export async function spinLuckyWheel({ useAd = false } = {}) {
+export async function spinLuckyWheel({ useAd = false, deferCelebration = false } = {}) {
   const state = getState();
   const now = getServerTimestamp();
   const status = getLuckySpinStatus(now);
@@ -344,15 +344,21 @@ export async function spinLuckyWheel({ useAd = false } = {}) {
     emitEvent('zones_changed', { freeUpgradeTokens: state.freeUpgradeTokens });
   }
 
-  playSfx('fanfare');
-  notifyHappyTime();
-  emitEvent('lucky_spin_result', { sliceIndex, slice, prizeText, cashWon });
-  emitEvent('juice_celebrate', { kind: 'lucky_spin', sliceId: slice.id, amount: cashWon });
-  pushFloatingFeedback({
-    text: `${slice.icon} ${slice.label}`,
-    subtext: prizeText,
-    color: slice.color || '#fbbf24'
-  });
+  const triggerCelebration = () => {
+    playSfx('fanfare');
+    notifyHappyTime();
+    emitEvent('lucky_spin_result', { sliceIndex, slice, prizeText, cashWon });
+    emitEvent('juice_celebrate', { kind: 'lucky_spin', sliceId: slice.id, amount: cashWon });
+    pushFloatingFeedback({
+      text: `${slice.icon} ${L(slice.labelRu || slice.label, slice.labelEn || slice.label)}`,
+      subtext: prizeText,
+      color: slice.color || '#fbbf24'
+    });
+  };
+
+  if (!deferCelebration) {
+    triggerCelebration();
+  }
 
   saveGame({ flushCloud: false });
 
@@ -360,7 +366,7 @@ export async function spinLuckyWheel({ useAd = false } = {}) {
     tryShowInterstitialAd({ trigger: 'lucky_spin_free' });
   }
 
-  return { ok: true, sliceIndex, slice, prizeText, cashWon };
+  return { ok: true, sliceIndex, slice, prizeText, cashWon, celebrate: triggerCelebration };
 }
 
 // --- ДОСТИЖЕНИЯ ---

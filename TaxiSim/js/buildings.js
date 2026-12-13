@@ -297,13 +297,13 @@ export function computeBuildDurationSec(zoneId, targetLevel = 1, costOverride = 
   const cfg = getZoneConfig(zoneId);
   const lvlIdx = Math.max(0, Math.min((cfg?.costs?.length || 1) - 1, targetLevel - 1));
   if (Array.isArray(cfg?.buildSec) && Number.isFinite(cfg.buildSec[lvlIdx])) {
-    return Math.max(4, Math.round(cfg.buildSec[lvlIdx]));
+    return Math.max(20, Math.round(cfg.buildSec[lvlIdx]));
   }
   const cost = costOverride ?? roundCityCost(cfg?.costs?.[lvlIdx] || 1500);
-  const costSec = 8 + Math.pow(Math.max(200, cost) / 200, 0.55) * 3.5;
-  const levelMult = 1 + Math.max(0, targetLevel - 1) * 0.25;
+  const costSec = 24 + Math.pow(Math.max(200, cost) / 200, 0.55) * 8.5;
+  const levelMult = 1 + Math.max(0, targetLevel - 1) * 0.4;
   const typeMult = zoneId?.startsWith('inflatable_') ? 0.65 : 1.0;
-  return Math.min(180, Math.max(6, Math.round(costSec * levelMult * typeMult)));
+  return Math.min(300, Math.max(30, Math.round(costSec * levelMult * typeMult)));
 }
 
 function formatBuildTimeShort(sec) {
@@ -315,11 +315,8 @@ function formatBuildTimeShort(sec) {
 }
 
 export function getRequiredAdsForBuildDuration(totalSec) {
-  const cfg = CONFIG.CONSTRUCTION_AD_SKIP || { SHORT_MAX_SEC: 180, MEDIUM_MAX_SEC: 600, MAX_ADS: 3 };
   const sec = Math.max(0, Number(totalSec) || 0);
-  if (sec <= cfg.SHORT_MAX_SEC) return 1;
-  if (sec <= cfg.MEDIUM_MAX_SEC) return 2;
-  return cfg.MAX_ADS;
+  return sec <= 180 ? 1 : 2;
 }
 
 export function getZoneAdSkipInfo(zoneId) {
@@ -361,6 +358,7 @@ export function startBuildInSlot(slotId, zoneId, { useFreeToken = false } = {}) 
   z.isConstructing = true;
   z.buildRemainingSec = durationSec;
   z.buildTotalSec = durationSec;
+  z.buildEndsAtMs = Date.now() + durationSec * 1000;
   z.buildAdsRequired = getRequiredAdsForBuildDuration(durationSec);
   z.buildAdsWatched = 0;
   z.investedCost = (z.investedCost || 0) + check.cost;
@@ -382,6 +380,7 @@ function completeZoneConstruction(z, state = getState()) {
   z.level = z.targetLevel;
   z.isConstructing = false;
   z.buildRemainingSec = 0;
+  z.buildEndsAtMs = 0;
   z.buildAdsRequired = 1;
   z.buildAdsWatched = 0;
 
@@ -861,6 +860,7 @@ export function startZoneUpgrade(zoneId, { useFreeToken = false } = {}) {
   z.isConstructing = true;
   z.buildRemainingSec = durationSec;
   z.buildTotalSec = durationSec;
+  z.buildEndsAtMs = Date.now() + durationSec * 1000;
   z.buildAdsRequired = getRequiredAdsForBuildDuration(durationSec);
   z.buildAdsWatched = 0;
   z.investedCost = (z.investedCost || 0) + check.cost;
@@ -1258,25 +1258,26 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
   }
 }
 
-export function tickBuildings(dtSec, dtGameHours, realDtSec = dtSec) {
+export function tickZoneConstructionsRealTime(realDtSec) {
   const state = getState();
-  const rt = getParkRt();
   const isBg = isBackgroundSim();
-  const breakGapMult = isBg ? 1 / CONFIG.NETWORK_SIM.BG_BREAK_MULT : 1.0;
+  const step = Math.max(0, Number(realDtSec) || 0);
+  if (step <= 0) return;
 
-  // 1. Завершение строек и апгрейдов
+  const nowMs = Date.now();
   let anyConstructing = false;
   for (const z of Object.values(state.zones)) {
     if (!z.isConstructing) continue;
     anyConstructing = true;
-    z.buildRemainingSec -= dtSec;
+    z.buildRemainingSec -= step;
+    z.buildEndsAtMs = nowMs + Math.max(0, z.buildRemainingSec) * 1000;
     if (z.buildRemainingSec <= 0) {
       completeZoneConstruction(z, state);
     }
   }
 
   if (anyConstructing && !isBg) {
-    buildSoundAcc += dtSec;
+    buildSoundAcc += step;
     if (buildSoundAcc >= 2.4) {
       buildSoundAcc = 0;
       playSfx('build_work');
@@ -1284,8 +1285,39 @@ export function tickBuildings(dtSec, dtGameHours, realDtSec = dtSec) {
   } else if (!isBg) {
     buildSoundAcc = 0;
   }
+}
 
-  // 2. Смены, события отлучек (обед/перекур/туалет/пересменка) и ЗП текущей активной смены
+export function reconcileOfflineZoneConstructions(nowMs = Date.now(), savedAtMs = 0) {
+  const state = getState();
+  const elapsedOfflineSec = savedAtMs > 0 ? Math.max(0, (nowMs - savedAtMs) / 1000) : 0;
+  let completedCount = 0;
+
+  for (const z of Object.values(state.zones)) {
+    if (!z.isConstructing) continue;
+    let remaining = Number(z.buildRemainingSec) || 0;
+    if (Number(z.buildEndsAtMs) > 0) {
+      remaining = Math.min(remaining, Math.max(0, (z.buildEndsAtMs - nowMs) / 1000));
+    } else if (elapsedOfflineSec > 0) {
+      remaining = Math.max(0, remaining - elapsedOfflineSec);
+    }
+    z.buildRemainingSec = remaining;
+    if (z.buildRemainingSec <= 0) {
+      completeZoneConstruction(z, state);
+      completedCount += 1;
+    } else {
+      z.buildEndsAtMs = nowMs + z.buildRemainingSec * 1000;
+    }
+  }
+  return completedCount;
+}
+
+export function tickBuildings(dtSec, dtGameHours, realDtSec = dtSec) {
+  const state = getState();
+  const rt = getParkRt();
+  const isBg = isBackgroundSim();
+  const breakGapMult = isBg ? 1 / CONFIG.NETWORK_SIM.BG_BREAK_MULT : 1.0;
+
+  // 1. Смены, события отлучек (обед/перекур/туалет/пересменка) и ЗП текущей активной смены
   const currentShiftKey = getCurrentShiftKey();
   const shiftJustChanged = rt.lastShiftKey !== null && rt.lastShiftKey !== currentShiftKey;
   rt.lastShiftKey = currentShiftKey;

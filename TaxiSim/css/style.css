@@ -753,6 +753,18 @@ input:focus-visible {
   border-radius: 50%;
   background: var(--danger);
 }
+.hub-ready-dot {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.9);
+  animation: beaconPulse 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
 .hub-count-badge {
   position: absolute;
   top: 4px;
@@ -5264,44 +5276,44 @@ body.device-tv [data-action]:focus-visible {
   }
 }
 
-.event-3d-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: center;
-  margin-bottom: 6px;
-  pointer-events: auto;
-}
-.event-3d-pill {
+.event-3d-beacon {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: 999px;
-  border: 1.5px solid #fbbf24;
-  background: rgba(18, 22, 32, 0.94);
+  border: 2px solid #fbbf24;
+  background: rgba(15, 23, 42, 0.92);
   color: #fde68a;
-  font-family: 'Fredoka', sans-serif;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
-  animation: affordablePulseGlow 1.5s ease-in-out infinite;
+  font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6);
+  animation: gtHandBounce 1.15s ease-in-out infinite;
 }
-.taxi-beacon-pin.event-van {
-  border-color: #38bdf8;
-  background: rgba(14, 116, 144, 0.94);
-  color: #f0f9ff;
-}
-.taxi-beacon-pin.event-blimp {
+.event-3d-beacon.event-van {
   border-color: #fbbf24;
-  background: rgba(180, 83, 9, 0.94);
+  background: rgba(30, 58, 138, 0.94);
+  color: #fef08a;
+}
+.event-3d-beacon.event-blimp {
+  border-color: #f59e0b;
+  background: rgba(120, 53, 15, 0.94);
   color: #fef3c7;
 }
-.taxi-beacon-pin.event-micro {
-  border-color: #34d399;
-  background: rgba(6, 95, 70, 0.95);
+.event-3d-beacon.event-micro {
+  border-color: #38bdf8;
+  background: rgba(6, 78, 59, 0.94);
   color: #ecfdf5;
+}
+.ev-beacon-arrow {
+  font-size: 9px;
+  opacity: 0.9;
 }
 
 .flash-order-card {
@@ -5436,6 +5448,25 @@ body.device-tv [data-action]:focus-visible {
   margin: 0;
   font-size: 12.5px;
   color: #cbd5e1;
+}
+.gt-tooltip-card.gt-step-center {
+  left: 50%;
+  bottom: max(96px, calc(var(--safe-bottom) + 88px));
+  transform: translateX(-50%);
+}
+.gt-tap-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(255, 184, 0, 0.14);
+  border: 1px dashed rgba(255, 184, 0, 0.65);
+  color: #fde68a;
+  font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
 }
 .gt-actions {
   display: flex;

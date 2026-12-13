@@ -5202,7 +5202,7 @@ function handleSceneClick(clientX, clientY) {
     return;
   }
   if (microSpotRig?.visible && raycaster.intersectObjects(microSpotRig.children, true).length > 0) {
-    claimStreetMicroSpot({ x: e.clientX, y: e.clientY });
+    claimStreetMicroSpot({ x: clientX, y: clientY });
     return;
   }
 
@@ -5229,13 +5229,9 @@ function handleSceneClick(clientX, clientY) {
     }
   }
 
-  // 2b. Tap moving taxi -> Nitro boost! Otherwise open car details modal
+  // 2b. Click any visible taxi -> open Car Inspector (including driving cabs)
   const pickedCar = pickVisibleCarByRay(state);
   if (pickedCar) {
-    if (pickedCar.car.status === 'on_trip') {
-      activateCarNitro(pickedCar.car.id, { x: e.clientX, y: e.clientY });
-      return;
-    }
     setSelectedCar(pickedCar.car.id);
     return;
   }
@@ -5264,7 +5260,17 @@ function handleSceneClick(clientX, clientY) {
     }
     if (found.kind === 'sector' && found.sectorId) {
       setSelectedSector(found.sectorId);
+      return;
     }
+  }
+
+  // 4. Empty 3D map tap -> activate Nitro on a driving cab!
+  const nowMs = Date.now();
+  const drivingCar =
+    state.cars.find((c) => c.status === 'on_trip' && (c.nitroUntilMs || 0) <= nowMs) ||
+    state.cars.find((c) => c.status === 'on_trip');
+  if (drivingCar) {
+    activateCarNitro(drivingCar.id, { x: clientX, y: clientY });
   }
 }
 
@@ -5851,20 +5857,20 @@ function renderSceneDomMarkers(state = getState()) {
     );
   }
 
-  // 6. Active 3D Street & Sky Bonus Events (Armored Cash Van, Sky Blimp, Instant Micro-Spots)
+  // 6. Active 3D Street & Sky Bonus Events (purely visual non-clickable beacons; click 3D mesh directly)
   const evSnap = getActive3DEventsSnapshot();
   if (evSnap.cashVan) {
-    const pt = projectWorldToScreen(evSnap.cashVan.x, 2.9, evSnap.cashVan.z, width, height);
+    const pt = projectWorldToScreen(evSnap.cashVan.x, 3.2, evSnap.cashVan.z, width, height);
     if (pt) {
       upsertMarker(
-        `ev3d:van`,
-        'button',
-        'taxi-beacon-pin event-van',
-        { 'data-action': 'claim-cash-van' },
+        'ev3d:van',
+        'div',
+        'event-3d-beacon event-van',
+        {},
         Math.round(pt.x),
         Math.round(pt.y),
         `evvan:${evSnap.cashVan.id}`,
-        () => `<span>🚐 CASH VAN · +$ AD</span>`
+        () => `<span class="ev-beacon-icon">💰</span><span>CASH VAN</span><span class="ev-beacon-arrow">▼</span>`
       );
     }
   }
@@ -5872,31 +5878,31 @@ function renderSceneDomMarkers(state = getState()) {
     const pt = projectWorldToScreen(evSnap.skyBlimp.x, evSnap.skyBlimp.y - 2.6, evSnap.skyBlimp.z, width, height);
     if (pt) {
       upsertMarker(
-        `ev3d:blimp`,
-        'button',
-        'taxi-beacon-pin event-blimp',
-        { 'data-action': 'claim-sky-blimp' },
+        'ev3d:blimp',
+        'div',
+        'event-3d-beacon event-blimp',
+        {},
         Math.round(pt.x),
         Math.round(pt.y),
         `evblimp:${evSnap.skyBlimp.id}`,
-        () => `<span>🎈 SKY BLIMP · 2× 5m</span>`
+        () => `<span class="ev-beacon-icon">🎈</span><span>2× 5m</span><span class="ev-beacon-arrow">▼</span>`
       );
     }
   }
   if (evSnap.microSpot) {
-    const pt = projectWorldToScreen(evSnap.microSpot.x, 2.3, evSnap.microSpot.z, width, height);
+    const pt = projectWorldToScreen(evSnap.microSpot.x, 2.55, evSnap.microSpot.z, width, height);
     if (pt) {
       const m = evSnap.microSpot;
-      const lbl = m.kind === 'green_wave' ? '🟢 GREEN WAVE!' : m.kind === 'vip_hail' ? `🌟 VIP +$${m.reward}` : `💼 GRAB +$${m.reward}`;
+      const lbl = m.kind === 'green_wave' ? '🟢 WAVE' : m.kind === 'vip_hail' ? '🌟 VIP' : '💼';
       upsertMarker(
-        `ev3d:micro`,
-        'button',
-        'taxi-beacon-pin event-micro',
-        { 'data-action': 'claim-micro-event' },
+        'ev3d:micro',
+        'div',
+        'event-3d-beacon event-micro',
+        {},
         Math.round(pt.x),
         Math.round(pt.y),
         `evmicro:${m.id}`,
-        () => `<span>${lbl}</span>`
+        () => `<span>${lbl}</span><span class="ev-beacon-arrow">▼</span>`
       );
     }
   }
@@ -6236,11 +6242,64 @@ function ensureStreetEventRigs() {
   if (!scene) return;
   if (!cashVanRig) {
     cashVanRig = new THREE.Group();
-    addBox(cashVanRig, 3.8, 1.55, 1.85, '#1e3a8a', 0, 0.35, 0);
-    addBox(cashVanRig, 3.9, 0.28, 1.90, '#fbbf24', 0, 1.05, 0, { castShadow: false });
-    addBox(cashVanRig, 0.85, 0.65, 1.65, '#38bdf8', 1.45, 1.18, 0, { castShadow: false });
-    const siren = addBox(cashVanRig, 0.36, 0.28, 0.56, '#fde047', 0.9, 1.95, 0, { castShadow: false });
+    // Armored Bank Truck chassis & bumpers
+    addBox(cashVanRig, 4.75, 0.28, 2.02, '#334155', -0.05, 0.34, 0);
+    addBox(cashVanRig, 0.24, 0.28, 2.08, '#cbd5e1', 2.38, 0.36, 0, { castShadow: false });
+    addBox(cashVanRig, 0.22, 0.26, 2.06, '#64748b', -2.42, 0.36, 0, { castShadow: false });
+
+    // 4 heavy armored wheels + alloy hubs
+    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 14);
+    const hubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.34, 10);
+    for (const [wx, wz] of [[1.48, 1.0], [1.48, -1.0], [-1.35, 1.0], [-1.35, -1.0]]) {
+      const tire = new THREE.Mesh(wheelGeo, getLambertMat('#111827'));
+      tire.rotation.x = Math.PI * 0.5;
+      tire.position.set(wx, 0.42, wz);
+      tire.castShadow = true;
+      cashVanRig.add(tire);
+      const hub = new THREE.Mesh(hubGeo, getLambertMat('#cbd5e1'));
+      hub.rotation.x = Math.PI * 0.5;
+      hub.position.set(wx, 0.42, wz);
+      cashVanRig.add(hub);
+    }
+
+    // Front armored hood + cab
+    addBox(cashVanRig, 1.05, 0.84, 1.88, '#1e3a8a', 1.82, 0.58, 0);
+    addBox(cashVanRig, 0.16, 0.46, 1.38, '#64748b', 2.35, 0.78, 0, { castShadow: false }); // radiator grille
+    addBox(cashVanRig, 1.32, 1.48, 1.92, '#1d4ed8', 1.02, 0.58, 0); // armored driver cab
+    // Windshield & side windows
+    addBox(cashVanRig, 0.14, 0.56, 1.66, '#7dd3fc', 1.66, 1.38, 0, { castShadow: false });
+    addBox(cashVanRig, 0.84, 0.48, 1.96, '#7dd3fc', 1.04, 1.40, 0, { castShadow: false });
+    // Headlights & taillights
+    addBox(cashVanRig, 0.10, 0.22, 0.34, '#fef08a', 2.36, 0.72, 0.68, { castShadow: false });
+    addBox(cashVanRig, 0.10, 0.22, 0.34, '#fef08a', 2.36, 0.72, -0.68, { castShadow: false });
+    addBox(cashVanRig, 0.10, 0.24, 0.32, '#ef4444', -2.35, 0.74, 0.72, { castShadow: false });
+    addBox(cashVanRig, 0.10, 0.24, 0.32, '#ef4444', -2.35, 0.74, -0.72, { castShadow: false });
+
+    // Tall Armored Vault Rear Box
+    addBox(cashVanRig, 2.95, 1.86, 2.02, '#1e3a8a', -0.82, 0.58, 0);
+    // Gold security stripe + steel side ribs + rear vault doors
+    addBox(cashVanRig, 3.00, 0.24, 2.06, '#fbbf24', -0.82, 1.12, 0, { castShadow: false });
+    addBox(cashVanRig, 0.12, 1.66, 2.06, '#334155', 0.15, 0.66, 0, { castShadow: false });
+    addBox(cashVanRig, 0.12, 1.66, 2.06, '#334155', -1.80, 0.66, 0, { castShadow: false });
+    addBox(cashVanRig, 0.12, 1.48, 1.62, '#475569', -2.30, 0.68, 0, { castShadow: false });
+    addBox(cashVanRig, 0.14, 1.48, 0.08, '#94a3b8', -2.31, 0.68, 0, { castShadow: false });
+    // Bold "$ BANK" side signs
+    addSignBoard(cashVanRig, '$ BANK', 1.85, 0.54, '#0f172a', '#fbbf24', -0.82, 1.86, 0.96, 0);
+    addSignBoard(cashVanRig, '$ BANK', 1.85, 0.54, '#0f172a', '#fbbf24', -0.82, 1.86, -0.96, Math.PI);
+
+    // Roof Lightbar Siren (amber + sky rotating beacon)
+    const siren = new THREE.Group();
+    siren.position.set(1.06, 2.12, 0);
+    addBox(siren, 0.32, 0.22, 0.42, '#fbbf24', 0, 0, 0.26, { castShadow: false });
+    addBox(siren, 0.32, 0.22, 0.42, '#38bdf8', 0, 0, -0.26, { castShadow: false });
+    cashVanRig.add(siren);
     cashVanRig.userData.siren = siren;
+
+    // Generous click hitbox for easy raycast capture
+    const vanHitbox = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.4, 3.2), PICK_MAT);
+    vanHitbox.position.set(0, 1.4, 0);
+    cashVanRig.add(vanHitbox);
+
     cashVanRig.visible = false;
     scene.add(cashVanRig);
   }
@@ -6256,21 +6315,42 @@ function ensureStreetEventRigs() {
     addBox(skyBlimpRig, 2.6, 0.85, 1.15, '#1e293b', 0, -2.05, 0);
     addBox(skyBlimpRig, 1.4, 1.35, 0.14, '#ef4444', -3.0, 0.9, 0, { castShadow: false });
     addBox(skyBlimpRig, 1.2, 0.14, 1.9, '#ef4444', -3.0, 0, 0, { castShadow: false });
+    const blimpHitbox = new THREE.Mesh(new THREE.BoxGeometry(9.5, 5.2, 4.8), PICK_MAT);
+    skyBlimpRig.add(blimpHitbox);
     skyBlimpRig.visible = false;
     scene.add(skyBlimpRig);
   }
   if (!microSpotRig) {
     microSpotRig = new THREE.Group();
-    const caseBody = addBox(microSpotRig, 1.15, 0.82, 0.52, '#fbbf24', 0, 0.7, 0);
-    addBox(microSpotRig, 0.45, 0.18, 0.22, '#78350f', 0, 1.52, 0, { castShadow: false });
+    const caseGroup = new THREE.Group();
+    caseGroup.position.set(0, 0.78, 0);
+    addBox(caseGroup, 1.22, 0.82, 0.50, '#d97706', 0, -0.41, 0);
+    addBox(caseGroup, 1.26, 0.14, 0.54, '#fde047', 0, 0.02, 0, { castShadow: false });
+    addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', -0.34, -0.05, 0, { castShadow: false });
+    addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', 0.34, -0.05, 0, { castShadow: false });
+    addBox(caseGroup, 0.44, 0.18, 0.18, '#78350f', 0, 0.42, 0, { castShadow: false });
+    microSpotRig.add(caseGroup);
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.85, 3.2, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    beam.position.y = 1.65;
+    microSpotRig.add(beam);
+
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.95, 1.28, 24),
+      new THREE.RingGeometry(0.95, 1.32, 24),
       new THREE.MeshBasicMaterial({ color: 0x22c55e })
     );
     ring.rotation.x = -Math.PI * 0.5;
     ring.position.y = 0.08;
     microSpotRig.add(ring);
-    microSpotRig.userData.caseBody = caseBody;
+
+    const microHitbox = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.0, 3.4), PICK_MAT);
+    microHitbox.position.set(0, 1.3, 0);
+    microSpotRig.add(microHitbox);
+
+    microSpotRig.userData.caseBody = caseGroup;
     microSpotRig.userData.ring = ring;
     microSpotRig.visible = false;
     scene.add(microSpotRig);

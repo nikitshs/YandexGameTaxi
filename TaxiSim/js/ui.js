@@ -277,6 +277,10 @@ let toastActive = false;
 let luckySpinAngleDeg = 0;
 let luckySpinResultInfo = null;
 let dailyToastTimerId = null;
+let lastNitroUsedAtMs = Date.now();
+let idleWithOrdersSec = 0;
+let smartHintAccSec = 10;
+const smartHintLastShownMs = Object.create(null);
 let lastHudPodBottomPx = -1;
 let lastHudBannerTopPx = -1;
 let hudLayoutRafPending = false;
@@ -1336,29 +1340,49 @@ export function renderGuidedTutorial() {
 
   if (gt.step === 0) {
     targetEl = document.querySelector('[data-action="accept-order"]') || document.querySelector('#dispatch-feed .radio-feed-card');
-    title = 'Accept Your First Ride!';
-    desc = 'Tap the glowing Dispatch button to send your Yellow Cab onto the street.';
-    ctaHtml = `<button class="btn ghost" data-action="tutorial-finish">Skip</button>`;
+    title = L('Примите первый заказ!', 'Accept Your First Ride!');
+    desc = L('Нажмите светящуюся кнопку заказа, чтобы отправить такси в город.', 'Tap the glowing Dispatch button to send your Yellow Cab onto the street.');
+    ctaHtml = `<button class="btn ghost" data-action="tutorial-finish">${L('Пропустить', 'Skip')}</button>`;
   } else if (gt.step === 1) {
-    targetEl = document.querySelector('#territory-canvas');
-    title = 'Tap Moving Cab for Nitro!';
-    desc = 'Click any driving cab on the street for a 2.15× Turbo Boost + extra cash!';
+    const hasTouch = Boolean(getDeviceProfile?.().isTouch);
+    title = L('Ускоряйте поездку Нитро!', 'Boost Trips with Nitro!');
+    desc = hasTouch
+      ? L('Тапните в любое пустое место на карте, чтобы включить Нитро и заработать бонус!', 'Tap any empty spot on the 3D map to trigger Nitro and earn bonus cash!')
+      : L('Нажмите в любое пустое место на карте (или Пробел), пока машина едет — ×2.15 скорость + бонус!', 'Click any empty spot on the map (or press Space) while a cab is driving for 2.15× speed + cash!');
     ctaHtml = `
-      <button class="btn amber" data-action="tutorial-nitro">⚡ Nitro Boost!</button>
-      <button class="btn ghost" data-action="tutorial-finish">Skip</button>
+      <button class="btn amber" data-action="tutorial-nitro">⚡ Nitro!</button>
+      <button class="btn ghost" data-action="tutorial-finish">${L('Пропустить', 'Skip')}</button>
     `;
   } else {
-    targetEl = document.querySelector('[data-action="open-hub"][data-hub="garage"]') || document.querySelector('.cockpit-dock');
-    title = 'Grow Your Taxi Empire!';
-    desc = 'Open Fleet & Lots to upgrade your base or buy a 2nd Yellow Cab.';
+    const deskGarage = document.querySelector('#cockpit-dock [data-action="open-hub"][data-hub="garage"]');
+    const deskRect = deskGarage?.getBoundingClientRect();
+    targetEl = (deskRect && deskRect.width > 0)
+      ? deskGarage
+      : (document.querySelector('#cockpit-dock .dock-menu-toggle') || document.querySelector('.cockpit-dock'));
+    title = L('Развивайте таксопарк!', 'Grow Your Taxi Empire!');
+    desc = L('Откройте раздел «Парк», чтобы улучшать здания, строить слоты и покупать новые такси.', 'Open Park to upgrade buildings, build new lots, or buy another taxi.');
     ctaHtml = `
-      <button class="btn emerald" data-action="open-hub" data-hub="garage" data-sub="market">🚕 Open Fleet</button>
-      <button class="btn amber" data-action="tutorial-finish">Claim +$300!</button>
+      <button class="btn emerald" data-action="open-hub" data-hub="garage" data-sub="market">🚕 ${L('Открыть Парк', 'Open Park')}</button>
+      <button class="btn amber" data-action="tutorial-finish">${L('Забрать', 'Claim')} +${formatRubles(300)}!</button>
     `;
   }
 
+  if (gt.step === 1) {
+    layer.style.display = 'block';
+    layer.innerHTML = `
+      <div class="gt-tooltip-card gt-step-center">
+        <div class="gt-step-badge">${L('ШАГ 2 / 3 · НИТРО', 'STEP 2 / 3 · NITRO')}</div>
+        <strong>${escapeHtml(title)}</strong>
+        <p>${escapeHtml(desc)}</p>
+        <div class="gt-tap-hint" aria-hidden="true">👆 ${L('Тап по карте / Пробел', 'Tap Map / Spacebar')}</div>
+        <div class="gt-actions">${ctaHtml}</div>
+      </div>
+    `;
+    return;
+  }
+
   let rect = { left: vw * 0.5 - 120, top: vh * 0.45 - 40, width: 240, height: 80 };
-  if (targetEl && gt.step !== 1) {
+  if (targetEl) {
     const r = targetEl.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) {
       rect = {
@@ -1368,8 +1392,6 @@ export function renderGuidedTutorial() {
         height: Math.min(vh - 16, r.height + 12)
       };
     }
-  } else if (gt.step === 1) {
-    rect = { left: vw * 0.34, top: vh * 0.38, width: Math.min(260, vw * 0.32), height: 140 };
   }
 
   const tipWidth = Math.min(310, vw - 24);
@@ -1377,12 +1399,12 @@ export function renderGuidedTutorial() {
   const tipLeft = placeLeft
     ? rect.left - tipWidth - 18
     : Math.max(12, Math.min(vw - tipWidth - 12, rect.left + rect.width * 0.5 - tipWidth * 0.5));
-  const showAbove = rect.top > vh * 0.55;
+  const showAbove = rect.top > vh * 0.52;
   const tipTop = placeLeft
     ? Math.max(12, Math.min(vh - 170, rect.top - 24))
     : showAbove
-      ? Math.max(12, rect.top - 156)
-      : Math.min(vh - 165, rect.top + rect.height + 16);
+      ? Math.max(12, rect.top - 172)
+      : Math.min(vh - 175, rect.top + rect.height + 14);
 
   const handLeft = Math.max(12, Math.min(vw - 44, rect.left + rect.width * 0.5 - 14));
   const handTop = Math.max(12, Math.min(vh - 44, rect.top + rect.height * 0.5 - 10));
@@ -1392,7 +1414,7 @@ export function renderGuidedTutorial() {
     <div class="gt-spotlight-box" style="left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;"></div>
     <div class="gt-hand-pointer" style="left:${Math.round(handLeft)}px;top:${Math.round(handTop)}px;">👆</div>
     <div class="gt-tooltip-card" style="left:${Math.round(tipLeft)}px;top:${Math.round(tipTop)}px;">
-      <div class="gt-step-badge">STEP ${gt.step + 1} / 3 · QUICK START</div>
+      <div class="gt-step-badge">${L(`ШАГ ${gt.step + 1} / 3 · БЫСТРЫЙ СТАРТ`, `STEP ${gt.step + 1} / 3 · QUICK START`)}</div>
       <strong>${escapeHtml(title)}</strong>
       <p>${escapeHtml(desc)}</p>
       <div class="gt-actions">${ctaHtml}</div>
@@ -1493,6 +1515,10 @@ export function renderLuckySpinOverlay() {
   }
   const ls = getLuckySpinStatus();
   const isSpinning = Boolean(st.runtime.luckySpinSpinning);
+  if (isSpinning && document.getElementById('lucky-wheel-rotator')) {
+    el.querySelectorAll('button').forEach((btn) => { btn.disabled = true; });
+    return;
+  }
   const cdMin = Math.floor(ls.cooldownSec / 60);
   const cdSec = String(ls.cooldownSec % 60).padStart(2, '0');
 
@@ -2201,7 +2227,7 @@ export function renderHudAll() {
   // Единый слот верхних уведомлений (максимум 1 баннер одновременно)
   renderTopNotifications();
 
-  // 3. Street & Sky Bonus Event Pills + Manual Bay Alert Pill
+  // 3. Manual Bay Alert Pill only (3D street & sky events are clicked directly in 3D world)
   const alertPill = document.getElementById('bay-alert-pill');
   if (alertPill) {
     const waitingCar = state.cars.find(
@@ -2210,24 +2236,11 @@ export function renderHudAll() {
         c.serviceTask?.arrivedAtBay &&
         (c.status === 'awaiting_manual' || ((c.status === 'in_service' || c.status === 'in_repair') && c.serviceTask.pausedWorkerAway))
     );
-    const evSnap = getActive3DEventsSnapshot();
-    const evPills = [];
-    if (evSnap.cashVan) {
-      evPills.push(`<button class="event-3d-pill" data-action="claim-cash-van">🚐 Armored Van: Watch Ad for +${formatShortRubles(getRewardedCashGrantAmount())}!</button>`);
-    }
-    if (evSnap.skyBlimp) {
-      evPills.push(`<button class="event-3d-pill" data-action="claim-sky-blimp">🎈 Sky Blimp: Watch Ad for 2× Income (5m)!</button>`);
-    }
-    if (evSnap.microSpot) {
-      const m = evSnap.microSpot;
-      const mText = m.kind === 'green_wave' ? '🟢 Green Wave (+45% Speed!)' : m.kind === 'vip_hail' ? `🌟 Curb VIP +$${m.reward}!` : `💼 Lost Briefcase +$${m.reward}!`;
-      evPills.push(`<button class="event-3d-pill" data-action="claim-micro-event">${mText}</button>`);
-    }
-    let pillHtml = evPills.length ? `<div class="event-3d-pills">${evPills.join('')}</div>` : '';
+    let pillHtml = '';
     if (waitingCar) {
       const iconName = waitingCar.serviceTask.type === 'refuel' ? 'fuel' : waitingCar.serviceTask.type === 'wash' ? 'droplet' : waitingCar.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       const actionLbl = getManualBayActionLabel(waitingCar);
-      pillHtml += `
+      pillHtml = `
         <button class="bay-alert-btn" data-action="open-bay-minigame" data-car-id="${waitingCar.id}">
           ${svgIcon(iconName, 16)}
           <span>${escapeHtml(actionLbl)}: ${escapeHtml(getCarDisplayName(waitingCar))}</span>
@@ -2283,6 +2296,7 @@ export function renderHudAll() {
 
   const ordersCount = (state.orders || []).length;
   const readyOrdersCount = (state.orders || []).filter((o) => checkOrderAcceptability(o).ok).length;
+  const opp = computeSmartOpportunities(state, anyLowRes);
 
   const mobileDrawerEl = document.getElementById('mobile-dock-drawer');
   if (mobileDrawerEl) {
@@ -2290,7 +2304,7 @@ export function renderHudAll() {
       <div class="mobile-drawer-grid">
         <button class="mobile-drawer-btn ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
           ${svgIcon('taxi', 18)} <span>${L('Парк', 'Park')}</span>
-          ${hasBroken ? '<span class="hub-alert-dot"></span>' : ''}
+          ${hasBroken ? '<span class="hub-alert-dot"></span>' : opp.parkReady ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
         <button class="mobile-drawer-btn ${activeHub === 'supply' ? 'active' : ''}" data-action="open-hub" data-hub="supply">
           ${svgIcon('supply', 18)} <span>${L('Склад', 'Supply')}</span>
@@ -2298,7 +2312,7 @@ export function renderHudAll() {
         </button>
         <button class="mobile-drawer-btn ${activeHub === 'staff' ? 'active' : ''}" data-action="open-hub" data-hub="staff">
           ${svgIcon('users', 18)} <span>${L('Штат', 'Staff')}</span>
-          ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : ''}
+          ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : opp.canHireStaff ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
         <button class="mobile-drawer-btn ${activeHub === 'fines' ? 'active' : ''}" data-action="open-hub" data-hub="fines">
           ${svgIcon('document', 18)} <span>${L('Штрафы', 'Fines')}</span>
@@ -2309,6 +2323,7 @@ export function renderHudAll() {
         </button>
         <button class="mobile-drawer-btn ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
           ${svgIcon('map', 18)} <span>${L('Карта', 'Map')}</span>
+          ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
       </div>
       <div class="mobile-drawer-gauges">
@@ -2334,24 +2349,25 @@ export function renderHudAll() {
       <button class="dock-hub-btn dock-desktop-item ${activeHub === 'garage' ? 'active' : ''}" data-action="open-hub" data-hub="garage">
         ${svgIcon('taxi', 19)}
         <span>${L('Парк', 'Park')}</span>
-        ${hasBroken ? '<span class="hub-alert-dot"></span>' : ''}
+        ${hasBroken ? '<span class="hub-alert-dot"></span>' : opp.parkReady ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
 
       <button class="dock-hub-btn dock-desktop-item ${activeHub === 'supply' ? 'active' : ''}" data-action="open-hub" data-hub="supply">
         ${svgIcon('supply', 19)}
         <span>${L('Склад', 'Supply')}</span>
+        ${anyLowRes ? '<span class="hub-alert-dot"></span>' : ''}
       </button>
 
       <button class="dock-hub-btn dock-desktop-item ${activeHub === 'staff' ? 'active' : ''}" data-action="open-hub" data-hub="staff">
         ${svgIcon('users', 19)}
         <span>${L('Штат', 'Staff')}</span>
-        ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : ''}
+        ${hasBadDrivers ? '<span class="hub-alert-dot"></span>' : opp.canHireStaff ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
 
       <button class="dock-hub-btn dock-mobile-item dock-menu-toggle ${mobileDockMenuOpen ? 'active' : ''}" data-action="toggle-mobile-menu" aria-expanded="${mobileDockMenuOpen}">
         ${svgIcon('menu', 19)}
         <span>${L('Меню', 'Menu')}</span>
-        ${menuAlerts > 0 ? `<span class="hub-count-badge">${menuAlerts}</span>` : anyLowRes ? '<span class="hub-alert-dot"></span>' : ''}
+        ${menuAlerts > 0 ? `<span class="hub-count-badge">${menuAlerts}</span>` : anyLowRes ? '<span class="hub-alert-dot"></span>' : opp.anyReady ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
 
       <button class="dock-taxi-switch ${pd.isOnLine ? 'online' : ''}" data-action="toggle-player-online">
@@ -2379,6 +2395,7 @@ export function renderHudAll() {
       <button class="dock-hub-btn dock-desktop-item ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
         ${svgIcon('map', 19)}
         <span>${L('Карта', 'Map')}</span>
+        ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
     `);
   }
@@ -4613,7 +4630,10 @@ function setupUiEvents() {
         renderDailyRewardsOverlay();
       } else if (e.code === 'Space') {
         e.preventDefault();
-        const drivingCar = st.cars.find((c) => c.status === 'on_trip');
+        const nowMs = Date.now();
+        const drivingCar =
+          st.cars.find((c) => c.status === 'on_trip' && (c.nitroUntilMs || 0) <= nowMs) ||
+          st.cars.find((c) => c.status === 'on_trip');
         if (drivingCar) {
           activateCarNitro(drivingCar.id, { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 });
         }
@@ -4971,9 +4991,11 @@ function setupUiEvents() {
       case 'spin-lucky-ad': {
         const st = getState();
         if (st.runtime.luckySpinSpinning) break;
+        const startAngle = luckySpinAngleDeg;
         st.runtime.luckySpinSpinning = true;
+        luckySpinResultInfo = null;
         renderLuckySpinOverlay();
-        const res = await spinLuckyWheel({ useAd: action === 'spin-lucky-ad' });
+        const res = await spinLuckyWheel({ useAd: action === 'spin-lucky-ad', deferCelebration: true });
         if (!res.ok) {
           st.runtime.luckySpinSpinning = false;
           if (res.reason) showToast(res.reason, 'warn');
@@ -4983,25 +5005,32 @@ function setupUiEvents() {
         const nSlices = CONFIG.LUCKY_SPIN?.SLICES?.length || 8;
         const sliceDeg = 360 / nSlices;
         const desiredMod = (360 - res.sliceIndex * sliceDeg) % 360;
-        const curMod = ((luckySpinAngleDeg % 360) + 360) % 360;
+        const curMod = ((startAngle % 360) + 360) % 360;
         const delta = (desiredMod - curMod + 360) % 360;
-        luckySpinAngleDeg += 360 * 5 + delta;
-        luckySpinResultInfo = null;
-        renderLuckySpinOverlay();
+        const targetAngle = startAngle + 360 * 5 + delta;
+        luckySpinAngleDeg = targetAngle;
+
         const rotator = document.getElementById('lucky-wheel-rotator');
         if (rotator) {
-          void rotator.offsetWidth;
-          rotator.style.transform = `rotate(${luckySpinAngleDeg}deg)`;
+          rotator.style.transform = `rotate(${startAngle}deg)`;
+          void rotator.getBoundingClientRect();
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const elRot = document.getElementById('lucky-wheel-rotator');
+              if (elRot) elRot.style.transform = `rotate(${targetAngle}deg)`;
+            });
+          });
         }
-        for (let ti = 0; ti < 10; ti += 1) {
-          setTimeout(() => playSfx('wheel_tick'), 180 + ti * 260);
+        for (const delay of [120, 260, 420, 610, 830, 1090, 1390, 1740, 2150, 2620, 3120]) {
+          setTimeout(() => playSfx('wheel_tick'), delay);
         }
         setTimeout(() => {
+          res.celebrate?.();
           st.runtime.luckySpinSpinning = false;
-          luckySpinResultInfo = `🎉 ${res.slice.icon} ${res.slice.label}: ${res.prizeText}`;
+          luckySpinResultInfo = `🎉 ${res.slice.icon} ${L(res.slice.labelRu || res.slice.label, res.slice.labelEn || res.slice.label)}: ${res.prizeText}`;
           renderLuckySpinOverlay();
           renderHudAll();
-        }, 3450);
+        }, 3480);
         break;
       }
       case 'claim-cash-van': {
@@ -5836,6 +5865,7 @@ export function initUi() {
     }
   });
   subscribe('car_nitro', () => {
+    lastNitroUsedAtMs = Date.now();
     markDirty();
     const gt = getState().runtime.guidedTutorial;
     if (gt?.active && gt.step === 1) {
@@ -5967,8 +5997,14 @@ export function initUi() {
     renderHudAll();
   });
 
-  window.addEventListener('resize', syncHudBannerTopOffset);
-  window.addEventListener('orientationchange', scheduleHudOffsetSync);
+  window.addEventListener('resize', () => {
+    syncHudBannerTopOffset();
+    renderGuidedTutorial();
+  });
+  window.addEventListener('orientationchange', () => {
+    scheduleHudOffsetSync();
+    setTimeout(renderGuidedTutorial, 140);
+  });
   window.visualViewport?.addEventListener('resize', scheduleHudOffsetSync);
 
   onLangChange(() => {
@@ -5998,6 +6034,113 @@ export function initUi() {
 
   if (!getState().runtime.mainMenuOpen && !getState().tutorialCompleted) {
     startGuidedTutorial();
+  }
+}
+
+function computeSmartOpportunities(state, anyLowResHint = null) {
+  const canBuyCar = (CONFIG.CARS?.CATALOG || []).some((c) => canBuyNewCar(c.key).ok);
+  const canUpgradeBuilding = Object.values(state.zones || {}).some((z) => z && z.level >= 1 && !z.isConstructing && canUpgradeZone(z.id).ok);
+  const cityCfg = getCurrentCityConfig();
+  const canBuyLot = getCityLotIds(cityCfg).some((slotId) => !isSlotOwned(slotId) && canBuyBuildSlot(slotId).ok) ||
+    Object.keys(state.landSectors || {}).some((secId) => canBuyLandSector(secId).ok);
+  const shiftKey = getCurrentShiftKey();
+  const canHireShift = Object.keys(CONFIG.STAFF_ROLES || {}).some((roleId) => canUpgradeStaffShift(roleId, shiftKey).ok);
+  const unassignedCars = (state.cars || []).some((c) => !c.isAutonomous && !getDriverAssignedToCar(c.id));
+  const canHireDriver = unassignedCars && (state.driverCandidates?.list || []).some((cand) => canHireCandidate(cand.id).ok);
+  const canHireStaff = canHireShift || canHireDriver;
+  const canUnlockCity = (CONFIG.CITIES || []).some((c) => !state.parks?.[c.id] && canUnlockCityPark(c.id).ok);
+  const needsRestock = anyLowResHint !== null
+    ? anyLowResHint
+    : Object.values(CONFIG.WAREHOUSE?.RESOURCES || {}).some((res) => {
+        const cap = Math.max(1, getResourceCapacity(res.id));
+        return getResourceStock(res.id) / cap < 0.25;
+      });
+  const idleCarWithOrders = (state.orders || []).length > 0 &&
+    !isAutoDispatchActive() &&
+    (state.cars || []).some((c) => c.status === 'idle' && !c.isBroken && !isCarNeedsOrInWorkshop(c));
+  const drivingCarNeedsNitro = (state.cars || []).some((c) => c.status === 'on_trip') && (Date.now() - lastNitroUsedAtMs) > 45000;
+  const parkReady = canBuyCar || canUpgradeBuilding || canBuyLot;
+  const anyReady = parkReady || canHireStaff || canUnlockCity;
+  return {
+    canBuyCar,
+    canUpgradeBuilding,
+    canBuyLot,
+    canHireStaff,
+    canUnlockCity,
+    needsRestock,
+    idleCarWithOrders,
+    drivingCarNeedsNitro,
+    parkReady,
+    anyReady
+  };
+}
+
+function tickSmartHints(realDtSec) {
+  const st = getState();
+  if (
+    st.runtime.isPaused ||
+    st.runtime.mainMenuOpen ||
+    st.runtime.guidedTutorial?.active ||
+    st.runtime.activeModal ||
+    st.runtime.stateMapOpen ||
+    st.runtime.dailyRewardsOpen ||
+    st.runtime.luckySpinOpen ||
+    st.runtime.settingsOpen ||
+    st.runtime.leaderboardOpen ||
+    st.runtime.activeMiniGame ||
+    toastActive
+  ) {
+    return;
+  }
+
+  const opp = computeSmartOpportunities(st);
+  if (opp.idleCarWithOrders) idleWithOrdersSec += realDtSec;
+  else idleWithOrdersSec = 0;
+
+  smartHintAccSec += realDtSec;
+  if (smartHintAccSec < 26) return;
+  smartHintAccSec = 0;
+
+  const now = Date.now();
+  const canShow = (key, cdMs = 90000) => now - (smartHintLastShownMs[key] || 0) >= cdMs;
+  const hasTouch = Boolean(getDeviceProfile?.().isTouch);
+  const pickHint = () => {
+    if (opp.idleCarWithOrders && idleWithOrdersSec >= 18 && canShow('idle_orders', 75000)) {
+      return { key: 'idle_orders', msg: L('📡 Есть заказы в Эфире, а такси ждёт — отправьте машину!', '📡 Orders waiting in Radio while a cab sits idle — dispatch a ride!') };
+    }
+    if (opp.needsRestock && canShow('low_supply', 90000)) {
+      return { key: 'low_supply', msg: L('⛽ Запасы на Складе заканчиваются — пополните ресурсы!', '⛽ Supply Depot running low — restock fuel & parts!') };
+    }
+    if (opp.drivingCarNeedsNitro && canShow('nitro', 95000)) {
+      return {
+        key: 'nitro',
+        msg: hasTouch
+          ? L('⚡ Нажмите в пустое место 3D-карты во время поездки для Нитро + бонуса!', '⚡ Tap empty space on the 3D map while a cab drives for Nitro + bonus cash!')
+          : L('⚡ Нажмите Пробел или кликните пустое место на карте для Нитро-ускорения!', '⚡ Press Space or tap open map during a ride for Nitro boost + bonus!')
+      };
+    }
+    if (opp.canUnlockCity && canShow('unlock_city', 110000)) {
+      return { key: 'unlock_city', msg: L('🗺️ Можно открыть новый город на Карте сети!', '🗺️ Enough funds to unlock a new City on the World Map!') };
+    }
+    if (opp.canBuyCar && canShow('buy_car', 95000)) {
+      return { key: 'buy_car', msg: L('🚕 Хватает денег на новое такси в разделе Парк!', '🚕 You can afford a new taxi in Park!') };
+    }
+    if (opp.canUpgradeBuilding && canShow('upgrade_zone', 95000)) {
+      return { key: 'upgrade_zone', msg: L('🏗️ Доступно улучшение здания в разделе Парк!', '🏗️ Building upgrade available in Park!') };
+    }
+    if (opp.canBuyLot && canShow('buy_lot', 110000)) {
+      return { key: 'buy_lot', msg: L('📐 Хватает на покупку нового участка в разделе Парк!', '📐 Ready to buy a new building lot in Park!') };
+    }
+    if (opp.canHireStaff && canShow('hire_staff', 100000)) {
+      return { key: 'hire_staff', msg: L('👥 Можно нанять сотрудника или водителя в разделе Штат!', '👥 Hire staff or a driver in the Staff tab!') };
+    }
+    return null;
+  };
+
+  const hint = pickHint();
+  if (hint) {
+    smartHintLastShownMs[hint.key] = now;
+    showToast(hint.msg, 'good');
   }
 }
 
@@ -6038,5 +6181,9 @@ export function tickUi(realDtSec) {
     if (!interactingInput && !pointerDownInConsole) {
       renderSideConsole();
     }
+  }
+
+  if (!isPaused) {
+    tickSmartHints(realDtSec);
   }
 }

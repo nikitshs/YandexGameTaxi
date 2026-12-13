@@ -10,8 +10,10 @@ import {
   setAuthRuntimeState,
   updateSettings,
   pushFloatingFeedback,
+  forEachUnlockedPark,
   emitEvent
 } from './state.js';
+import { reconcileOfflineZoneConstructions } from './buildings.js';
 import { L } from './i18n.js';
 import { calculateParkValuation } from './economy.js';
 import {
@@ -247,10 +249,14 @@ export async function syncProgressAfterYandexAuth() {
 
   if (source === 'cloud' && chosen) {
     hydrateStateFromSave(chosen);
+    let finishedOffline = 0;
+    forEachUnlockedPark(() => {
+      finishedOffline += reconcileOfflineZoneConstructions(getServerTimestamp(), chosen.savedAtTimestamp || 0);
+    });
     evaluateCalendarLoginOnBoot();
     writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
     pushFloatingFeedback({
-      text: L('Прогресс загружен', 'Progress loaded'),
+      text: finishedOffline > 0 ? L('Стройка завершена!', 'Construction finished!') : L('Прогресс загружен', 'Progress loaded'),
       color: '#4ade80'
     });
   } else {
@@ -273,6 +279,16 @@ export async function loadInitialGameSave() {
   const { chosen, source } = chooseBestSave(localSave, cloudSave);
   if (chosen) {
     hydrateStateFromSave(chosen);
+    let finishedOffline = 0;
+    forEachUnlockedPark(() => {
+      finishedOffline += reconcileOfflineZoneConstructions(getServerTimestamp(), chosen.savedAtTimestamp || 0);
+    });
+    if (finishedOffline > 0) {
+      pushFloatingFeedback({
+        text: L('Стройка завершена оффлайн!', 'Construction finished!'),
+        color: '#4ade80'
+      });
+    }
     if (isSdkAvailable()) {
       updateSettings({ lang: getSdkDetectedLang() });
     }
