@@ -350,6 +350,57 @@ export function fillAllWarehouseToMax({ ratio = 1.0 } = {}) {
   emitEvent('warehouse_changed', state.warehouse);
 }
 
+export function previewRestockAllCost(groupFilter = null) {
+  const state = getState();
+  let totalCost = 0;
+  let missingCount = 0;
+  const discRatio = getWholesaleDiscountRatio();
+  for (const res of Object.values(CONFIG.WAREHOUSE.RESOURCES)) {
+    if (groupFilter && res.group !== groupFilter) continue;
+    const cap = getResourceCapacity(res.id);
+    const cur = getResourceStock(res.id);
+    const need = Math.max(0, cap - cur);
+    if (need > 0.5) {
+      const unitCost = getMarketResourceUnitCost(res.id);
+      totalCost += Math.round(need * unitCost * (1 - discRatio) * 0.92);
+      missingCount += 1;
+    }
+  }
+  const roundedCost = Math.max(0, totalCost);
+  return {
+    ok: missingCount > 0 && state.money >= roundedCost,
+    totalCost: roundedCost,
+    missingCount,
+    orderCount: missingCount
+  };
+}
+
+export function restockAllSuppliesInstant(groupFilter = null) {
+  const state = getState();
+  const { totalCost, missingCount } = previewRestockAllCost(groupFilter);
+  if (missingCount === 0) {
+    return { ok: false, reason: 'Supplies are already at full capacity!' };
+  }
+  if (state.money < totalCost) {
+    return { ok: false, reason: `Need $${formatNumber(totalCost)} to restock` };
+  }
+  if (totalCost > 0) adjustMoney(-totalCost, 'consumables', { reason: 'instant_restock_all', groupFilter });
+  for (const res of Object.values(CONFIG.WAREHOUSE.RESOURCES)) {
+    if (groupFilter && res.group !== groupFilter) continue;
+    state.warehouse.stock[res.id] = getResourceCapacity(res.id);
+    if (state.warehouse.lowAlertSent) state.warehouse.lowAlertSent[res.id] = false;
+  }
+  state.lifetimeStats.supplyOrdersPlaced = (state.lifetimeStats.supplyOrdersPlaced || 0) + 1;
+  playSfx('cash');
+  pushFloatingFeedback({
+    text: `Restocked! −$${formatNumber(totalCost)}`,
+    subtext: 'All bays topped up to 100%',
+    color: '#4ade80'
+  });
+  emitEvent('warehouse_changed', state.warehouse);
+  return { ok: true, totalCost, orderedCount: missingCount };
+}
+
 export function calculateWarehouseValuation() {
   let sum = 0;
   for (const resId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
@@ -430,16 +481,7 @@ export function tickWarehouse(dtSec, dtGameHours) {
     activeTruck.remainingSec -= dtSec;
     if (activeTruck.remainingSec <= 0) {
       activeTruck.remainingSec = 0;
-      activeTruck.status = 'awaiting_receive';
-      const cfg = getResourceConfig(activeTruck.resourceId);
-      playSfx('horn');
-      pushFloatingFeedback({
-        text: `${L('Груз прибыл:', 'Cargo arrived:')} ${L(cfg.ru, cfg.en)}!`,
-        subtext: L('Подпишите накладную у склада для разгрузки', 'Sign waybill at depot to unload'),
-        color: '#ffb800',
-        worldPos: { x: -12, y: 0, z: -6 }
-      });
-      emitEvent('warehouse_changed', state.warehouse);
+      confirmReceiveDelivery(activeTruck.id);
     }
   }
 

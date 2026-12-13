@@ -38,7 +38,8 @@ import {
   setPendingWaybill,
   updateSettings,
   emitEvent,
-  resetStateForNewGame
+  resetStateForNewGame,
+  adjustMoney
 } from './state.js';
 import { L, getLang, formatNumber, formatDecimal, getCurrencySymbol, onLangChange } from './i18n.js';
 import { svgIcon, seasonSvg, resourceSvg, zoneSvg } from './icons.js';
@@ -116,7 +117,9 @@ import {
   setSelectedSupplierTier,
   getAwaitingReceiveDeliveries,
   openWaybillModal,
-  confirmReceiveDelivery
+  confirmReceiveDelivery,
+  previewRestockAllCost,
+  restockAllSuppliesInstant
 } from './warehouse.js';
 import {
   setClassFareOffset,
@@ -177,7 +180,8 @@ import {
   swapAllFleetSeasonalTires,
   openMiniGameForWaitingCar,
   getManualBayActionLabel,
-  generateUsedCarOffers
+  generateUsedCarOffers,
+  activateCarNitro
 } from './cars.js';
 import {
   canHireCandidate,
@@ -209,6 +213,10 @@ import {
   getCurrentQuestStatus,
   claimCurrentQuestReward,
   claimLoginStreakReward,
+  getDailyRewardsStatus,
+  claimDailyLoginReward,
+  getLuckySpinStatus,
+  spinLuckyWheel,
   getRewardedCashGrantAmount,
   getRewardedCashCooldownSec,
   activateRewardedCashGrant,
@@ -222,6 +230,9 @@ import {
   executePrestigeReset
 } from './tasks.js';
 import {
+  getPlatformDriver,
+  notifyHappyTime,
+  syncGameplayApi,
   openYandexAuthDialog,
   fetchParkLeaderboardEntries,
   submitParkValuationLeaderboard,
@@ -232,10 +243,15 @@ import {
   getProductPriceLabel,
   showRewardedVideoAd,
   tryShowInterstitialAd,
-  tryShowMenuStartFallbackAd,
   syncStickyBanner,
   getDeviceProfile
 } from './sdk.js';
+import {
+  getActive3DEventsSnapshot,
+  claimCashVanReward,
+  claimSkyBlimpReward,
+  claimStreetMicroSpot
+} from './events3d.js';
 import { saveGame } from './save.js';
 import { resetCameraView, setCameraKeyState, clearCameraKeys } from './render.js';
 import { playSfx, unlockAudioOnGesture } from './audio.js';
@@ -248,7 +264,8 @@ import {
   getTotalUnpaidFinesAmount,
   getTotalUnpaidFinePenaltiesAmount,
   calculateDriverFineChance,
-  getLawyerStatus
+  getLawyerStatus,
+  payAllFinesInstant
 } from './fines.js';
 
 let consoleDirty = true;
@@ -257,6 +274,9 @@ let hudDirtyCooldownSec = 0;
 let hudTickerSec = 0;
 let toastTimeoutId = null;
 let toastActive = false;
+let luckySpinAngleDeg = 0;
+let luckySpinResultInfo = null;
+let dailyToastTimerId = null;
 let lastHudPodBottomPx = -1;
 let lastHudBannerTopPx = -1;
 let hudLayoutRafPending = false;
@@ -814,10 +834,10 @@ export function renderZeroMoneyOverlay() {
             </div>
             <span class="ad-hero-amount">+${formatRubles(grant)}</span>
           </div>
-          <div class="card-sub">${L('Посмотрите короткую видео-рекламу и сразу получите 50 000 ₽ на закупку топлива, оплату штрафов и развитие парка.', 'Watch a short video ad to immediately receive 50,000 $ for fuel, fines, and fleet operations.')}</div>
+          <div class="card-sub">Watch a short video ad to immediately receive ${formatRubles(grant)} for fuel, citations, and fleet operations.</div>
         </div>
         <button class="btn ad-hero-cta full" data-action="claim-zero-money-ad">
-          ${svgIcon('video', 17)} <span>${L('Смотреть видео и получить +50 000 ₽', 'Watch Video & Claim +50,000 $')}</span>
+          ${svgIcon('video', 17)} <span>Watch Video & Claim +${formatRubles(grant)}</span>
         </button>
         <button class="btn ghost full" data-action="dismiss-zero-money-ad">
           ${L('Продолжить самостоятельно', 'Continue Without Bonus')}
@@ -935,12 +955,11 @@ export function renderStateMapOverlay() {
     y: Math.round((c.mapPos.y / 100) * 380)
   }));
 
-  // Основные дороги цепочки (1->2->3->4->5->6->7->8) + связки в деловой Центр (#6)
-  const centerPt = pts[6]; // Центр (index 6)
-  const hubFeeders = [0, 3, 4, 5, 7].map((i) => {
-    const p = pts[i];
-    return `M ${p.x} ${p.y} Q ${(p.x + centerPt.x) * 0.5} ${(p.y + centerPt.y) * 0.5 - 8} ${centerPt.x} ${centerPt.y}`;
-  });
+  // Highway chain (Suburbia -> Miami -> NYC -> London -> Tokyo -> Dubai) + hub feeder arcs
+  const centerPt = pts[Math.min(4, Math.max(0, pts.length - 1))];
+  const hubFeeders = pts
+    .map((p, i) => (p && centerPt && i !== 4 && i !== 5 ? `M ${p.x} ${p.y} Q ${(p.x + centerPt.x) * 0.5} ${(p.y + centerPt.y) * 0.5 - 8} ${centerPt.x} ${centerPt.y}` : ''))
+    .filter(Boolean);
   const hubSvg = hubFeeders.map((d) => `
     <path d="${d}" class="smap-road-casing dim" />
     <path d="${d}" class="smap-road-dash dim" />
@@ -1029,7 +1048,7 @@ export function renderStateMapOverlay() {
         </div>
         <div class="smap-unlock-actions">
           ${check.ok ? `<input id="unlock-city-name-input" class="park-name-input smap-name-inp" type="text" maxlength="20" value="${escapeHtml(L(selCfg.defaultNameRu, selCfg.defaultNameEn))}" />` : ''}
-          <button class="btn amber" ${check.ok ? '' : 'disabled'} data-action="unlock-city" data-city-id="${selCfg.id}">
+          <button class="btn amber ${check.ok ? 'affordable-pulse' : ''}" ${check.ok ? '' : 'disabled'} data-action="unlock-city" data-city-id="${selCfg.id}">
             ${check.ok ? `🔓 ${formatShortRubles(selCfg.unlockCost)}` : escapeHtml(check.reason)}
           </button>
         </div>
@@ -1091,10 +1110,6 @@ export function renderStateMapOverlay() {
             <rect x="330" y="192" width="20" height="20" rx="2" />
             <rect x="352" y="134" width="18" height="16" rx="2" />
           </g>
-
-          <!-- ВПП Аэропорта на юго-востоке -->
-          <rect x="405" y="308" width="150" height="10" rx="4" fill="#3f4654" />
-          <line x1="418" y1="313" x2="542" y2="313" stroke="#e2e8f0" stroke-width="1.5" stroke-dasharray="6 5" />
 
           <!-- Сеть шоссе и строгая дорожная цепочка -->
           <path d="M 0 212 L 70 209" class="smap-road-casing opened" />
@@ -1170,8 +1185,8 @@ const MAIN_MENU_NEWS = Object.freeze([
     tagEn: 'New · Menu & Rank',
     titleRu: 'Главное меню и рейтинг реальных игроков',
     titleEn: 'Main Menu & Real-Player Leaderboard',
-    bodyRu: 'Добавлено компактное стартовое меню при входе, раздел новостей и глобальный рейтинг реальных игроков Яндекс Игр без ботов.',
-    bodyEn: 'Added compact launch Main Menu, news feed, and a live Yandex Games real-player leaderboard with zero bots.'
+    bodyRu: 'Добавлен мгновенный запуск 3D-города, ежедневные награды, колесо удачи и глобальный рейтинг игроков.',
+    bodyEn: 'Added instant 3D launch, Daily Rewards, Lucky Spin, and a live global player leaderboard.'
   },
   {
     tagRu: 'Геймплей · СТО',
@@ -1179,7 +1194,7 @@ const MAIN_MENU_NEWS = Object.freeze([
     titleRu: 'Механика ДТП, отстойник СТО и лимит постов',
     titleEn: 'Crashes, Repair Queue Lot & Bay Limits',
     bodyRu: 'Водители с низким рейтингом чаще попадают в ДТП. Повреждённые машины ждут своей очереди на спецстоянке СТО; любой ремонт можно ускорить рекламой.',
-    bodyEn: 'Low-rating drivers crash more often. Damaged cabs wait on the dedicated repair queue lot; any СТО service can be skipped via ad.'
+    bodyEn: 'Low-rating drivers crash more often. Damaged cabs wait on the dedicated repair queue lot; any service bay repair can be skipped via ad.'
   },
   {
     tagRu: '3D-мир · Автопарк',
@@ -1197,93 +1212,339 @@ export function renderMainMenuOverlay() {
   const state = getState();
   if (!state.runtime.mainMenuOpen) {
     el.style.display = 'none';
+    el.classList.remove('compact-play-mode');
     el.innerHTML = '';
     return;
   }
 
   const hasSave = Boolean(state.runtime.hasExistingSave);
   const inNews = state.runtime.mainMenuSubView === 'news';
-  const parkName = getCurrentPark()?.name || L('Мой таксопарк', 'My Taxi Park');
+  const parkName = getCurrentPark()?.name || 'Oakwood Cabs';
   const continueSub = hasSave
-    ? `${escapeHtml(parkName)} · ${L('День', 'Day')} ${state.gameTime.day}`
-    : L('Нет сохранённой игры', 'No saved game yet');
+    ? `${escapeHtml(parkName)} · Day ${state.gameTime.day} · ${formatShortRubles(state.money)}`
+    : 'Start your global taxi empire';
 
-  let innerHtml = '';
+  el.style.display = 'flex';
+  el.classList.add('compact-play-mode');
+
   if (inNews) {
     const cards = MAIN_MENU_NEWS.map(
       (n) => `
         <article class="menu-news-item">
-          <span class="pill warn">${escapeHtml(L(n.tagRu, n.tagEn))}</span>
-          <strong>${escapeHtml(L(n.titleRu, n.titleEn))}</strong>
-          <p>${escapeHtml(L(n.bodyRu, n.bodyEn))}</p>
+          <span class="pill warn">${escapeHtml(n.tagEn)}</span>
+          <strong>${escapeHtml(n.titleEn)}</strong>
+          <p>${escapeHtml(n.bodyEn)}</p>
         </article>
       `
     ).join('');
-    innerHtml = `
-      <div class="main-menu-head">
-        <div>
-          <div class="mg-kicker">${L('ОБНОВЛЕНИЯ ИГРЫ', 'GAME UPDATES')}</div>
-          <h2 id="main-menu-title">${svgIcon('radar', 17)} <span>${L('Новости', 'News')}</span></h2>
+    el.innerHTML = `
+      <div class="main-menu-bg" aria-hidden="true"></div>
+      <section class="play-pill-card" role="dialog" aria-modal="true" aria-labelledby="main-menu-title" style="text-align:left;align-items:stretch;">
+        <div class="main-menu-head">
+          <div>
+            <div class="mg-kicker">WHATS NEW</div>
+            <h2 id="main-menu-title">${svgIcon('radar', 17)} <span>Updates</span></h2>
+          </div>
+          <button class="btn ghost" data-action="menu-close-news">Back</button>
         </div>
-        <button class="btn ghost" data-action="menu-close-news">${L('Назад', 'Back')}</button>
+        <div class="menu-news-list">${cards}</div>
+      </section>
+    `;
+    return;
+  }
+
+  el.innerHTML = `
+    <div class="main-menu-bg" aria-hidden="true"></div>
+    <section class="play-pill-card" role="dialog" aria-modal="true" aria-labelledby="main-menu-title">
+      <img class="play-pill-banner" src="./assets/banner_en.jpg" alt="Taxi Empire 3D" />
+      <div>
+        <div class="mg-kicker">GLOBAL 3D TAXI TYCOON</div>
+        <h1 id="main-menu-title" style="margin:2px 0 4px;font-size:24px;">Taxi Empire 3D</h1>
+        <div class="card-sub">${continueSub}</div>
       </div>
-      <div class="menu-news-list">${cards}</div>
+      <button class="play-pill-btn" data-action="${hasSave ? 'menu-continue' : 'menu-new-game'}">
+        ▶ ${hasSave ? 'PLAY' : 'START FLEET'}
+      </button>
+      <div class="play-pill-subrow">
+        <button class="btn ghost" style="flex:1" data-action="menu-new-game">${svgIcon('taxi', 14)} <span>New Game</span></button>
+        <button class="btn ghost" style="flex:1" data-action="open-leaderboard">${svgIcon('trophy', 14)} <span>Top</span></button>
+        <button class="btn ghost" data-action="menu-open-settings" aria-label="Settings">${svgIcon('settings', 15)}</button>
+      </div>
+    </section>
+  `;
+}
+
+// --- 4-STEP SPOTLIGHT GUIDED TUTORIAL, DAILY REWARDS & LUCKY SPIN ---
+
+export function startGuidedTutorial() {
+  const st = getState();
+  if (st.tutorialCompleted) return;
+  st.runtime.guidedTutorial = { active: true, step: 0, targetCarId: null };
+  st.hasNamedStarterPark = true;
+  renderGuidedTutorial();
+}
+
+export function finishGuidedTutorial({ rewardBonus = true } = {}) {
+  const st = getState();
+  if (!st.runtime.guidedTutorial?.active && st.tutorialCompleted) return;
+  st.runtime.guidedTutorial = { active: false, step: 3, targetCarId: null };
+  st.tutorialCompleted = true;
+  st.hasNamedStarterPark = true;
+  if (rewardBonus) {
+    adjustMoney(300, 'bonus', { reason: 'guided_tutorial_complete' });
+    playSfx('fanfare');
+    notifyHappyTime();
+    emitEvent('juice_celebrate', { kind: 'tutorial_complete', count: 56, coins: 12 });
+    showToast('🎉 Onboarding Complete! +$300 Starter Bonus!', 'good');
+  }
+  renderGuidedTutorial();
+  saveGame({ flushCloud: false });
+}
+
+export function advanceGuidedTutorial(targetStep) {
+  const st = getState();
+  const gt = st.runtime.guidedTutorial;
+  if (!gt || !gt.active) return;
+  if (targetStep >= 3) {
+    finishGuidedTutorial({ rewardBonus: true });
+    return;
+  }
+  if (gt.step < targetStep) {
+    gt.step = targetStep;
+    playSfx('coin');
+    renderGuidedTutorial();
+  }
+}
+
+export function renderGuidedTutorial() {
+  const layer = document.getElementById('guided-tutorial-layer');
+  if (!layer) return;
+  const st = getState();
+  const gt = st.runtime.guidedTutorial;
+  if (!gt || !gt.active || st.runtime.mainMenuOpen || st.runtime.dailyRewardsOpen || st.runtime.luckySpinOpen) {
+    layer.style.display = 'none';
+    layer.innerHTML = '';
+    return;
+  }
+
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  let targetEl = null;
+  let title = '';
+  let desc = '';
+  let ctaHtml = '';
+
+  if (gt.step === 0) {
+    targetEl = document.querySelector('[data-action="accept-order"]') || document.querySelector('#dispatch-feed .radio-feed-card');
+    title = 'Accept Your First Ride!';
+    desc = 'Tap the glowing Dispatch button to send your Yellow Cab onto the street.';
+    ctaHtml = `<button class="btn ghost" data-action="tutorial-finish">Skip</button>`;
+  } else if (gt.step === 1) {
+    targetEl = document.querySelector('#territory-canvas');
+    title = 'Tap Moving Cab for Nitro!';
+    desc = 'Click any driving cab on the street for a 2.15× Turbo Boost + extra cash!';
+    ctaHtml = `
+      <button class="btn amber" data-action="tutorial-nitro">⚡ Nitro Boost!</button>
+      <button class="btn ghost" data-action="tutorial-finish">Skip</button>
     `;
   } else {
-    innerHtml = `
-      <div class="main-menu-head">
-        <div>
-          <div class="mg-kicker">${L('ТАКСОПАРК · 3D ТАЙКУН', 'TAXI FLEET · 3D TYCOON')}</div>
-          <h1 id="main-menu-title">${L('Симулятор таксопарка', 'Taxi Park Tycoon')}</h1>
-        </div>
-      </div>
-      <div class="main-menu-actions">
-        <button class="btn ${hasSave ? 'amber' : 'ghost'} full menu-btn" data-action="menu-continue" ${hasSave ? '' : 'disabled'}>
-          ${svgIcon('play', 16)}
-          <span class="menu-btn-copy">
-            <strong>${L('Продолжить', 'Continue')}</strong>
-            <small>${continueSub}</small>
-          </span>
-        </button>
-        <button class="btn ${hasSave ? 'ghost' : 'amber'} full menu-btn" data-action="menu-new-game">
-          ${svgIcon('taxi', 16)}
-          <span class="menu-btn-copy">
-            <strong>${L('Начать новую игру', 'New Game')}</strong>
-            <small>${L('Открыть таксопарк с нуля', 'Start a fresh fleet')}</small>
-          </span>
-        </button>
-        <button class="btn ghost full menu-btn" data-action="open-leaderboard">
-          ${svgIcon('trophy', 16)}
-          <span class="menu-btn-copy">
-            <strong>${L('Топ игроков', 'Top Players')}</strong>
-            <small>${L('Глобальный рейтинг капитала', 'Global net worth ranking')}</small>
-          </span>
-        </button>
-        <button class="btn ghost full menu-btn" data-action="menu-open-news">
-          ${svgIcon('radar', 16)}
-          <span class="menu-btn-copy">
-            <strong>${L('Новости', 'News')}</strong>
-          </span>
-        </button>
-        <button class="btn ghost full menu-btn" data-action="menu-open-settings">
-          ${svgIcon('settings', 16)}
-          <span class="menu-btn-copy">
-            <strong>${L('Настройки', 'Settings')}</strong>
-          </span>
-        </button>
-      </div>
+    targetEl = document.querySelector('[data-action="open-hub"][data-hub="garage"]') || document.querySelector('.cockpit-dock');
+    title = 'Grow Your Taxi Empire!';
+    desc = 'Open Fleet & Lots to upgrade your base or buy a 2nd Yellow Cab.';
+    ctaHtml = `
+      <button class="btn emerald" data-action="open-hub" data-hub="garage" data-sub="market">🚕 Open Fleet</button>
+      <button class="btn amber" data-action="tutorial-finish">Claim +$300!</button>
     `;
   }
 
+  let rect = { left: vw * 0.5 - 120, top: vh * 0.45 - 40, width: 240, height: 80 };
+  if (targetEl && gt.step !== 1) {
+    const r = targetEl.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      rect = {
+        left: Math.max(8, r.left - 6),
+        top: Math.max(8, r.top - 6),
+        width: Math.min(vw - 16, r.width + 12),
+        height: Math.min(vh - 16, r.height + 12)
+      };
+    }
+  } else if (gt.step === 1) {
+    rect = { left: vw * 0.34, top: vh * 0.38, width: Math.min(260, vw * 0.32), height: 140 };
+  }
+
+  const tipWidth = Math.min(310, vw - 24);
+  const placeLeft = gt.step === 0 && rect.left > tipWidth + 28;
+  const tipLeft = placeLeft
+    ? rect.left - tipWidth - 18
+    : Math.max(12, Math.min(vw - tipWidth - 12, rect.left + rect.width * 0.5 - tipWidth * 0.5));
+  const showAbove = rect.top > vh * 0.55;
+  const tipTop = placeLeft
+    ? Math.max(12, Math.min(vh - 170, rect.top - 24))
+    : showAbove
+      ? Math.max(12, rect.top - 156)
+      : Math.min(vh - 165, rect.top + rect.height + 16);
+
+  const handLeft = Math.max(12, Math.min(vw - 44, rect.left + rect.width * 0.5 - 14));
+  const handTop = Math.max(12, Math.min(vh - 44, rect.top + rect.height * 0.5 - 10));
+
+  layer.style.display = 'block';
+  layer.innerHTML = `
+    <div class="gt-spotlight-box" style="left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;"></div>
+    <div class="gt-hand-pointer" style="left:${Math.round(handLeft)}px;top:${Math.round(handTop)}px;">👆</div>
+    <div class="gt-tooltip-card" style="left:${Math.round(tipLeft)}px;top:${Math.round(tipTop)}px;">
+      <div class="gt-step-badge">STEP ${gt.step + 1} / 3 · QUICK START</div>
+      <strong>${escapeHtml(title)}</strong>
+      <p>${escapeHtml(desc)}</p>
+      <div class="gt-actions">${ctaHtml}</div>
+    </div>
+  `;
+}
+
+export function renderDailyRewardsOverlay() {
+  const el = document.getElementById('daily-rewards-overlay');
+  if (!el) return;
+  const st = getState();
+  if (!st.runtime.dailyRewardsOpen) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  const dr = getDailyRewardsStatus();
+  const cardsHtml = dr.days.map((d) => {
+    const cls = [
+      'daily-day-card',
+      d.day === 7 ? 'day-7' : '',
+      d.isCurrent ? 'is-current' : '',
+      d.isClaimed ? 'is-claimed' : ''
+    ].filter(Boolean).join(' ');
+    const badge = d.isClaimed
+      ? '<span class="pill good">✓ Claimed</span>'
+      : d.isClaimable
+        ? '<span class="pill warn">READY!</span>'
+        : `<span class="pill">Day ${d.day}</span>`;
+    return `
+      <div class="${cls}">
+        ${badge}
+        <div class="daily-day-icon">${d.icon}</div>
+        <div class="daily-day-label">${escapeHtml(d.label)}</div>
+        <div class="card-sub">${escapeHtml(d.title)}</div>
+      </div>
+    `;
+  }).join('');
+
   el.style.display = 'flex';
   el.innerHTML = `
-    <div class="main-menu-bg" aria-hidden="true"></div>
-    <div class="main-menu-vignette" aria-hidden="true"></div>
-    <section class="main-menu-card ${inNews ? 'news-view' : ''}" role="dialog" aria-modal="true" aria-labelledby="main-menu-title">
-      <div class="checker-strip"></div>
-      <div class="main-menu-body">${innerHtml}</div>
+    <section class="daily-rewards-card" role="dialog" aria-modal="true" aria-label="7-Day Daily Rewards">
+      <div class="card-top">
+        <div>
+          <div class="mg-kicker">7-DAY STREAK CALENDAR</div>
+          <h3 style="margin:2px 0 0;font-size:20px;">🎁 Daily Login Rewards</h3>
+        </div>
+        <button class="icon-ctrl-btn" data-action="close-daily-rewards" aria-label="Close">${svgIcon('close', 16)}</button>
+      </div>
+      <div class="daily-grid">${cardsHtml}</div>
+      ${
+        dr.canClaim
+          ? `<div class="btn-row">
+              <button class="btn amber" style="flex:1" data-action="claim-daily-reward">🎁 Claim Day ${dr.currentDay}</button>
+              <button class="btn emerald" style="flex:1" data-action="claim-daily-reward-2x">${svgIcon('video', 15)} <span>2× Reward (Ad)</span></button>
+            </div>`
+          : `<div class="card-sub" style="text-align:center;">Today's reward collected! Come back tomorrow for Day ${Math.min(7, dr.currentDay + 1)}.</div>`
+      }
     </section>
   `;
+}
+
+function buildLuckyWheelSvg(slices) {
+  const n = slices.length || 8;
+  const cx = 150;
+  const cy = 150;
+  const r = 146;
+  const sliceDeg = 360 / n;
+  const paths = slices.map((s, idx) => {
+    const a0 = ((idx * sliceDeg - 90 - sliceDeg * 0.5) * Math.PI) / 180;
+    const a1 = (((idx + 1) * sliceDeg - 90 - sliceDeg * 0.5) * Math.PI) / 180;
+    const x0 = cx + r * Math.cos(a0);
+    const y0 = cy + r * Math.sin(a0);
+    const x1 = cx + r * Math.cos(a1);
+    const y1 = cy + r * Math.sin(a1);
+    const midDeg = idx * sliceDeg;
+    return `
+      <g>
+        <path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${s.color}" stroke="#0f172a" stroke-width="2" />
+        <g transform="translate(${cx},${cy}) rotate(${midDeg}) translate(0,-100)">
+          <text x="0" y="-6" text-anchor="middle" font-size="22">${s.icon}</text>
+          <text x="0" y="14" text-anchor="middle" fill="#0f172a" font-family="Fredoka,sans-serif" font-weight="700" font-size="10">${escapeHtml(s.label)}</text>
+        </g>
+      </g>
+    `;
+  }).join('');
+  return `<svg viewBox="0 0 300 300" width="100%" height="100%" aria-hidden="true">${paths}</svg>`;
+}
+
+export function renderLuckySpinOverlay() {
+  const el = document.getElementById('lucky-spin-overlay');
+  if (!el) return;
+  const st = getState();
+  if (!st.runtime.luckySpinOpen) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  const ls = getLuckySpinStatus();
+  const isSpinning = Boolean(st.runtime.luckySpinSpinning);
+  const cdMin = Math.floor(ls.cooldownSec / 60);
+  const cdSec = String(ls.cooldownSec % 60).padStart(2, '0');
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <section class="lucky-spin-card" role="dialog" aria-modal="true" aria-label="Lucky Spin Wheel">
+      <div class="card-top" style="width:100%;">
+        <div style="text-align:left;">
+          <div class="mg-kicker">EVERY 5 MIN · BIG PRIZES</div>
+          <h3 style="margin:2px 0 0;font-size:20px;">🎡 Lucky Spin Wheel</h3>
+        </div>
+        <button class="icon-ctrl-btn" data-action="close-lucky-spin" aria-label="Close" ${isSpinning ? 'disabled' : ''}>${svgIcon('close', 16)}</button>
+      </div>
+      <div class="wheel-stage">
+        <div class="wheel-pointer"></div>
+        <div class="wheel-rotator" id="lucky-wheel-rotator" style="transform:rotate(${luckySpinAngleDeg}deg);">
+          ${buildLuckyWheelSvg(ls.slices)}
+        </div>
+        <div class="wheel-center-cap">SPIN</div>
+      </div>
+      <div id="lucky-spin-result-box" class="card-sub" style="min-height:22px;font-weight:700;color:#fde68a;">
+        ${luckySpinResultInfo ? `${escapeHtml(luckySpinResultInfo)}` : 'Spin to win Cash, 2× Surge, Green Wave, or Free Upgrades!'}
+      </div>
+      <div class="btn-row" style="width:100%;">
+        <button class="btn amber" style="flex:1" data-action="spin-lucky-free" ${ls.canFreeSpin && !isSpinning ? '' : 'disabled'}>
+          ${ls.canFreeSpin ? '🎡 FREE SPIN!' : `⏳ Free in ${cdMin}:${cdSec}`}
+        </button>
+        <button class="btn emerald" style="flex:1" data-action="spin-lucky-ad" ${isSpinning ? 'disabled' : ''}>
+          ${svgIcon('video', 15)} <span>Ad Spin!</span>
+        </button>
+      </div>
+    </section>
+  `;
+}
+
+export function showMidnightToastBanner(report) {
+  const el = document.getElementById('daily-toast-banner');
+  if (!el || !report) return;
+  if (dailyToastTimerId) clearTimeout(dailyToastTimerId);
+  const profit = report.pnl?.operatingProfit ?? 0;
+  const sign = profit >= 0 ? '+' : '';
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div>
+      <strong style="font-family:Fredoka,sans-serif;color:#fde68a;">🌙 Day #${report.day} Wrapped!</strong>
+      <div class="card-sub">${report.pnl?.ordersCompleted || 0} rides · Net ${sign}${formatRubles(profit)}</div>
+    </div>
+    <button class="eco-close-btn" data-action="close-daily-toast" aria-label="Close">×</button>
+  `;
+  dailyToastTimerId = setTimeout(() => {
+    el.style.display = 'none';
+  }, 6000);
 }
 
 export function renderSettingsOverlay() {
@@ -1327,32 +1588,21 @@ export function renderSettingsOverlay() {
       <div class="waybill-body settings-body">
         <div class="settings-row">
           <div>
-            <strong>${L('Язык интерфейса', 'Interface Language')}</strong>
-            <div class="card-sub">${L('Переключает все меню и вывески 3D-мира', 'Switches all UI and 3D world signs')}</div>
-          </div>
-          <div class="btn-row">
-            <button class="btn ${lang === 'ru' ? 'amber' : 'ghost'}" data-action="set-lang" data-lang="ru">RU</button>
-            <button class="btn ${lang === 'en' ? 'amber' : 'ghost'}" data-action="set-lang" data-lang="en">EN</button>
-          </div>
-        </div>
-
-        <div class="settings-row">
-          <div>
-            <strong>${L('Звуки и эффекты', 'Sound & Effects')}</strong>
-            <div class="card-sub">${soundOn ? L('Все звуки включены', 'All game sounds enabled') : L('Все звуки отключены', 'All sounds muted')}</div>
+            <strong>Sound & Effects</strong>
+            <div class="card-sub">${soundOn ? 'All game sounds enabled' : 'All sounds muted'}</div>
           </div>
           <button class="btn ${soundOn ? 'emerald' : 'danger'}" data-action="toggle-mute">
-            ${svgIcon(soundOn ? 'volume' : 'mute', 15)} <span>${soundOn ? L('ВКЛ', 'ON') : L('ВЫКЛ', 'OFF')}</span>
+            ${svgIcon(soundOn ? 'volume' : 'mute', 15)} <span>${soundOn ? 'ON' : 'OFF'}</span>
           </button>
         </div>
 
         <div class="settings-row">
           <div>
-            <strong>${L('Режим «Эко 3D»', 'Eco 3D Graphics')}</strong>
-            <div class="card-sub">${L('Отключает тени и эффекты для максимального FPS', 'Disables shadows & extra FX for smoother FPS')}</div>
+            <strong>Eco 3D Graphics</strong>
+            <div class="card-sub">Disables shadows & extra FX for smoother FPS</div>
           </div>
           <button class="btn ${lowGfx ? 'amber' : 'ghost'}" data-action="toggle-low-gfx">
-            ${lowGfx ? L('ВКЛ', 'ON') : L('ВЫКЛ', 'OFF')}
+            ${lowGfx ? 'ON' : 'OFF'}
           </button>
         </div>
 
@@ -1367,7 +1617,7 @@ function buildLeaderboardContentHtml() {
   const auth = state.runtime.auth;
   const lb = buildDisplayLeaderboardEntries();
   if (lb.loading && !lb.loaded) {
-    return `<div class="card-sub">${L('Загрузка реального рейтинга Яндекс Игр...', 'Loading Yandex Games leaderboard...')}</div>`;
+    return `<div class="card-sub">${L('Загрузка глобального рейтинга...', 'Loading global leaderboard...')}</div>`;
   }
   if (lb.entries.length > 0) {
     const lbRows = lb.entries
@@ -1394,13 +1644,13 @@ function buildLeaderboardContentHtml() {
     return `<div class="card-sub">${
       auth.isAuthorized
         ? L('Ваш результат ещё синхронизируется — нажмите «Обновить» через несколько секунд.', 'Your score is syncing — click Refresh in a moment.')
-        : L('Таблица лидеров пока пуста. Войдите в Яндекс ID, чтобы попасть в топ игроков.', 'The leaderboard is empty. Sign in with Yandex ID to claim a spot.')
+        : L('Таблица лидеров пока пуста. Войдите в аккаунт, чтобы попасть в топ игроков.', 'The leaderboard is empty. Sign in to claim a spot.')
     }</div>`;
   }
   return `<div class="card-sub">${
     auth.sdkAvailable
-      ? L('Рейтинг Яндекс Игр сейчас недоступен. Попробуйте обновить позже.', 'Yandex Games leaderboard is currently unavailable. Try refreshing later.')
-      : L(`Топ реальных игроков работает после публикации на Яндекс Играх (таблица ${CONFIG.LEADERBOARD_NAME}).`, `The real-player leaderboard goes live on Yandex Games (leaderboard: ${CONFIG.LEADERBOARD_NAME}).`)
+      ? L('Глобальный рейтинг сейчас недоступен. Попробуйте обновить позже.', 'Global leaderboard is currently unavailable. Try refreshing later.')
+      : L(`Глобальный рейтинг активируется после публикации на портале (таблица ${CONFIG.LEADERBOARD_NAME}).`, `The global leaderboard goes live when published on the portal (board: ${CONFIG.LEADERBOARD_NAME}).`)
   }</div>`;
 }
 
@@ -1425,7 +1675,7 @@ export function renderLeaderboardOverlay() {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('ЯНДЕКС ИГРЫ · РЕАЛЬНЫЕ ИГРОКИ', 'YANDEX GAMES · REAL PLAYERS')}</div>
+          <div class="mg-kicker">${L('ГЛОБАЛЬНЫЙ РЕЙТИНГ · РЕАЛЬНЫЕ ИГРОКИ', 'GLOBAL · REAL PLAYERS')}</div>
           <h3 id="leaderboard-title">${svgIcon('trophy', 18)} <span>${L('Топ игроков', 'Top Players')}</span></h3>
         </div>
         <div class="btn-row">
@@ -1439,13 +1689,13 @@ export function renderLeaderboardOverlay() {
           <div class="card-top">
             <div>
               <strong>${L('Ваш общий капитал', 'Your Total Capital')}</strong>
-              <div class="card-sub">${L('Место и общий капитал из Яндекс Игр', 'Rank & net worth synced with Yandex Games')}</div>
+              <div class="card-sub">${L('Место и общий капитал в рейтинге платформы', 'Rank & net worth synced with platform leaderboard')}</div>
             </div>
             <span class="pill warn">${formatRubles(myValuation)}${myRankBadge}</span>
           </div>
         </div>
         ${buildLeaderboardContentHtml()}
-        ${!auth.isAuthorized && auth.sdkAvailable ? `<button class="btn amber full" data-action="yandex-login">${L('Войти в Яндекс ID для участия в рейтинге', 'Sign In with Yandex ID to Rank')}</button>` : ''}
+        ${!auth.isAuthorized && auth.sdkAvailable ? `<button class="btn amber full" data-action="yandex-login">${L('Войти в аккаунт для участия в рейтинге', 'Sign In to Rank')}</button>` : ''}
       </div>
     </div>
   `;
@@ -1698,24 +1948,32 @@ export function renderHudAll() {
       `);
     }
     if (gearSlot) {
-      gearSlot.setAttribute('aria-label', L('Скорость симуляции', 'Simulation Speed'));
+      const dailyCanClaim = Boolean(state.pendingLoginReward);
+      const spinCanFree = getLuckySpinStatus().canFreeSpin;
+      gearSlot.setAttribute('aria-label', 'Quick controls');
       setHtmlIfChanged(gearSlot, 'pod_gear', `
-        <button class="gear-btn ${paused ? 'paused' : ''}" data-action="pause-sim" aria-pressed="${paused}" aria-label="${L('Пауза', 'Pause')}">
+        <button class="hud-pill-btn ${dailyCanClaim ? 'highlight' : ''}" data-action="open-daily-rewards" title="Daily Rewards (D)" aria-label="Daily Rewards">
+          <span aria-hidden="true">🎁</span><span class="hud-pill-text">Daily</span>${dailyCanClaim ? '<span class="hud-notif-dot"></span>' : ''}
+        </button>
+        <button class="hud-pill-btn ${spinCanFree ? 'highlight' : ''}" data-action="open-lucky-spin" title="Lucky Spin (L)" aria-label="Lucky Spin">
+          <span aria-hidden="true">🎡</span><span class="hud-pill-text">Spin</span>${spinCanFree ? '<span class="hud-notif-dot"></span>' : ''}
+        </button>
+        <button class="gear-btn ${paused ? 'paused' : ''}" data-action="pause-sim" aria-pressed="${paused}" aria-label="Pause">
           ${svgIcon('pause', 14)}
         </button>
         <button class="gear-btn ${!paused && spd === 1 ? 'active' : ''}" data-action="set-speed" data-speed="1" aria-pressed="${!paused && spd === 1}">1×</button>
         <button class="gear-btn ${!paused && spd === 2 ? 'active' : ''}" data-action="set-speed" data-speed="2" aria-pressed="${!paused && spd === 2}">2×</button>
         <button class="gear-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4" aria-pressed="${!paused && spd === 4}">4×</button>
-        <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="${L('Звук', 'Sound')}">
+        <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="Sound">
           ${svgIcon(state.settings.soundEnabled ? 'volume' : 'mute', 15)}
         </button>
-        <button class="icon-ctrl-btn" data-action="reset-cam" aria-label="${L('Центрировать камеру', 'Reset Camera')}" title="${L('Сброс камеры (R)', 'Reset Camera (R)')}">
+        <button class="icon-ctrl-btn" data-action="reset-cam" aria-label="Reset Camera" title="Reset Camera (R)">
           ${svgIcon('compass', 15)}
         </button>
-        <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="${L('Топ игроков', 'Top Players')}" title="${L('Топ игроков', 'Top Players')}">
+        <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="Top Players" title="Top Players">
           ${svgIcon('trophy', 15)}
         </button>
-        <button class="icon-ctrl-btn" data-action="open-settings" aria-label="${L('Настройки', 'Settings')}" title="${L('Настройки (язык и звук)', 'Settings (language & sound)')}">
+        <button class="icon-ctrl-btn" data-action="open-settings" aria-label="Settings" title="Settings">
           ${svgIcon('settings', 15)}
         </button>
       `);
@@ -1728,13 +1986,13 @@ export function renderHudAll() {
     const quest = getCurrentQuestStatus();
     const loginHtml = state.pendingLoginReward
       ? `
-        <div class="feed-card contract-card ready" data-action="claim-login-streak">
+        <div class="feed-card contract-card ready" data-action="open-daily-rewards">
           <div class="contract-head">
-            <span>${svgIcon('gift', 14)} ${L('ЕЖЕДНЕВНАЯ СМЕНА', 'SHIFT BONUS')} #${state.pendingLoginReward.streak}</span>
+            <span>${svgIcon('gift', 14)} DAILY REWARD #${state.loginStreak || 1}</span>
           </div>
           <div class="contract-foot">
-            <span class="contract-prog">${L('Забрать бонус', 'Claim reward')}</span>
-            <span class="contract-reward">+${formatRubles(state.pendingLoginReward.amount)}</span>
+            <span class="contract-prog">Open 7-Day Calendar</span>
+            <span class="contract-reward">CLAIM 🎁</span>
           </div>
         </div>
       `
@@ -1760,7 +2018,7 @@ export function renderHudAll() {
 
     const topOrders = state.orders
       .map((ord) => ({ ord, check: checkOrderAcceptability(ord) }))
-      .sort((a, b) => Number(b.check.ok) - Number(a.check.ok))
+      .sort((a, b) => Number(Boolean(b.ord.isFlash)) - Number(Boolean(a.ord.isFlash)) || Number(b.check.ok) - Number(a.check.ok))
       .slice(0, 2);
     const ordersHtml = topOrders.length
       ? topOrders
@@ -1768,19 +2026,20 @@ export function renderHudAll() {
             const cls = getOrderClassConfig(ord.orderClass);
             const isManualBonus = Boolean(check.ok && check.crew?.driver?.isPlayer);
             const payout = Math.round(ord.fare * revMult * (isManualBonus ? 1.5 : 1.0));
+            const flashRem = ord.isFlash ? Math.max(0, Math.ceil(ord.ttlSec || 0)) : 0;
             return `
-              <div class="radio-order-item">
+              <div class="radio-order-item ${ord.isFlash ? 'flash-order-card' : ''}">
                 <div class="card-top">
-                  <span class="pill ${ord.orderClass}">${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+                  <span class="pill ${ord.orderClass}">${ord.isFlash ? `<span class="flash-badge">⚡ 2.2× FLASH · ${flashRem}s</span> ` : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
                   <span class="radio-fare">+${formatRubles(payout)}${isManualBonus ? ' ×1.5' : ''}</span>
                 </div>
                 <div class="radio-route">
-                  <span>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')}</span>
+                  <span>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} km</span>
                 </div>
                 ${
                   check.ok
-                    ? `<button class="btn amber full" data-action="accept-order" data-order-id="${ord.id}">
-                        ${svgIcon('taxi', 14)} <span>${isManualBonus ? L('Поехать ×1.5', 'Drive ×1.5') : L('Подать', 'Dispatch')} (${escapeHtml(getCarDisplayName(check.crew.car))})</span>
+                    ? `<button class="btn amber full ${ord.isFlash ? 'affordable-pulse' : ''}" data-action="accept-order" data-order-id="${ord.id}">
+                        ${svgIcon('taxi', 14)} <span>${isManualBonus ? 'Drive ×1.5' : 'Dispatch'} (${escapeHtml(getCarDisplayName(check.crew.car))})</span>
                       </button>`
                     : `<div class="card-sub">${escapeHtml(check.reason)}</div>`
                 }
@@ -1835,7 +2094,7 @@ export function renderHudAll() {
         </div>
         <div class="market-metrics-row">
           <button class="market-chip ${fuelPct > 15 ? 'surge' : fuelPct < -12 ? 'deal' : ''}" data-action="open-hub" data-hub="supply" data-sub="warehouse">
-            ⛽ <b>${fuelPrice}${getCurrencySymbol()}</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`})
+            ⛽ <b>${formatRubles(fuelPrice)}</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`})
           </button>
           <button class="market-chip ${compPct >= 15 ? 'surge' : compPct <= -10 ? 'deal' : ''}" data-action="open-hub" data-hub="empire" data-sub="pricing">
             🚕 <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b>
@@ -1898,7 +2157,7 @@ export function renderHudAll() {
   // Единый слот верхних уведомлений (максимум 1 баннер одновременно)
   renderTopNotifications();
 
-  // 3. Плашка ручного поста / подмены при отлучке работника
+  // 3. Street & Sky Bonus Event Pills + Manual Bay Alert Pill
   const alertPill = document.getElementById('bay-alert-pill');
   if (alertPill) {
     const waitingCar = state.cars.find(
@@ -1907,11 +2166,24 @@ export function renderHudAll() {
         c.serviceTask?.arrivedAtBay &&
         (c.status === 'awaiting_manual' || ((c.status === 'in_service' || c.status === 'in_repair') && c.serviceTask.pausedWorkerAway))
     );
-    let pillHtml = '';
+    const evSnap = getActive3DEventsSnapshot();
+    const evPills = [];
+    if (evSnap.cashVan) {
+      evPills.push(`<button class="event-3d-pill" data-action="claim-cash-van">🚐 Armored Van: Watch Ad for +${formatShortRubles(getRewardedCashGrantAmount())}!</button>`);
+    }
+    if (evSnap.skyBlimp) {
+      evPills.push(`<button class="event-3d-pill" data-action="claim-sky-blimp">🎈 Sky Blimp: Watch Ad for 2× Income (5m)!</button>`);
+    }
+    if (evSnap.microSpot) {
+      const m = evSnap.microSpot;
+      const mText = m.kind === 'green_wave' ? '🟢 Green Wave (+45% Speed!)' : m.kind === 'vip_hail' ? `🌟 Curb VIP +$${m.reward}!` : `💼 Lost Briefcase +$${m.reward}!`;
+      evPills.push(`<button class="event-3d-pill" data-action="claim-micro-event">${mText}</button>`);
+    }
+    let pillHtml = evPills.length ? `<div class="event-3d-pills">${evPills.join('')}</div>` : '';
     if (waitingCar) {
       const iconName = waitingCar.serviceTask.type === 'refuel' ? 'fuel' : waitingCar.serviceTask.type === 'wash' ? 'droplet' : waitingCar.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       const actionLbl = getManualBayActionLabel(waitingCar);
-      pillHtml = `
+      pillHtml += `
         <button class="bay-alert-btn" data-action="open-bay-minigame" data-car-id="${waitingCar.id}">
           ${svgIcon(iconName, 16)}
           <span>${escapeHtml(actionLbl)}: ${escapeHtml(getCarDisplayName(waitingCar))}</span>
@@ -2352,19 +2624,21 @@ function buildBuildingInspectorView() {
   } else if (lvl === 0 && cfg.placement !== 'core') {
     upgradeHtml = '';
   } else if (lvl >= cfg.maxLevel) {
-    upgradeHtml = `<span class="pill good">${svgIcon('check', 14)} ${L('Максимальный архитектурный уровень', 'Max Architectural Level')}</span>`;
+    upgradeHtml = `<span class="pill good">${svgIcon('check', 14)} Max Architectural Level</span>`;
   } else {
     const upgDur = getNextZoneBuildDuration(zoneId);
+    const hasToken = (state.freeUpgradeTokens || 0) > 0;
     upgradeHtml = `
       <div class="game-card accent">
         <div class="card-top">
-          <strong>${L('Следующее расширение:', 'Next Expansion:')} ${L('Ур.', 'Lvl')} ${lvl + 1}</strong>
+          <strong>Next Expansion: Lvl ${lvl + 1}</strong>
           <span class="pill warn">⏱️ ${formatDurationCompact(upgDur)}</span>
         </div>
         <div class="card-sub">${escapeHtml(nextVisual)}</div>
-        <button class="btn amber full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="upgrade-zone" data-zone="${zoneId}">
-          ${L('Модернизировать здание', 'Upgrade Building')} — ${formatRubles(check.cost || 0)}
+        <button class="btn amber full ${check.ok ? 'affordable-pulse' : ''}" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="upgrade-zone" data-zone="${zoneId}">
+          Upgrade Building — ${formatRubles(check.cost || 0)}
         </button>
+        ${hasToken ? `<button class="btn emerald full affordable-pulse" style="margin-top:6px;" data-action="upgrade-zone-free" data-zone="${zoneId}">🎟️ Use Free Upgrade Token (${state.freeUpgradeTokens})</button>` : ''}
       </div>
     `;
   }
@@ -2998,7 +3272,7 @@ function buildGarageHubView() {
           { text: `${item.carClass === 'heli' ? '🚁' : '🚗'} ${L(item.bodyRu, item.bodyEn)}` },
           { text: `🔧 ${formatShortRubles(upkeepScaled)}/${L('дн', 'd')}` }
         ])}
-        <button class="btn amber full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-new-car" data-key="${item.key}">
+        <button class="btn amber full ${check.ok ? 'affordable-pulse' : ''}" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-new-car" data-key="${item.key}">
           ${check.ok ? `🛒 ${formatRubles(effPrice)}` : escapeHtml(check.reason)}
         </button>
       </div>
@@ -3037,81 +3311,89 @@ function buildSupplyHubView() {
   if (sub === 'warehouse') {
     const activeTier = state.plotOps?.selectedSupplierTier || 'standard';
     const tierBtns = Object.values(CONFIG.WAREHOUSE.SUPPLIER_TIERS)
-      .map((t) => `<button class="btn ${activeTier === t.id ? 'amber' : 'ghost'}" style="flex:1" data-action="set-supplier-tier" data-tier="${t.id}">${escapeHtml(L(t.ru, t.en))}</button>`)
+      .map((t) => `<button class="btn ${activeTier === t.id ? 'amber' : 'ghost'}" style="flex:1" data-action="set-supplier-tier" data-tier="${t.id}">${escapeHtml(t.en)}</button>`)
       .join('');
     const tierInfo = getSupplierTierConfig(activeTier);
+    const restockAll = previewRestockAllCost();
 
     let qIdx = 0;
     const transit = state.warehouse.deliveries
       .map((d) => {
-        if (d.status === 'awaiting_receive') {
-          return `<button class="btn amber" data-action="open-waybill" data-id="${d.id}">${svgIcon('box', 13)} <span>${L('Принять накладную', 'Sign Waybill')} (+${formatDecimal(d.amount, 1)})</span></button>`;
-        }
         if (d.status === 'queued') {
           qIdx += 1;
-          return `<span class="pill comfort">${svgIcon('supply', 12)} ${L(`Очередь #${qIdx}`, `Queue #${qIdx}`)} (+${formatDecimal(d.amount, 1)})</span>`;
+          return `<span class="pill comfort">${svgIcon('supply', 12)} Queue #${qIdx} (+${formatDecimal(d.amount, 1)})</span>`;
         }
-        return `<span class="pill warn">${svgIcon('supply', 12)} ${L('В пути:', 'En route:')} +${formatDecimal(d.amount, 1)} (${Math.ceil(d.remainingSec)}с)</span>`;
+        return `<span class="pill warn">${svgIcon('supply', 12)} En route: +${formatDecimal(d.amount, 1)} (${Math.ceil(d.remainingSec)}s)</span>`;
       })
       .join(' ');
 
-    const cards = Object.values(CONFIG.WAREHOUSE.RESOURCES)
-      .map((res) => {
-        const cur = Math.round(getResourceStock(res.id));
-        const cap = getResourceCapacity(res.id);
-        const pct = Math.round((cur / Math.max(1, cap)) * 100);
-        const sLvl = getWarehouseStorageLevel(res.id);
-        const maxLvl = CONFIG.WAREHOUSE.STORAGE_UPGRADES.MAX_LEVEL;
-        const upgCost = getWarehouseUpgradeCost(res.id);
-        const marketUnit = getMarketResourceUnitCost(res.id);
-        const marketPct = Math.round((getMarketResourceMultiplier(res.id) - 1) * 100);
-        const marketCls = marketPct > 12 ? 'surge' : marketPct < -12 ? 'deal' : '';
-        const marketBadge = marketPct !== 0
-          ? `<span class="market-price-pill ${marketCls}">${marketPct > 0 ? `+${marketPct}%` : `${marketPct}%`}</span>`
-          : '';
+    const renderResCard = (res) => {
+      const cur = Math.round(getResourceStock(res.id));
+      const cap = getResourceCapacity(res.id);
+      const pct = Math.round((cur / Math.max(1, cap)) * 100);
+      const sLvl = getWarehouseStorageLevel(res.id);
+      const maxLvl = CONFIG.WAREHOUSE.STORAGE_UPGRADES.MAX_LEVEL;
+      const upgCost = getWarehouseUpgradeCost(res.id);
+      const marketUnit = getMarketResourceUnitCost(res.id);
+      const marketPct = Math.round((getMarketResourceMultiplier(res.id) - 1) * 100);
+      const marketCls = marketPct > 12 ? 'surge' : marketPct < -12 ? 'deal' : '';
+      const marketBadge = marketPct !== 0
+        ? `<span class="market-price-pill ${marketCls}">${marketPct > 0 ? `+${marketPct}%` : `${marketPct}%`}</span>`
+        : '';
 
-        const btns = CONFIG.WAREHOUSE.BATCHES.map((b) => {
-          const prev = previewSupplyOrder(res.id, b.id, activeTier);
-          return `
-            <button class="btn ${b.id === 'full' ? 'amber' : ''}" ${prev.ok ? '' : 'disabled'} data-action="order-supply" data-res="${res.id}" data-batch="${b.id}">
-              ${L(b.ru.split(' ')[0], b.en.split(' ')[0])} ${prev.amount ? `(+${formatDecimal(prev.amount, 1)} · ${formatRubles(prev.cost)})` : ''}
-            </button>
-          `;
-        }).join('');
-
-        const upgradeBtnHtml = sLvl >= maxLvl
-          ? `<span class="pill good">${L('Склад макс. Ур.', 'Max Storage Lvl')} ${sLvl}</span>`
-          : `<button class="btn ghost full" ${state.money >= upgCost ? '' : 'disabled'} data-action="upgrade-warehouse" data-res="${res.id}">
-              ${svgIcon('building', 14)} <span>${L('Расширить склад', 'Expand Storage')} (${L('Ур.', 'Lvl')} ${sLvl}→${sLvl + 1}) — ${formatRubles(upgCost)}</span>
-            </button>`;
-
+      const btns = CONFIG.WAREHOUSE.BATCHES.map((b) => {
+        const prev = previewSupplyOrder(res.id, b.id, activeTier);
         return `
-          <div class="game-card ${pct <= 15 ? 'broken' : ''}">
-            <div class="card-top">
-              <div class="card-title-row">${resourceSvg(res.id, 16)} <span>${escapeHtml(L(res.ru, res.en))}</span> ${marketBadge}</div>
-              <span><b>${formatNumber(cur)} / ${formatNumber(cap)}</b> ${L(res.unitRu, res.unitEn)}</span>
-            </div>
-            ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `${L('Рынок:', 'Market:')} ${marketUnit} ${getCurrencySymbol()}`, `${L('Уровень:', 'Storage:')} ${sLvl}/${maxLvl}`)}
-            <div class="btn-row">${btns}</div>
-            ${upgradeBtnHtml}
-          </div>
+          <button class="btn ${b.id === 'full' ? 'amber' : ''}" ${prev.ok ? '' : 'disabled'} data-action="order-supply" data-res="${res.id}" data-batch="${b.id}">
+            ${b.en.split(' ')[0]} ${prev.amount ? `(+${formatDecimal(prev.amount, 1)} · ${formatRubles(prev.cost)})` : ''}
+          </button>
         `;
-      })
-      .join('');
+      }).join('');
+
+      const upgradeBtnHtml = sLvl >= maxLvl
+        ? `<span class="pill good">Max Storage Lvl ${sLvl}</span>`
+        : `<button class="btn ghost full" ${state.money >= upgCost ? '' : 'disabled'} data-action="upgrade-warehouse" data-res="${res.id}">
+            ${svgIcon('building', 14)} <span>Expand Storage (Lvl ${sLvl}→${sLvl + 1}) — ${formatRubles(upgCost)}</span>
+          </button>`;
+
+      return `
+        <div class="game-card ${pct <= 15 ? 'broken' : ''}">
+          <div class="card-top">
+            <div class="card-title-row">${resourceSvg(res.id, 16)} <span>${escapeHtml(res.en)}</span> ${marketBadge}</div>
+            <span><b>${formatNumber(cur)} / ${formatNumber(cap)}</b> ${res.unitEn}</span>
+          </div>
+          ${barHtml(pct, pct >= 25 ? 'good' : 'bad', `Market: $${marketUnit}`, `Storage: ${sLvl}/${maxLvl}`)}
+          <div class="btn-row">${btns}</div>
+          ${upgradeBtnHtml}
+        </div>
+      `;
+    };
+
+    const allResources = Object.values(CONFIG.WAREHOUSE.RESOURCES);
+    const fuelCards = allResources.filter((r) => r.group === 'fuel').map(renderResCard).join('');
+    const serviceCards = allResources.filter((r) => r.group !== 'fuel').map(renderResCard).join('');
 
     return {
       icon: 'supply',
-      title: L('Склад и Поставки', 'Supply (7)'),
+      title: 'Supply Depot (2 Groups)',
       tabsHtml,
       bodyHtml: `
         <div class="game-card accent">
-          <strong>🏭 ${L('Поставщик', 'Supplier Tier')}</strong>
+          <strong>🏭 Supplier Tier</strong>
           <div class="btn-row" style="margin-top:6px;">${tierBtns}</div>
-          <div class="card-sub" style="margin-top:4px;">${escapeHtml(L(tierInfo.descRu, tierInfo.descEn))}</div>
+          <div class="card-sub" style="margin-top:4px;">${escapeHtml(tierInfo.descEn)}</div>
         </div>
-        <button class="btn emerald full" data-action="ad-supply-drop">${svgIcon('video', 15)} <span>${L('Пополнить +50% (Видео)', 'Emergency +50% (Ad)')}</span></button>
+        <div class="btn-row">
+          <button class="btn amber ${restockAll.ok && restockAll.orderCount > 0 ? 'affordable-pulse' : ''}" style="flex:1" ${restockAll.ok && restockAll.orderCount > 0 ? '' : 'disabled'} data-action="restock-all-supplies">
+            ⚡ <span>${restockAll.orderCount > 0 ? `Restock All (${formatRubles(restockAll.totalCost)})` : 'All Stocks Full'}</span>
+          </button>
+          <button class="btn emerald" style="flex:1" data-action="ad-supply-drop">${svgIcon('video', 15)} <span>Free +50% (Ad)</span></button>
+        </div>
         ${transit ? `<div class="btn-row">${transit}</div>` : ''}
-        <div class="cards-grid-2">${cards}</div>
+        <strong>⛽ Fuel & EV Power</strong>
+        <div class="cards-grid-2">${fuelCards}</div>
+        <strong>🛠️ Service & Care</strong>
+        <div class="cards-grid-2">${serviceCards}</div>
       `
     };
   }
@@ -3311,7 +3593,7 @@ function buildStaffHubView() {
         ? `<div class="card-sub">🚁 ${L(`Пилот: через ${hrsToPilot}ч (раз в 2 сут.)`, `Pilot: in ${hrsToPilot}h (once per 2 days)`)}</div>`
         : '';
     const emptyCandsHtml = state.driverCandidates.list.length === 0
-      ? `<div class="card-sub">${L('Все кандидаты наняты. Список обновляется раз в сутки или сразу за 5 000 ₽.', 'All candidates hired. Pool refreshes daily or immediately for 5,000 $.')}</div>`
+      ? `<div class="card-sub">All candidates hired. Pool refreshes daily or immediately for ${formatRubles(CONFIG.DRIVERS.CANDIDATES_MANUAL_REFRESH_COST)}.</div>`
       : '';
 
     return {
@@ -3377,7 +3659,7 @@ function buildEmpireHubView() {
   const state = getState();
   const sub = state.runtime.modalSubTab.empire || 'pricing';
   const cashAdReady = getRewardedCashCooldownSec() === 0;
-  const showIapShop = isPaymentsCatalogAvailable();
+  const showIapShop = getPlatformDriver() === 'playgama' && isPaymentsCatalogAvailable();
   const sysActive = sub === 'system' || sub === 'rank';
 
   const tabsHtml = `
@@ -3602,20 +3884,20 @@ function buildEmpireHubView() {
             <span>${bankCashCd > 0 ? `${L('Следующая выплата через', 'Available again in')} ${bankCdLabel}` : `${L('Смотреть видео и получить', 'Watch Ad & Claim')} +${formatRubles(bankCashGrant)}`}</span>
           </button>
         </div>
-        ${showIapShop ? `<button class="btn amber full" data-action="hub-subtab" data-hub="empire" data-sub="system">${svgIcon('diamond', 15)} <span>${L('Магазин валюты (пакеты до 100 млн)', 'Currency Store (packs up to 100M)')}</span></button>` : ''}
+        ${showIapShop ? `<button class="btn amber full" data-action="hub-subtab" data-hub="empire" data-sub="system">${svgIcon('diamond', 15)} <span>USD Store Packs ($0.99 – $14.99)</span></button>` : ''}
         ${autoLoanCardHtml}
         <div class="game-card accent">
           <div class="card-top">
             <div>
-              <strong>${L('Депозит (+3.5% каждые сутки)', 'Deposit (+3.5% daily)')}</strong>
-              <div class="card-sub">${L('Начисление в 00:00', 'Credited at midnight')}</div>
+              <strong>Deposit (+4.0% daily)</strong>
+              <div class="card-sub">Credited at midnight</div>
             </div>
             <span class="price-tag">${formatRubles(state.bank.depositBalance)}</span>
           </div>
           <div class="btn-row">
-            <button class="btn" data-action="bank-deposit" data-amt="25000">+${formatNumber(25000)} ${getCurrencySymbol()}</button>
-            <button class="btn" data-action="bank-deposit" data-amt="100000">+${formatNumber(100000)} ${getCurrencySymbol()}</button>
-            <button class="btn emerald" data-action="bank-withdraw">${L('Снять всё', 'Withdraw All')}</button>
+            <button class="btn" data-action="bank-deposit" data-amt="500">+$500</button>
+            <button class="btn" data-action="bank-deposit" data-amt="2500">+$2,500</button>
+            <button class="btn emerald" data-action="bank-withdraw">Withdraw All</button>
           </div>
         </div>
       `
@@ -3666,7 +3948,7 @@ function buildEmpireHubView() {
           ${chipsHtml([
             { cls: 'good', text: `📈 +${Math.round(net.revenueBonus * 100)}% ${L('синергия', 'synergy')}` },
             { text: `🚕 ${netCars} ${L('в сети', 'in net')}` },
-            nextCfg ? { cls: 'amber', text: `${L('Далее:', 'Next:')} ${nextCfg.emoji} ${L(nextCfg.shortRu, nextCfg.shortEn)} (${formatShortRubles(nextCfg.unlockCost)})` } : { cls: 'good', text: `🏆 ${L('Все 8 открыты!', 'All 8 open!')}` }
+            nextCfg ? { cls: 'amber', text: `Next: ${nextCfg.emoji} ${nextCfg.shortEn} (${formatShortRubles(nextCfg.unlockCost)})` } : { cls: 'good', text: `🏆 All 6 Cities Open!` }
           ])}
           <button class="btn amber full" style="margin-top:8px;" data-action="open-state-map">
             ${svgIcon('map', 15)} <span>${L('Открыть большую карту штата', 'Open State Map')}</span>
@@ -3761,27 +4043,28 @@ function buildEmpireHubView() {
   const displayAuthName = auth.isAuthorized
     ? auth.playerName
     : auth.sdkAvailable
-      ? L('Гость', 'Guest')
-      : L('Локальный режим', 'Local Mode');
+      ? 'Guest'
+      : 'Local Mode';
+  const drvName = getPlatformDriver() === 'crazygames' ? 'CrazyGames' : getPlatformDriver() === 'playgama' ? 'Playgama' : 'Profile';
   const authTitle = auth.sdkAvailable
-    ? `Yandex ID: ${escapeHtml(displayAuthName)}`
-    : `${L('Профиль', 'Profile')}: ${escapeHtml(displayAuthName)}`;
+    ? `${drvName}: ${escapeHtml(displayAuthName)}`
+    : `Profile: ${escapeHtml(displayAuthName)}`;
   const authDesc = auth.isAuthorized
-    ? L('Облако и глобальный рейтинг синхронизированы.', 'Cloud saves & global leaderboard synced.')
+    ? 'Cloud saves & global leaderboard synced.'
     : auth.sdkAvailable
-      ? L('Войдите через Яндекс ID, чтобы сохранять прогресс в облаке на всех устройствах и попасть в таблицу лидеров.', 'Sign in with Yandex ID to save progress in the cloud across devices and join the global leaderboard.')
-      : L('Прогресс сохраняется локально в этом браузере.', 'Progress is saved locally in this browser.');
+      ? 'Sign in with your platform account to sync cloud saves.'
+      : 'Progress is saved locally in this browser.';
 
   return {
     icon: showIapShop ? 'diamond' : 'settings',
-    title: showIapShop ? L('Магазин и Система', 'Store & System') : L('Система и Профиль', 'System & Profile'),
+    title: showIapShop ? 'USD Store & System' : 'System & Profile',
     tabsHtml,
     bodyHtml: `
       ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : iapDiagCardHtml}
 
       <div class="btn-row">
-        <button class="btn emerald" style="flex:1" data-action="ad-boost-rev">${svgIcon('video', 14)} <span>${L('×2 выручка (Видео)', '2x Revenue (Ad)')}</span></button>
-        <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>${L('Ремонт авто (Видео)', 'Instant Fix (Ad)')}</span></button>
+        <button class="btn emerald" style="flex:1" data-action="ad-boost-rev">${svgIcon('video', 14)} <span>2× Revenue (5m Ad)</span></button>
+        <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>Instant Fix (Ad)</span></button>
       </div>
 
       <div class="game-card">
@@ -3790,16 +4073,14 @@ function buildEmpireHubView() {
             <strong>${svgIcon('cloud', 15)} ${authTitle}</strong>
             <div class="card-sub">${authDesc}</div>
           </div>
-          ${auth.sdkAvailable && !auth.isAuthorized ? `<button class="btn amber" data-action="yandex-login">${L('Войти', 'Sign In')}</button>` : ''}
+          ${auth.sdkAvailable && !auth.isAuthorized ? `<button class="btn amber" data-action="yandex-login">Sign In</button>` : ''}
         </div>
         <div class="btn-row">
-          <button class="btn ${getLang() === 'ru' ? 'amber' : 'ghost'}" data-action="set-lang" data-lang="ru">RU</button>
-          <button class="btn ${getLang() === 'en' ? 'amber' : 'ghost'}" data-action="set-lang" data-lang="en">EN</button>
-          <button class="btn ${state.settings.lowGraphics ? 'amber' : 'ghost'}" data-action="toggle-low-gfx">${state.settings.lowGraphics ? L('Эконом 3D: ВКЛ', 'Eco 3D: ON') : L('Эконом 3D: ВЫКЛ', 'Eco 3D: OFF')}</button>
-          <button class="btn emerald" data-action="manual-save">${L('Сохранить', 'Save')}</button>
+          <button class="btn ${state.settings.lowGraphics ? 'amber' : 'ghost'}" data-action="toggle-low-gfx">${state.settings.lowGraphics ? 'Eco 3D: ON' : 'Eco 3D: OFF'}</button>
+          <button class="btn emerald" data-action="manual-save">Save</button>
         </div>
-        <button class="btn ghost full" data-action="open-tutorial">${svgIcon('info', 14)} <span>${L('Открыть обучение заново', 'Replay Tutorial')}</span></button>
-        <button class="btn danger full" data-action="hard-reset">${L('Сбросить прогресс и начать заново', 'Reset All Progress')}</button>
+        <button class="btn ghost full" data-action="open-tutorial">${svgIcon('info', 14)} <span>Replay Quick Guide</span></button>
+        <button class="btn danger full" data-action="hard-reset">Reset All Progress</button>
       </div>
     `
   };
@@ -3854,22 +4135,23 @@ function buildOrdersHubView() {
 
   const queueHtml = state.orders
     .map((ord) => ({ ord, check: checkOrderAcceptability(ord) }))
-    .sort((a, b) => Number(b.check.ok) - Number(a.check.ok))
+    .sort((a, b) => Number(Boolean(b.ord.isFlash)) - Number(Boolean(a.ord.isFlash)) || Number(b.check.ok) - Number(a.check.ok))
     .map(({ ord, check }) => {
       const cls = getOrderClassConfig(ord.orderClass);
       const isManualBonus = Boolean(check.ok && check.crew?.driver?.isPlayer);
       const dispFare = Math.round(ord.fare * mult * (isManualBonus ? 1.5 : 1.0));
+      const flashRem = ord.isFlash ? Math.max(0, Math.ceil(ord.ttlSec || 0)) : 0;
       return `
-        <div class="game-card">
+        <div class="game-card ${ord.isFlash ? 'flash-order-card' : ''}">
           <div class="card-top">
             <div>
-              <span class="pill ${ord.orderClass}">${ord.isHeli ? '🚁 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
-              <div><strong>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm, 1.14, Boolean(ord.isHeli)))}${L('с', 's')})</strong></div>
+              <span class="pill ${ord.orderClass}">${ord.isFlash ? `<span class="flash-badge">⚡ 2.2× FLASH · ${flashRem}s</span> ` : ''}${ord.isHeli ? '🚁 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+              <div><strong>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} km (~${Math.round(estimateOrderDurationSec(ord.distanceKm, 1.14, Boolean(ord.isHeli)))}s)</strong></div>
             </div>
             <span class="price-tag">+${formatRubles(dispFare)}${isManualBonus ? ' ×1.5' : ''}</span>
           </div>
-          <button class="btn amber full" ${check.ok ? '' : 'disabled'} data-action="accept-order" data-order-id="${ord.id}">
-            ${check.ok ? `${isManualBonus ? L('Поехать самому ×1.5', 'Drive Yourself ×1.5') : L('Отправить', 'Dispatch')} (${escapeHtml(getCarDisplayName(check.crew.car))})` : escapeHtml(check.reason)}
+          <button class="btn amber full ${ord.isFlash ? 'affordable-pulse' : ''}" ${check.ok ? '' : 'disabled'} data-action="accept-order" data-order-id="${ord.id}">
+            ${check.ok ? `${isManualBonus ? 'Drive Yourself ×1.5' : 'Dispatch'} (${escapeHtml(getCarDisplayName(check.crew.car))})` : escapeHtml(check.reason)}
           </button>
         </div>
       `;
@@ -3938,15 +4220,16 @@ function buildFinesHubView() {
     <div class="game-card ${fines.length > 0 ? 'broken' : 'accent'}">
       <div class="card-top">
         <div>
-          <strong>${L('Постановления ГИБДД и Пени', 'Traffic Fines & Late Penalties')}</strong>
-          <div class="card-sub">${L('1 день без пеней, далее +20%/сутки! На 4-й день просрочки — принудительное списание приставами и штраф к рейтингу.', '1 grace day, then +20%/day penalty! Day 4 overdue triggers bailiff seizure & rating loss.')}</div>
+          <strong>US DOT Traffic Citations</strong>
+          <div class="card-sub">1-click instant ticket resolution. Late fees accrue gently after 2 days.</div>
         </div>
-        <span class="pill ${fines.length > 0 ? 'bad' : 'good'}">${fines.length} ${L('шт.', 'pcs')}</span>
+        <span class="pill ${fines.length > 0 ? 'bad' : 'good'}">${fines.length}</span>
       </div>
       <div class="pnl-list">
-        <div class="pnl-item"><span>${L('К оплате сейчас (в т.ч. пени)', 'Total Due (incl. penalties)')}</span><b style="color:${totalDue > 0 ? '#fca5a5' : '#6ee7b7'}">${formatRubles(totalDue)} (${formatRubles(totalPen)} ${L('пени', 'pen.')})</b></div>
-        <div class="pnl-item"><span>${L('Оплачено за всё время', 'Paid Lifetime')} (${paidCount})</span><b>${formatRubles(paidTotal)}</b></div>
+        <div class="pnl-item"><span>Total Due (incl. fees)</span><b style="color:${totalDue > 0 ? '#fca5a5' : '#6ee7b7'}">${formatRubles(totalDue)}</b></div>
+        <div class="pnl-item"><span>Paid Lifetime (${paidCount})</span><b>${formatRubles(paidTotal)}</b></div>
       </div>
+      ${fines.length > 0 ? `<button class="btn emerald full ${state.money >= totalDue ? 'affordable-pulse' : ''}" style="margin-top:8px;" ${state.money >= totalDue ? '' : 'disabled'} data-action="pay-all-fines">⚡ Pay All Citations (${formatRubles(totalDue)})</button>` : ''}
     </div>
   `;
 
@@ -3955,25 +4238,23 @@ function buildFinesHubView() {
         .map((f) => {
           const overdue = isFineOverdue(f);
           const penAmt = f.penaltyAmount || 0;
-          const article = getLang() === 'en' ? f.articleEn : f.articleRu;
-          const carTitle = getLang() === 'en' ? f.carNameEn || f.carName : f.carName;
-          const dirOnly = Boolean(f.requiresDirectorSign || (f.severity || 1) >= 3);
+          const article = f.articleEn || f.articleRu;
+          const carTitle = f.carNameEn || f.carName;
           return `
             <div class="game-card ${overdue ? 'broken' : 'accent'}">
               <div class="card-top">
                 <div>
                   <div class="card-title-row">
-                    <span class="pill ${overdue ? 'bad' : 'warn'}">${overdue ? L(`ПРОСРОЧЕН (${f.overdueDays || 1}д)`, `OVERDUE (${f.overdueDays || 1}d)`) : L('НЕ ОПЛАЧЕН', 'UNPAID')}</span>
-                    ${dirOnly ? `<span class="pill bad">${L('Подпись директора', 'Director Sign Only')}</span>` : ''}
+                    <span class="pill ${overdue ? 'bad' : 'warn'}">${overdue ? `OVERDUE (${f.overdueDays || 1}d)` : 'UNPAID'}</span>
                     <span>${escapeHtml(f.protocolNo)}</span>
                   </div>
                   <div class="card-sub"><b>${escapeHtml(f.driverName)}</b> · ${escapeHtml(carTitle)} [${escapeHtml(f.carPlate)}]</div>
-                  <div class="card-sub">${escapeHtml(article)} · ${L('День', 'Day')} ${f.day}${penAmt > 0 ? ` · <b>${L('Пени:', 'Penalty:')} +${formatRubles(penAmt)}</b>` : ''}</div>
+                  <div class="card-sub">${escapeHtml(article)} · Day ${f.day}${penAmt > 0 ? ` · <b>Fee: +${formatRubles(penAmt)}</b>` : ''}</div>
                 </div>
                 <span class="price-tag" style="color:#fca5a5">${formatRubles(f.amount)}</span>
               </div>
               <button class="btn amber full" data-action="open-fine-doc" data-fine-id="${f.id}">
-                ${svgIcon('pen', 15)} <span>${L('Открыть постановление и подписать', 'Open Ticket & Sign to Pay')}</span>
+                ${svgIcon('check', 15)} <span>Pay Ticket (${formatRubles((f.amount || 0) + penAmt)})</span>
               </button>
             </div>
           `;
@@ -3981,7 +4262,7 @@ function buildFinesHubView() {
         .join('')
     : `
       <div class="game-card">
-        <div class="card-title-row">${svgIcon('check', 16)} <span>${L('Неоплаченных штрафов нет', 'No unpaid traffic fines')}</span></div>
+        <div class="card-title-row">${svgIcon('check', 16)} <span>No unpaid traffic citations</span></div>
       </div>
     `;
 
@@ -4150,6 +4431,20 @@ function setupUiEvents() {
         setMobileDockMenuOpen(false);
         return;
       }
+      if (st.runtime.dailyRewardsOpen) {
+        e.preventDefault();
+        playSfx('click');
+        st.runtime.dailyRewardsOpen = false;
+        renderDailyRewardsOverlay();
+        return;
+      }
+      if (st.runtime.luckySpinOpen && !st.runtime.luckySpinSpinning) {
+        e.preventDefault();
+        playSfx('click');
+        st.runtime.luckySpinOpen = false;
+        renderLuckySpinOverlay();
+        return;
+      }
       if (st.runtime.settingsOpen) {
         e.preventDefault();
         playSfx('click');
@@ -4242,11 +4537,11 @@ function setupUiEvents() {
       return;
     }
 
-    // Плавное управление камерой по удержанию клавиш и горячие клавиши разделов
-    if (!activeScope && !st.runtime.activeMiniGame && !st.runtime.namingModalMode) {
+    // PC Camera controls & Keyboard hotkeys
+    if (!activeScope && !st.runtime.activeMiniGame && !st.runtime.namingModalMode && !st.runtime.mainMenuOpen) {
       const camKeys = new Set([
         'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
-        'KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyQ', 'KeyE',
+        'KeyA', 'KeyW', 'KeyS', 'KeyQ', 'KeyE',
         'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'ChannelUp', 'ChannelDown'
       ]);
       if (camKeys.has(e.code)) {
@@ -4258,8 +4553,28 @@ function setupUiEvents() {
       } else if (e.code === 'KeyM') {
         e.preventDefault();
         setStateMapOpen(true);
-      } else if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].includes(e.code)) {
-        const hubs = ['garage', 'supply', 'staff', 'fines', 'orders', 'empire'];
+      } else if (e.code === 'KeyG') {
+        e.preventDefault();
+        setActiveModal('garage', 'fleet');
+      } else if (e.code === 'KeyB') {
+        e.preventDefault();
+        setActiveModal('garage', 'zones');
+      } else if (e.code === 'KeyL') {
+        e.preventDefault();
+        st.runtime.luckySpinOpen = !st.runtime.luckySpinOpen;
+        renderLuckySpinOverlay();
+      } else if (e.code === 'KeyD') {
+        e.preventDefault();
+        st.runtime.dailyRewardsOpen = !st.runtime.dailyRewardsOpen;
+        renderDailyRewardsOverlay();
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        const drivingCar = st.cars.find((c) => c.status === 'on_trip');
+        if (drivingCar) {
+          activateCarNitro(drivingCar.id, { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 });
+        }
+      } else if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
+        const hubs = ['garage', 'supply', 'staff', 'fines', 'empire'];
         const pick = hubs[Number(e.code.slice(5)) - 1];
         if (pick) {
           e.preventDefault();
@@ -4283,6 +4598,20 @@ function setupUiEvents() {
       setSettingsOpen(false);
       return;
     }
+    if (e.target?.id === 'daily-rewards-overlay' && getState().runtime.dailyRewardsOpen) {
+      playSfx('click');
+      getState().runtime.dailyRewardsOpen = false;
+      renderDailyRewardsOverlay();
+      renderGuidedTutorial();
+      return;
+    }
+    if (e.target?.id === 'lucky-spin-overlay' && getState().runtime.luckySpinOpen && !getState().runtime.luckySpinSpinning) {
+      playSfx('click');
+      getState().runtime.luckySpinOpen = false;
+      renderLuckySpinOverlay();
+      renderGuidedTutorial();
+      return;
+    }
     if (e.target?.id === 'leaderboard-overlay' && getState().runtime.leaderboardOpen) {
       playSfx('click');
       setLeaderboardOpen(false);
@@ -4301,8 +4630,16 @@ function setupUiEvents() {
         submitParkValuationLeaderboard(calculateParkValuation(), { force: true }).catch(() => {});
         renderDaySummaryOverlay();
         renderHudAll();
-        tryShowInterstitialAd({ trigger: 'day_summary' });
+        tryShowInterstitialAd({ trigger: 'day_report_close' });
         break;
+      case 'close-daily-toast': {
+        playSfx('click');
+        const tEl = document.getElementById('daily-toast-banner');
+        if (tEl) tEl.style.display = 'none';
+        if (dailyToastTimerId) clearTimeout(dailyToastTimerId);
+        tryShowInterstitialAd({ trigger: 'day_report_close' });
+        break;
+      }
       case 'open-waybill':
         openWaybillModal(el.getAttribute('data-id'));
         renderWaybillOverlay();
@@ -4529,7 +4866,145 @@ function setupUiEvents() {
       case 'upgrade-zone': {
         const res = startZoneUpgrade(el.getAttribute('data-zone'));
         if (!res.ok) showToast(res.reason, 'warn');
+        else if (getState().runtime.guidedTutorial?.active && getState().runtime.guidedTutorial.step === 2) {
+          advanceGuidedTutorial(3);
+        }
         consoleDirty = true;
+        break;
+      }
+      case 'upgrade-zone-free': {
+        const res = startZoneUpgrade(el.getAttribute('data-zone'), { useFreeToken: true });
+        if (!res.ok) showToast(res.reason, 'warn');
+        else {
+          showToast('🎟️ Free Upgrade Started!', 'good');
+          if (getState().runtime.guidedTutorial?.active && getState().runtime.guidedTutorial.step === 2) {
+            advanceGuidedTutorial(3);
+          }
+        }
+        consoleDirty = true;
+        break;
+      }
+      case 'open-daily-rewards': {
+        playSfx('click');
+        getState().runtime.dailyRewardsOpen = true;
+        renderDailyRewardsOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'close-daily-rewards': {
+        playSfx('click');
+        getState().runtime.dailyRewardsOpen = false;
+        renderDailyRewardsOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'claim-daily-reward':
+      case 'claim-daily-reward-2x': {
+        const res = await claimDailyLoginReward({ doubledByAd: action === 'claim-daily-reward-2x' });
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        renderDailyRewardsOverlay();
+        renderHudAll();
+        consoleDirty = true;
+        break;
+      }
+      case 'open-lucky-spin': {
+        playSfx('click');
+        luckySpinResultInfo = null;
+        getState().runtime.luckySpinOpen = true;
+        renderLuckySpinOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'close-lucky-spin': {
+        if (getState().runtime.luckySpinSpinning) break;
+        playSfx('click');
+        getState().runtime.luckySpinOpen = false;
+        renderLuckySpinOverlay();
+        renderGuidedTutorial();
+        break;
+      }
+      case 'spin-lucky-free':
+      case 'spin-lucky-ad': {
+        const st = getState();
+        if (st.runtime.luckySpinSpinning) break;
+        st.runtime.luckySpinSpinning = true;
+        renderLuckySpinOverlay();
+        const res = await spinLuckyWheel({ useAd: action === 'spin-lucky-ad' });
+        if (!res.ok) {
+          st.runtime.luckySpinSpinning = false;
+          if (res.reason) showToast(res.reason, 'warn');
+          renderLuckySpinOverlay();
+          break;
+        }
+        const nSlices = CONFIG.LUCKY_SPIN?.SLICES?.length || 8;
+        const sliceDeg = 360 / nSlices;
+        const desiredMod = (360 - res.sliceIndex * sliceDeg) % 360;
+        const curMod = ((luckySpinAngleDeg % 360) + 360) % 360;
+        const delta = (desiredMod - curMod + 360) % 360;
+        luckySpinAngleDeg += 360 * 5 + delta;
+        luckySpinResultInfo = null;
+        renderLuckySpinOverlay();
+        const rotator = document.getElementById('lucky-wheel-rotator');
+        if (rotator) {
+          void rotator.offsetWidth;
+          rotator.style.transform = `rotate(${luckySpinAngleDeg}deg)`;
+        }
+        for (let ti = 0; ti < 10; ti += 1) {
+          setTimeout(() => playSfx('wheel_tick'), 180 + ti * 260);
+        }
+        setTimeout(() => {
+          st.runtime.luckySpinSpinning = false;
+          luckySpinResultInfo = `🎉 ${res.slice.icon} ${res.slice.label}: ${res.prizeText}`;
+          renderLuckySpinOverlay();
+          renderHudAll();
+        }, 3450);
+        break;
+      }
+      case 'claim-cash-van': {
+        const res = await claimCashVanReward();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        renderHudAll();
+        break;
+      }
+      case 'claim-sky-blimp': {
+        const res = await claimSkyBlimpReward();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        renderHudAll();
+        break;
+      }
+      case 'claim-micro-event': {
+        const r = el.getBoundingClientRect();
+        claimStreetMicroSpot({ x: r.left + r.width * 0.5, y: r.top });
+        renderHudAll();
+        break;
+      }
+      case 'restock-all-supplies': {
+        const res = restockAllSuppliesInstant();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        else showToast(`⚡ Ordered ${res.orderedCount} supplies (${formatRubles(res.totalCost)})!`, 'good');
+        consoleDirty = true;
+        renderHudAll();
+        break;
+      }
+      case 'pay-all-fines': {
+        const res = payAllFinesInstant();
+        if (!res.ok && res.reason) showToast(res.reason, 'warn');
+        else showToast(`✅ Paid ${res.paidCount} citations!`, 'good');
+        consoleDirty = true;
+        renderHudAll();
+        break;
+      }
+      case 'tutorial-nitro': {
+        const st = getState();
+        const drivingCar = st.cars.find((c) => c.status === 'on_trip') || st.cars[0];
+        if (drivingCar) {
+          activateCarNitro(drivingCar.id, { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 });
+        }
+        advanceGuidedTutorial(2);
+        break;
+      }
+      case 'tutorial-finish': {
+        finishGuidedTutorial({ rewardBonus: true });
         break;
       }
       case 'send-car-bay': {
@@ -4843,9 +5318,12 @@ function setupUiEvents() {
         const res = unlockCityPark(cId, customName);
         if (!res.ok) showToast(res.reason, 'warn');
         else {
-          playSfx('achievement');
+          playSfx('fanfare');
+          notifyHappyTime();
+          emitEvent('juice_celebrate', { kind: 'city_unlock', count: 64, coins: 14 });
           setStateMapOpen(false);
-          showToast(`${L('🎉 Открыт парк:', '🎉 Opened:')} ${res.park.name}`, 'good');
+          showToast(`🎉 Opened: ${res.park.name}`, 'good');
+          tryShowInterstitialAd({ trigger: 'city_unlock' });
           await saveGame({ flushCloud: true });
         }
         renderStateMapOverlay();
@@ -5021,7 +5499,7 @@ function setupUiEvents() {
       case 'yandex-login': {
         const res = await openYandexAuthDialog();
         if (!res.ok && res.reason) showToast(res.reason, 'warn');
-        else if (res.ok) showToast(L('Яндекс ID подключён', 'Yandex ID connected'), 'good');
+        else if (res.ok) showToast(L('Аккаунт подключён', 'Account connected'), 'good');
         consoleDirty = true;
         renderHudAll();
         renderSideConsole();
@@ -5065,12 +5543,9 @@ function setupUiEvents() {
         if (!getState().runtime.hasExistingSave) break;
         playSfx('click');
         setMainMenuOpen(false);
-        if (!getState().hasNamedStarterPark) {
-          openParkNamingModal('starter', getState().activeCityId);
-        } else if (!getState().tutorialCompleted) {
-          setTutorialOpen(true, 0);
-        } else {
-          tryShowMenuStartFallbackAd();
+        syncGameplayApi();
+        if (!getState().tutorialCompleted) {
+          startGuidedTutorial();
         }
         break;
       }
@@ -5078,7 +5553,7 @@ function setupUiEvents() {
         const hadSave = Boolean(getState().runtime.hasExistingSave);
         if (hadSave && el.dataset.confirm !== '1') {
           el.dataset.confirm = '1';
-          el.innerHTML = `${svgIcon('alert', 16)}<span class="menu-btn-copy"><strong>${L('Нажмите ещё раз для новой игры', 'Tap again to start fresh')}</strong><small>${L('Текущее сохранение будет заменено', 'Current progress will be reset')}</small></span>`;
+          el.innerHTML = `${svgIcon('alert', 16)} <span>Tap again to Reset & Start Fresh</span>`;
           playSfx('click');
           return;
         }
@@ -5089,8 +5564,8 @@ function setupUiEvents() {
           await saveGame({ flushCloud: true });
         }
         setMainMenuOpen(false, { hasSave: false });
-        openParkNamingModal('starter', getState().activeCityId);
-        tryShowMenuStartFallbackAd();
+        syncGameplayApi();
+        startGuidedTutorial();
         break;
       }
       case 'menu-open-news':
@@ -5309,7 +5784,42 @@ export function initUi() {
   subscribe('raise_demands_changed', markDirty);
   subscribe('station_broken', markDirty);
   subscribe('station_repaired', markDirty);
-  subscribe('trips_changed', markDirty);
+  subscribe('trips_changed', () => {
+    markDirty();
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 0 && getState().activeTrips.length > 0) {
+      advanceGuidedTutorial(1);
+    }
+  });
+  subscribe('car_nitro', () => {
+    markDirty();
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 1) {
+      advanceGuidedTutorial(2);
+    }
+  });
+  subscribe('trip_completed', () => {
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 1) {
+      advanceGuidedTutorial(2);
+    }
+  });
+  subscribe('cars_changed', () => {
+    markDirty();
+    const gt = getState().runtime.guidedTutorial;
+    if (gt?.active && gt.step === 2 && getState().cars.length >= 2) {
+      advanceGuidedTutorial(3);
+    }
+  });
+  subscribe('street_events_changed', () => { hudDirty = true; });
+  subscribe('daily_reward_changed', () => {
+    renderDailyRewardsOverlay();
+    hudDirty = true;
+  });
+  subscribe('day_summary_toast', (report) => {
+    showMidnightToastBanner(report);
+    hudDirty = true;
+  });
   subscribe('driver_accident', (ev) => {
     markDirty();
     if (!getState().runtime?.activeMiniGame && ev) {
@@ -5438,15 +5948,12 @@ export function initUi() {
   renderDaySummaryOverlay();
   renderWaybillOverlay();
   renderZeroMoneyOverlay();
-  renderTutorialOverlay();
+  renderDailyRewardsOverlay();
+  renderLuckySpinOverlay();
   renderStateMapOverlay();
 
-  if (!getState().runtime.mainMenuOpen) {
-    if (!getState().hasNamedStarterPark) {
-      openParkNamingModal('starter', getState().activeCityId);
-    } else if (!getState().tutorialCompleted) {
-      setTutorialOpen(true, 0);
-    }
+  if (!getState().runtime.mainMenuOpen && !getState().tutorialCompleted) {
+    startGuidedTutorial();
   }
 }
 

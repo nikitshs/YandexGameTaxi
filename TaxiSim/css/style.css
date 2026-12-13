@@ -1,5 +1,21 @@
 /* css/style.css */
-/* Авторская дизайн-система «Бортовой пульт и Таксометр» (Матовый асфальт #121316 + Таксометр #FFB800 + Сигнал Свободен #10B981) */
+/* Taxi Empire 3D — Casual Western Design System (Local Fredoka + Montserrat fonts) */
+
+@font-face {
+  font-family: 'Fredoka';
+  src: url('../assets/fonts/fredoka-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/montserrat-latin.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   --surface-base: rgba(18, 19, 22, 0.95);
@@ -51,7 +67,7 @@ body {
   overflow: hidden;
   background: var(--surface-solid);
   color: var(--text-primary);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   user-select: none;
@@ -59,6 +75,15 @@ body {
   -webkit-touch-callout: none;
   overscroll-behavior: none;
   touch-action: manipulation;
+}
+
+h1, h2, h3, h4,
+.meter-money,
+.boot-box h1,
+.menu-btn strong,
+.hud-pill-btn,
+.play-pill-btn {
+  font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
 }
 
 input,
@@ -2811,7 +2836,7 @@ input:focus-visible {
 .main-menu-bg {
   position: absolute;
   inset: 0;
-  --menu-cover-url: url('../assets/banner_ru.jpg');
+  --menu-cover-url: url('../assets/banner_en.jpg');
   background-image:
     var(--menu-cover-url, none),
     radial-gradient(circle at 74% 38%, rgba(255, 184, 0, 0.24) 0%, rgba(255, 184, 0, 0.05) 38%, transparent 65%),
@@ -2821,16 +2846,10 @@ input:focus-visible {
   background-position: center;
   z-index: 0;
 }
-html[lang="en"] .main-menu-bg {
-  --menu-cover-url: url('../assets/banner_en.jpg');
-}
 @media (max-aspect-ratio: 3/4) {
   .main-menu-bg {
-    --menu-cover-url: url('../assets/icon_ru.jpg');
-    background-position: center top;
-  }
-  html[lang="en"] .main-menu-bg {
     --menu-cover-url: url('../assets/icon_en.jpg');
+    background-position: center top;
   }
 }
 .main-menu-vignette {
@@ -4904,4 +4923,437 @@ body.device-tv [data-action]:focus-visible {
   .cockpit-bottom {
     bottom: 18px;
   }
+}
+
+/* --- WESTERN CASUAL JUICE, TUTORIAL, DAILY REWARDS, LUCKY SPIN & EVENTS --- */
+
+.juice-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+  z-index: 920;
+}
+
+@keyframes affordablePulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.52), 0 4px 12px rgba(16, 185, 129, 0.25);
+    transform: translateY(0);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0), 0 6px 18px rgba(16, 185, 129, 0.45);
+    transform: translateY(-1px);
+  }
+}
+.affordable-pulse {
+  animation: affordablePulseGlow 1.7s ease-in-out infinite;
+  border-color: #34d399 !important;
+}
+
+@keyframes moneyPopBounce {
+  0% { transform: scale(1); color: var(--amber-bright); }
+  40% { transform: scale(1.18); color: #4ade80; }
+  100% { transform: scale(1); color: inherit; }
+}
+.money-pop {
+  animation: moneyPopBounce 0.34s var(--ease-out-expo);
+}
+
+/* HUD quick pills (Daily, Spin, World, Active Street Events) */
+.hud-pill-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(26, 29, 36, 0.92);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+.hud-pill-btn:hover {
+  border-color: var(--amber-primary);
+  transform: translateY(-1px);
+}
+.hud-pill-btn.highlight {
+  background: linear-gradient(135deg, rgba(255, 184, 0, 0.24), rgba(16, 185, 129, 0.18));
+  border-color: rgba(255, 184, 0, 0.65);
+  color: #fde68a;
+}
+.hud-notif-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .hud-pill-btn {
+    padding: 4px 6px;
+    justify-content: center;
+    gap: 2px;
+  }
+  .hud-pill-btn .hud-pill-text {
+    display: none;
+  }
+  .hud-pill-btn .hud-notif-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 6px;
+    height: 6px;
+  }
+}
+
+.event-3d-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin-bottom: 6px;
+  pointer-events: auto;
+}
+.event-3d-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #fbbf24;
+  background: rgba(18, 22, 32, 0.94);
+  color: #fde68a;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  animation: affordablePulseGlow 1.5s ease-in-out infinite;
+}
+.taxi-beacon-pin.event-van {
+  border-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.94);
+  color: #f0f9ff;
+}
+.taxi-beacon-pin.event-blimp {
+  border-color: #fbbf24;
+  background: rgba(180, 83, 9, 0.94);
+  color: #fef3c7;
+}
+.taxi-beacon-pin.event-micro {
+  border-color: #34d399;
+  background: rgba(6, 95, 70, 0.95);
+  color: #ecfdf5;
+}
+
+.flash-order-card {
+  border: 1.5px solid #fbbf24 !important;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.16), rgba(24, 26, 33, 0.96)) !important;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.22);
+}
+.flash-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fbbf24;
+  color: #111827;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* Compact PLAY Overlay over Live 3D City */
+#main-menu-overlay.compact-play-mode {
+  background: rgba(8, 10, 14, 0.35);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  justify-content: center;
+}
+#main-menu-overlay.compact-play-mode .main-menu-bg {
+  opacity: 0.42;
+}
+.play-pill-card {
+  position: relative;
+  z-index: 2;
+  width: min(360px, calc(100vw - 24px));
+  background: rgba(17, 20, 27, 0.92);
+  border: 2px solid rgba(255, 184, 0, 0.72);
+  border-radius: 22px;
+  padding: 18px 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.play-pill-banner {
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.play-pill-btn {
+  width: 100%;
+  min-height: 52px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ffb800, #f59e0b);
+  color: #111215;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(255, 184, 0, 0.4);
+  transition: transform 0.12s ease;
+}
+.play-pill-btn:hover {
+  transform: scale(1.02);
+}
+.play-pill-subrow {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  justify-content: center;
+}
+
+/* 4-Step Spotlight Guided Tutorial */
+.guided-tutorial-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 860;
+  pointer-events: none;
+}
+.gt-spotlight-box {
+  position: fixed;
+  border-radius: 14px;
+  border: 2.5px solid #ffb800;
+  box-shadow: 0 0 0 9999px rgba(8, 10, 14, 0.56), 0 0 24px rgba(255, 184, 0, 0.75);
+  pointer-events: none;
+  transition: all 0.25s var(--ease-out-expo);
+}
+@keyframes gtHandBounce {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-4px, -8px) scale(1.12); }
+}
+.gt-hand-pointer {
+  position: fixed;
+  font-size: 32px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.7));
+  animation: gtHandBounce 0.9s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 862;
+}
+.gt-tooltip-card {
+  position: fixed;
+  z-index: 863;
+  width: min(310px, calc(100vw - 24px));
+  background: rgba(17, 20, 27, 0.96);
+  border: 2px solid #ffb800;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.75);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gt-step-badge {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #ffb800;
+  text-transform: uppercase;
+}
+.gt-tooltip-card strong {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 15px;
+  color: #f8fafc;
+}
+.gt-tooltip-card p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+.gt-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* 7-Day Daily Rewards Grid */
+.daily-rewards-card {
+  width: min(640px, calc(100vw - 20px));
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: var(--surface-solid);
+  border: 2px solid rgba(255, 184, 0, 0.65);
+  border-radius: 18px;
+  padding: 16px 18px 18px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.daily-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.daily-day-card {
+  background: var(--surface-elevated);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.daily-day-card.day-7 {
+  grid-column: span 2;
+  background: linear-gradient(135deg, rgba(255, 184, 0, 0.18), rgba(16, 185, 129, 0.14));
+}
+.daily-day-card.is-current {
+  border-color: #ffb800;
+  box-shadow: 0 0 18px rgba(255, 184, 0, 0.28);
+}
+.daily-day-card.is-claimed {
+  opacity: 0.58;
+  border-color: #10b981;
+}
+.daily-day-icon {
+  font-size: 24px;
+}
+.daily-day-label {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+@media (max-width: 540px) {
+  .daily-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 8-Slice Lucky Spin Wheel */
+.lucky-spin-card {
+  width: min(440px, calc(100vw - 20px));
+  max-height: 92dvh;
+  overflow-y: auto;
+  background: var(--surface-solid);
+  border: 2px solid #a855f7;
+  border-radius: 20px;
+  padding: 16px 18px 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.wheel-stage {
+  position: relative;
+  width: min(272px, 68vw);
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wheel-pointer {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 22px solid #ef4444;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
+  z-index: 3;
+}
+.wheel-rotator {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 4px solid #ffb800;
+  box-shadow: 0 0 28px rgba(168, 85, 247, 0.45);
+  transition: transform 3.4s cubic-bezier(0.14, 0.88, 0.24, 1);
+  overflow: hidden;
+}
+.wheel-center-cap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #111827;
+  border: 4px solid #ffb800;
+  color: #ffb800;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 4;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+/* Non-blocking Midnight Toast Banner */
+.daily-toast-banner {
+  position: fixed;
+  top: max(66px, calc(var(--safe-top) + 60px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 75;
+  width: min(420px, calc(100vw - 20px));
+  background: rgba(16, 20, 28, 0.96);
+  border: 1.5px solid #10b981;
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Ad Lock Overlay */
+.ad-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  background: rgba(7, 9, 13, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.ad-loading-card {
+  background: #14171f;
+  border: 1.5px solid #ffb800;
+  border-radius: 14px;
+  padding: 18px 26px;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 16px;
+  color: #f8fafc;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.75);
 }

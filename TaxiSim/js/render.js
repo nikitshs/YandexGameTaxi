@@ -48,8 +48,15 @@ import {
   doesCarNeedBaseService,
   openMiniGameForWaitingCar,
   markCarArrivedAtBay,
-  getManualBayActionLabel
+  getManualBayActionLabel,
+  activateCarNitro
 } from './cars.js';
+import {
+  getActive3DEventsSnapshot,
+  claimCashVanReward,
+  claimSkyBlimpReward,
+  claimStreetMicroSpot
+} from './events3d.js';
 import {
   getDriverAssignedToCar,
   isDriverOnActiveBreak,
@@ -112,6 +119,10 @@ let cityLifeGroup = null;
 let hoverHighlightMesh = null;
 let carHoverHighlightRig = null;
 let carSelectedHighlightRig = null;
+let cashVanRig = null;
+let skyBlimpRig = null;
+let microSpotRig = null;
+const zoneBounceTimers = new Map();
 let zonesSignature = '';
 let lastStreetCutoutSig = '';
 let zonesDirty = true;
@@ -350,14 +361,12 @@ function getParkingBaysForCity(cityCfg = getCurrentCityConfig()) {
 }
 
 const BROKEN_LOT_COORDS = Object.freeze({
-  rural_plain: [-21.5, 2.2],
-  forest_outpost: [21.5, 2.2],
-  village_town: [21.5, 2.3],
-  industrial_zone: [-21.5, -13.0],
-  provincial_city: [-21.5, -13.0],
-  waterfront_bay: [21.5, 2.2],
-  regional_center: [21.5, 2.2],
-  capital_metro: [21.5, -13.0]
+  suburbia: [-21.5, 2.2],
+  miami: [21.5, 2.2],
+  new_york: [-21.5, -13.0],
+  london: [21.5, 2.2],
+  tokyo: [21.5, -13.0],
+  dubai: [21.5, -13.0]
 });
 
 export function getBrokenCarLotLayout(cityCfg = getCurrentCityConfig()) {
@@ -1683,30 +1692,34 @@ function addSurroundingBuilding(parent, w, h, d, wallHex, trimHex, x, z, floors 
 function getAmbientRoadsideShopsForCity(cityCfg = getCurrentCityConfig()) {
   const lay = cityCfg.layout;
   const fuelRight = (lay?.acrossFuelX ?? 18.0) > 0;
-  const biome = cityCfg.biome || 'rural';
+  const biome = cityCfg.biome || 'village';
   const titles = {
-    rural: [
-      { ru: 'СЕЛЬПО • ПРОДУКТЫ', en: 'COUNTRY GROCERY', wall: '#6b5b4b', accent: '#eab308' },
-      { ru: 'ХОЗТОВАРЫ И ХЛЕБ', en: 'FARM HARDWARE', wall: '#78350f', accent: '#f59e0b' }
-    ],
     village: [
-      { ru: 'СЕЛЬМАГ 24', en: 'VILLAGE MARKET', wall: '#7c3f2c', accent: '#22c55e' },
-      { ru: 'СВЕЖАЯ ВЫПЕЧКА', en: 'FRESH BAKERY', wall: '#854d0e', accent: '#fbbf24' }
+      { ru: 'SUBURB GROCERY', en: 'OAKWOOD GROCERY', wall: '#c2593f', accent: '#eab308' },
+      { ru: 'FRESH BAKERY', en: 'SUNRISE DONUTS', wall: '#78350f', accent: '#f59e0b' }
+    ],
+    waterfront: [
+      { ru: 'BEACH MARKET 24', en: 'OCEAN MART 24', wall: '#fff1f2', accent: '#14b8a6' },
+      { ru: 'SURF & COFFEE', en: 'BAYSIDE COFFEE', wall: '#fef3c7', accent: '#fb7185' }
     ],
     town: [
-      { ru: 'ГАСТРОНОМ «У ДОМА»', en: 'TOWN GROCER', wall: '#475569', accent: '#38bdf8' },
-      { ru: 'АПТЕКА • МАРКЕТ', en: 'PHARMACY & SHOP', wall: '#334155', accent: '#10b981' }
+      { ru: 'METRO DELI 24/7', en: 'NYC DELI 24/7', wall: '#475569', accent: '#38bdf8' },
+      { ru: 'BROADWAY MART', en: 'MIDTOWN EXPRESS', wall: '#334155', accent: '#ffb800' }
     ],
-    city: [
-      { ru: 'СУПЕРМАРКЕТ 24/7', en: 'SUPERMARKET 24/7', wall: '#1e293b', accent: '#f59e0b' },
-      { ru: 'КОФЕЙНЯ • ЭКСПРЕСС', en: 'COFFEE EXPRESS', wall: '#172554', accent: '#38bdf8' }
+    industrial: [
+      { ru: 'LONDON PUB & TEA', en: 'CORNER MARKET', wall: '#883426', accent: '#fbbf24' },
+      { ru: 'SOHO ROASTERY', en: 'SOHO ESPRESSO', wall: '#4c1d18', accent: '#38bdf8' }
     ],
-    metro: [
-      { ru: 'СИТИ-МАРКЕТ 24/7', en: 'CITY EXPRESS 24/7', wall: '#0f172a', accent: '#22d3ee' },
-      { ru: 'ГАСТРО-БУТИК', en: 'GASTRO BOUTIQUE', wall: '#111827', accent: '#10b981' }
+    metro_center: [
+      { ru: 'KONBINI 24/7', en: 'TOKYO KONBINI 24', wall: '#0f172a', accent: '#22d3ee' },
+      { ru: 'NEON RAMEN BAR', en: 'SHIBUYA EXPRESS', wall: '#1e293b', accent: '#ec4899' }
+    ],
+    airport: [
+      { ru: 'GOLD PLAZA 24/7', en: 'GOLD PLAZA 24/7', wall: '#f8fafc', accent: '#f59e0b' },
+      { ru: 'LUXURY LOUNGE', en: 'ROYAL CAFE', wall: '#1e293b', accent: '#fbbf24' }
     ]
   };
-  const pair = titles[biome] || titles.rural;
+  const pair = titles[biome] || titles.village;
   const x1 = fuelRight ? -24.0 : 24.0;
   const x2 = fuelRight ? 38.5 : -38.5;
   return [
@@ -2579,7 +2592,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex, state = getState()
     for (const px of [-76, -60, -34, 0, 34, 60, 76]) {
       addBox(parent, 1.2, 9.5, 1.2, '#334155', px, 0, -58, { castShadow: false });
     }
-    addSignBoard(parent, L('ДЕЛОВОЙ СИТИ', 'DOWNTOWN CORE'), 6.4, 0.78, '#090d16', '#38bdf8', -31, 13.5, 69.5, 0, { renderer });
+    addSignBoard(parent, 'DOWNTOWN CORE', 6.4, 0.78, '#090d16', '#38bdf8', -31, 13.5, 69.5, 0, { renderer });
   } else {
     addBox(parent, 210, 0.1, 15.0, '#1e2430', 0, 0.02, -70, { castShadow: false });
     for (let rx = -92; rx <= 92; rx += 7.5) {
@@ -2622,7 +2635,7 @@ function rebuildStaticEnvironment() {
   const state = getState();
   const cityCfg = getCurrentCityConfig();
   const lay = cityCfg.layout;
-  const parkName = (getCurrentPark()?.name || L('КПП ТАКСОПАРКА', 'TAXI DISPATCH')).toUpperCase();
+  const parkName = (getCurrentPark()?.name || 'TAXI DISPATCH').toUpperCase();
 
   // 1. Просторное покрытие основного комплекса (60.4 x 34.6)
   const yardEdgeHex = cityCfg.tier <= 1 ? '#856d42' : cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800';
@@ -2762,7 +2775,7 @@ function rebuildStaticEnvironment() {
   addBox(worldStaticGroup, 4.4, 0.42, 0.48, '#92400e', smX, 0.12, smZ - 0.1, { castShadow: false });
   addBox(worldStaticGroup, 0.34, 0.85, 0.34, '#1e293b', smX + 2.55, 0.12, smZ + 0.45, { castShadow: false });
   addBox(worldStaticGroup, 0.24, 0.08, 0.24, '#f97316', smX + 2.55, 0.98, smZ + 0.45, { castShadow: false });
-  addSignBoard(worldStaticGroup, L('КУРИЛКА', 'SMOKING AREA'), 2.8, 0.44, '#0f172a', '#fbbf24', smX, 2.75, smZ + 1.25, 0, { renderer });
+  addSignBoard(worldStaticGroup, 'BREAK PATIO', 2.8, 0.44, '#0f172a', '#fbbf24', smX, 2.75, smZ + 1.25, 0, { renderer });
   addGroundLightPool(worldStaticGroup, smX, smZ, 4.6, 0xfbbf24, 0.36, 0.114);
 
   const wcX = WC_CABIN_CENTER.x;
@@ -2800,7 +2813,7 @@ function rebuildStaticEnvironment() {
     }
     const signZ = bLot.z + (bLot.yaw === 0 ? -bLot.d * 0.5 - 0.35 : bLot.d * 0.5 + 0.35);
     addBox(worldStaticGroup, 0.16, 2.5, 0.16, '#475569', bLot.x, 0.08, signZ);
-    addSignBoard(worldStaticGroup, L('ОТСТОЙНИК СТО', 'REPAIR QUEUE'), 4.6, 0.54, '#14161b', '#ef4444', bLot.x, 2.7, signZ, 0, { renderer });
+    addSignBoard(worldStaticGroup, 'REPAIR QUEUE', 4.6, 0.54, '#14161b', '#ef4444', bLot.x, 2.7, signZ, 0, { renderer });
     addGroundLightPool(worldStaticGroup, bLot.x, bLot.z, 5.2, 0xf87171, 0.24, 0.114);
   }
 
@@ -4064,6 +4077,14 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
     } else {
       actor.smoke.visible = false;
     }
+
+    if (actor.nitroFlame) {
+      const nitroActive = (car.nitroUntilMs || 0) > Date.now() && !car.isBroken && car.status === 'on_trip';
+      actor.nitroFlame.visible = nitroActive;
+      if (nitroActive) {
+        actor.nitroFlame.scale.z = 0.85 + Math.sin(animClock * 42) * 0.35;
+      }
+    }
   }
 }
 
@@ -4995,10 +5016,10 @@ function getCarHoverSubtitle(state, car) {
     !car.tirePenaltyBreakdown &&
     !car.accidentBreakdown;
   if (isManualReady) {
-    return getManualBayActionLabel(car) || L('Ручное обслуживание', 'Manual service');
+    return getManualBayActionLabel(car) || 'Manual service';
   }
   const drv = getDriverAssignedToCar(car.id, state);
-  const driverPart = drv ? drv.name : L('Без водителя', 'No driver');
+  const driverPart = drv ? drv.name : (car.isAutonomous ? 'AI RoboPilot' : 'No driver');
   return car.plate ? `${driverPart} · ${car.plate}` : driverPart;
 }
 
@@ -5171,6 +5192,20 @@ function handleSceneClick(clientX, clientY) {
 
   const state = getState();
 
+  // 0. Click active 3D Street & Sky Bonus Events (Armored Cash Van, Sky Blimp, Micro-Spot)
+  if (cashVanRig?.visible && raycaster.intersectObjects(cashVanRig.children, true).length > 0) {
+    claimCashVanReward();
+    return;
+  }
+  if (skyBlimpRig?.visible && raycaster.intersectObjects(skyBlimpRig.children, true).length > 0) {
+    claimSkyBlimpReward();
+    return;
+  }
+  if (microSpotRig?.visible && raycaster.intersectObjects(microSpotRig.children, true).length > 0) {
+    claimStreetMicroSpot({ x: e.clientX, y: e.clientY });
+    return;
+  }
+
   // 1. Клик по ожидающему приёмки грузовику снабжения
   for (const d of state.warehouse.deliveries || []) {
     if (d.status !== 'awaiting_receive') continue;
@@ -5194,9 +5229,13 @@ function handleSceneClick(clientX, clientY) {
     }
   }
 
-  // 2b. Клик по любой видимой машине/вертолёту в мире -> открыть карточку авто и водителя
+  // 2b. Tap moving taxi -> Nitro boost! Otherwise open car details modal
   const pickedCar = pickVisibleCarByRay(state);
   if (pickedCar) {
+    if (pickedCar.car.status === 'on_trip') {
+      activateCarNitro(pickedCar.car.id, { x: e.clientX, y: e.clientY });
+      return;
+    }
     setSelectedCar(pickedCar.car.id);
     return;
   }
@@ -5370,7 +5409,8 @@ function bindCanvasControls() {
 }
 
 const projVec = new THREE.Vector3();
-function projectWorldToScreen(x, y, z, width, height) {
+export function projectWorldToScreen(x, y, z, width = viewportWidth, height = viewportHeight) {
+  if (!camera || !width || !height) return null;
   projVec.set(x, y, z).project(camera);
   if (projVec.z > 1) return null;
   return {
@@ -5481,7 +5521,7 @@ function renderSceneDomMarkers(state = getState()) {
   if (hov && !isAlreadySelectedCar && !state.runtime.activeMiniGame && !state.runtime.daySummaryReport) {
     const pt = projectWorldToScreen(hov.worldX, hov.worldY ?? 3.6, hov.worldZ, width, height);
     if (pt) {
-      const clickHint = L('Клик — открыть', 'Click to open');
+      const clickHint = hov.kind === 'car' && hov.sub?.includes('·') ? 'Click to inspect' : 'Click to open';
       const tipClass = hov.kind === 'car' && hov.carClass ? `building-hover-tooltip car-cls-${hov.carClass}` : 'building-hover-tooltip';
       const contentKey = `${hov.title}|${hov.sub}|${clickHint}`;
       upsertMarker(
@@ -5504,7 +5544,7 @@ function renderSceneDomMarkers(state = getState()) {
     if (!actor) continue;
     const pt = projectWorldToScreen(actor.x, 2.8, actor.z, width, height);
     if (!pt) continue;
-    const lbl = L('ПРИНЯТЬ ГРУЗ', 'SIGN WAYBILL');
+    const lbl = 'CARGO READY';
     upsertMarker(
       `dlv:${d.id}`,
       'button',
@@ -5534,8 +5574,8 @@ function renderSceneDomMarkers(state = getState()) {
       const mm = Math.floor(rem / 60);
       const ss = String(rem % 60).padStart(2, '0');
       const lbl = car.tirePenaltyBreakdown
-        ? `${L('СТО ШТРАФ', 'TIRE LOCK')} ${mm}:${ss}`
-        : `${L('ДТП · СТО', 'CRASH REPAIR')} ${mm}:${ss}`;
+        ? `SERVICE ${mm}:${ss}`
+        : `REPAIR ${mm}:${ss}`;
       upsertMarker(
         `car:${car.id}`,
         'button',
@@ -5552,7 +5592,7 @@ function renderSceneDomMarkers(state = getState()) {
     if (car.isBroken && car.status === 'idle') {
       const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
-      const lbl = L('ОЧЕРЕДЬ СТО', 'REPAIR QUEUE');
+      const lbl = 'REPAIR QUEUE';
       upsertMarker(
         `car:${car.id}`,
         'button',
@@ -5571,7 +5611,7 @@ function renderSceneDomMarkers(state = getState()) {
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
-        const lbl = L('ЕДЕТ НА ПОСТ', 'TO BAY');
+        const lbl = 'TO BAY';
         upsertMarker(
           `car:${car.id}`,
           'div',
@@ -5586,8 +5626,8 @@ function renderSceneDomMarkers(state = getState()) {
         const sh = getActiveShiftStatus(car.serviceTask.roleId);
         const reason = sh.isOnBreak
           ? (sh.breakArrived === false
-            ? `${L('ИДЁТ:', 'WALKING:')} ${getBreakReasonLabel(sh.breakKind).toUpperCase()}`
-            : `${getBreakReasonLabel(sh.breakKind).toUpperCase()} (${Math.ceil(sh.breakRemainingSec)}с)`)
+            ? `WALKING: ${getBreakReasonLabel(sh.breakKind).toUpperCase()}`
+            : `${getBreakReasonLabel(sh.breakKind).toUpperCase()} (${Math.ceil(sh.breakRemainingSec)}s)`)
           : getManualBayActionLabel(car, { uppercase: true });
         upsertMarker(
           `car:${car.id}`,
@@ -5605,7 +5645,7 @@ function renderSceneDomMarkers(state = getState()) {
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
-        const lbl = L('ЕДЕТ НА ПОСТ', 'TO BAY');
+        const lbl = 'TO BAY';
         upsertMarker(
           `car:${car.id}`,
           'div',
@@ -5617,7 +5657,7 @@ function renderSceneDomMarkers(state = getState()) {
           () => `${svgIcon(iconName, 13)}<span>${lbl}</span>`
         );
       } else if (car.serviceTask.pausedNoStock) {
-        const lbl = L('НЕТ РАСХОДНИКОВ!', 'NO SUPPLIES!');
+        const lbl = 'NO SUPPLIES!';
         upsertMarker(
           `car:${car.id}`,
           'button',
@@ -5631,8 +5671,8 @@ function renderSceneDomMarkers(state = getState()) {
       } else if (car.serviceTask.pausedWorkerAway) {
         const sh = getActiveShiftStatus(car.serviceTask.roleId);
         const reason = sh.isOnBreak
-          ? `${getBreakReasonLabel(sh.breakKind)} ${Math.ceil(sh.breakRemainingSec)}с · ${L('ПОДМЕНИТЬ', 'COVER')}`
-          : L('СМЕНА УШЛА · ДОДЕЛАТЬ', 'SHIFT OFF · FINISH');
+          ? `${getBreakReasonLabel(sh.breakKind)} ${Math.ceil(sh.breakRemainingSec)}s · COVER`
+          : 'SHIFT OFF · FINISH';
         upsertMarker(
           `car:${car.id}`,
           'button',
@@ -5654,7 +5694,7 @@ function renderSceneDomMarkers(state = getState()) {
           Math.round(pt.x),
           Math.round(pt.y),
           `prog:${iconName}:${pct}:${rem}`,
-          () => `${svgIcon(iconName, 13)}<span>${pct}% (${rem}${L('с', 's')})</span>`
+          () => `${svgIcon(iconName, 13)}<span>${pct}% (${rem}s)</span>`
         );
       }
     } else if (car.status === 'idle' && !car.isBroken && (isHelicopter(car) || actor.z <= 21.5) && checkCarReadyForTrip(car).ready) {
@@ -5662,7 +5702,7 @@ function renderSceneDomMarkers(state = getState()) {
       if (!pt) continue;
       const driver = getDriverAssignedToCar(car.id, true);
       if (!driver) {
-        const lbl = L('НЕТ ВОДИТЕЛЯ', 'NO DRIVER');
+        const lbl = 'NO DRIVER';
         upsertMarker(
           `car:${car.id}`,
           'button',
@@ -5674,9 +5714,9 @@ function renderSceneDomMarkers(state = getState()) {
           () => `${svgIcon('users', 13)}<span>${lbl}</span>`
         );
       } else if (!driver.isPlayer && (isDriverOnActiveBreak(driver) || driver.pendingBreakKind)) {
-        const brkLabel = getDriverBreakLabel(driver) || L('ОТДЫХ', 'RESTING');
+        const brkLabel = getDriverBreakLabel(driver) || 'RESTING';
         const rem = driver.breakKind && driver.breakArrived !== false && !/\d+[сs]\)/.test(brkLabel)
-          ? ` (${Math.ceil(driver.breakRemainingSec || 0)}${L('с', 's')})`
+          ? ` (${Math.ceil(driver.breakRemainingSec || 0)}s)`
           : '';
         const fullLbl = `${brkLabel.toUpperCase()}${rem}`;
         upsertMarker(
@@ -5693,13 +5733,13 @@ function renderSceneDomMarkers(state = getState()) {
     }
   }
 
-  // 4. Значки поломок станций и строек
+  // 4. Station breakdowns & Constructions
   for (const stationId of ['fuel_station', 'car_wash', 'workshop', 'tire_center']) {
     if (!isStationBroken(stationId)) continue;
     const b = getZoneScaffoldBounds(stationId, state);
     const pt = projectWorldToScreen(b.cx, 3.6, b.cz + 1.5, width, height);
     if (!pt) continue;
-    const lbl = L('ПОЛОМКА • ПОЧИНИТЬ', 'BROKEN • REPAIR');
+    const lbl = 'BROKEN • REPAIR';
     upsertMarker(
       `brk:${stationId}`,
       'button',
@@ -5720,7 +5760,7 @@ function renderSceneDomMarkers(state = getState()) {
     const pct = Math.round(clamp(1 - z.buildRemainingSec / Math.max(1, z.buildTotalSec), 0, 1) * 100);
     const rem = Math.max(0, Math.ceil(z.buildRemainingSec));
     const timeStr = `${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}`;
-    const lbl = `${L('СТРОЙКА', 'BUILD')} ${pct}% · ${timeStr}`;
+    const lbl = `BUILD ${pct}% · ${timeStr}`;
     upsertMarker(
       `bld:${z.id}`,
       'button',
@@ -5733,7 +5773,7 @@ function renderSceneDomMarkers(state = getState()) {
     );
   }
 
-  // 5. Значки отлучек работников над зданиями
+  // 5. Staff break badges
   for (const roleCfg of Object.values(CONFIG.STAFF_ROLES)) {
     if (roleCfg.zoneId && getZoneLevel(roleCfg.zoneId) < 1) continue;
     const sh = getActiveShiftStatus(roleCfg.id);
@@ -5742,8 +5782,8 @@ function renderSceneDomMarkers(state = getState()) {
     const pt = projectWorldToScreen(b.cx, 4.4, b.cz, width, height);
     if (!pt) continue;
     const lbl = sh.breakArrived === false
-      ? `${L('Идёт:', 'Walking:')} ${getBreakReasonLabel(sh.breakKind)}`
-      : `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}с)`;
+      ? `Walking: ${getBreakReasonLabel(sh.breakKind)}`
+      : `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}s)`;
     upsertMarker(
       `staffbrk:${roleCfg.id}`,
       'button',
@@ -5811,6 +5851,56 @@ function renderSceneDomMarkers(state = getState()) {
     );
   }
 
+  // 6. Active 3D Street & Sky Bonus Events (Armored Cash Van, Sky Blimp, Instant Micro-Spots)
+  const evSnap = getActive3DEventsSnapshot();
+  if (evSnap.cashVan) {
+    const pt = projectWorldToScreen(evSnap.cashVan.x, 2.9, evSnap.cashVan.z, width, height);
+    if (pt) {
+      upsertMarker(
+        `ev3d:van`,
+        'button',
+        'taxi-beacon-pin event-van',
+        { 'data-action': 'claim-cash-van' },
+        Math.round(pt.x),
+        Math.round(pt.y),
+        `evvan:${evSnap.cashVan.id}`,
+        () => `<span>🚐 CASH VAN · +$ AD</span>`
+      );
+    }
+  }
+  if (evSnap.skyBlimp) {
+    const pt = projectWorldToScreen(evSnap.skyBlimp.x, evSnap.skyBlimp.y - 2.6, evSnap.skyBlimp.z, width, height);
+    if (pt) {
+      upsertMarker(
+        `ev3d:blimp`,
+        'button',
+        'taxi-beacon-pin event-blimp',
+        { 'data-action': 'claim-sky-blimp' },
+        Math.round(pt.x),
+        Math.round(pt.y),
+        `evblimp:${evSnap.skyBlimp.id}`,
+        () => `<span>🎈 SKY BLIMP · 2× 5m</span>`
+      );
+    }
+  }
+  if (evSnap.microSpot) {
+    const pt = projectWorldToScreen(evSnap.microSpot.x, 2.3, evSnap.microSpot.z, width, height);
+    if (pt) {
+      const m = evSnap.microSpot;
+      const lbl = m.kind === 'green_wave' ? '🟢 GREEN WAVE!' : m.kind === 'vip_hail' ? `🌟 VIP +$${m.reward}` : `💼 GRAB +$${m.reward}`;
+      upsertMarker(
+        `ev3d:micro`,
+        'button',
+        'taxi-beacon-pin event-micro',
+        { 'data-action': 'claim-micro-event' },
+        Math.round(pt.x),
+        Math.round(pt.y),
+        `evmicro:${m.id}`,
+        () => `<span>${lbl}</span>`
+      );
+    }
+  }
+
   for (const [key, entry] of markerNodes.entries()) {
     if (!seenMarkerKeys.has(key)) {
       entry.el.remove();
@@ -5867,7 +5957,7 @@ function computeZonesSignature(state) {
   const sPart = Object.values(state.buildSlots || {})
     .map((s) => `${s.id}:${s.owned ? 1 : 0}:${s.buildingId || ''}`)
     .join('|');
-  return `${state.activeCityId || 'rural_plain'}__${getCurrentPark()?.name || ''}__f${getParkFenceLevel(state)}__${zPart}__${sPart}__${state.settings.lang}`;
+  return `${state.activeCityId || 'suburbia'}__${getCurrentPark()?.name || ''}__f${getParkFenceLevel(state)}__${zPart}__${sPart}__${state.settings.lang}`;
 }
 
 function clearSceneActorsAndMarkers() {
@@ -6108,6 +6198,9 @@ export function initRenderer(canvasElement) {
   subscribe('active_city_changed', rebuildWholeSceneForState);
   subscribe('state_hydrated', rebuildWholeSceneForState);
   subscribe('state_reset', rebuildWholeSceneForState);
+  subscribe('zone_upgraded_bounce', (p) => {
+    if (p?.zoneId) zoneBounceTimers.set(p.zoneId, 0.45);
+  });
 
   subscribe('settings_changed', (nextSettings) => {
     const nextLow = Boolean(nextSettings?.lowGraphics);
@@ -6137,6 +6230,105 @@ export function initRenderer(canvasElement) {
     markersForceUpdate = true;
     sceneDirty = true;
   });
+}
+
+function ensureStreetEventRigs() {
+  if (!scene) return;
+  if (!cashVanRig) {
+    cashVanRig = new THREE.Group();
+    addBox(cashVanRig, 3.8, 1.55, 1.85, '#1e3a8a', 0, 0.35, 0);
+    addBox(cashVanRig, 3.9, 0.28, 1.90, '#fbbf24', 0, 1.05, 0, { castShadow: false });
+    addBox(cashVanRig, 0.85, 0.65, 1.65, '#38bdf8', 1.45, 1.18, 0, { castShadow: false });
+    const siren = addBox(cashVanRig, 0.36, 0.28, 0.56, '#fde047', 0.9, 1.95, 0, { castShadow: false });
+    cashVanRig.userData.siren = siren;
+    cashVanRig.visible = false;
+    scene.add(cashVanRig);
+  }
+  if (!skyBlimpRig) {
+    skyBlimpRig = new THREE.Group();
+    const hull = new THREE.Mesh(
+      new THREE.CapsuleGeometry(1.75, 4.4, 8, 14),
+      getLambertMat('#fbbf24')
+    );
+    hull.rotation.z = Math.PI * 0.5;
+    hull.castShadow = true;
+    skyBlimpRig.add(hull);
+    addBox(skyBlimpRig, 2.6, 0.85, 1.15, '#1e293b', 0, -2.05, 0);
+    addBox(skyBlimpRig, 1.4, 1.35, 0.14, '#ef4444', -3.0, 0.9, 0, { castShadow: false });
+    addBox(skyBlimpRig, 1.2, 0.14, 1.9, '#ef4444', -3.0, 0, 0, { castShadow: false });
+    skyBlimpRig.visible = false;
+    scene.add(skyBlimpRig);
+  }
+  if (!microSpotRig) {
+    microSpotRig = new THREE.Group();
+    const caseBody = addBox(microSpotRig, 1.15, 0.82, 0.52, '#fbbf24', 0, 0.7, 0);
+    addBox(microSpotRig, 0.45, 0.18, 0.22, '#78350f', 0, 1.52, 0, { castShadow: false });
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.28, 24),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e })
+    );
+    ring.rotation.x = -Math.PI * 0.5;
+    ring.position.y = 0.08;
+    microSpotRig.add(ring);
+    microSpotRig.userData.caseBody = caseBody;
+    microSpotRig.userData.ring = ring;
+    microSpotRig.visible = false;
+    scene.add(microSpotRig);
+  }
+}
+
+function updateStreetEventsVisuals(tSec) {
+  const evSnap = getActive3DEventsSnapshot();
+  if (evSnap.cashVan || evSnap.skyBlimp || evSnap.microSpot) {
+    ensureStreetEventRigs();
+  }
+  if (cashVanRig) {
+    if (evSnap.cashVan) {
+      cashVanRig.visible = true;
+      cashVanRig.position.set(evSnap.cashVan.x, 0.08, evSnap.cashVan.z);
+      cashVanRig.rotation.y = evSnap.cashVan.dir > 0 ? 0 : Math.PI;
+      if (cashVanRig.userData.siren) {
+        cashVanRig.userData.siren.rotation.y = tSec * 8;
+      }
+      sceneDirty = true;
+    } else {
+      cashVanRig.visible = false;
+    }
+  }
+  if (skyBlimpRig) {
+    if (evSnap.skyBlimp) {
+      skyBlimpRig.visible = true;
+      skyBlimpRig.position.set(
+        evSnap.skyBlimp.x,
+        evSnap.skyBlimp.y + Math.sin(tSec * 1.6) * 0.65,
+        evSnap.skyBlimp.z
+      );
+      skyBlimpRig.rotation.y = evSnap.skyBlimp.dir > 0 ? 0 : Math.PI;
+      sceneDirty = true;
+    } else {
+      skyBlimpRig.visible = false;
+    }
+  }
+  if (microSpotRig) {
+    if (evSnap.microSpot) {
+      microSpotRig.visible = true;
+      microSpotRig.position.set(evSnap.microSpot.x, 0.08, evSnap.microSpot.z);
+      if (microSpotRig.userData.caseBody) {
+        microSpotRig.userData.caseBody.rotation.y = tSec * 2.4;
+        microSpotRig.userData.caseBody.position.y = 0.75 + Math.sin(tSec * 4.2) * 0.22;
+      }
+      if (microSpotRig.userData.ring) {
+        const s = 1 + Math.sin(tSec * 5) * 0.14;
+        microSpotRig.userData.ring.scale.setScalar(s);
+        microSpotRig.userData.ring.material.color.setHex(
+          evSnap.microSpot.kind === 'green_wave' ? 0x22c55e : evSnap.microSpot.kind === 'vip_hail' ? 0xf59e0b : 0x38bdf8
+        );
+      }
+      sceneDirty = true;
+    } else {
+      microSpotRig.visible = false;
+    }
+  }
 }
 
 export function renderTerritoryFrame(realDtSec) {
@@ -6354,6 +6546,22 @@ export function renderTerritoryFrame(realDtSec) {
   }
 
   const nowMs = performance.now();
+  updateStreetEventsVisuals(nowMs * 0.001);
+  if (zoneBounceTimers.size > 0) {
+    for (const [zId, rem] of zoneBounceTimers.entries()) {
+      const next = Math.max(0, rem - clampedRealDt);
+      const t = 1 - next / 0.45;
+      const scaleY = next <= 0 ? 1 : 1 + Math.sin(t * Math.PI) * 0.16;
+      for (const target of clickablePickTargets) {
+        if (target.zoneId === zId && target.group) {
+          target.group.scale.y = scaleY;
+        }
+      }
+      if (next <= 0) zoneBounceTimers.delete(zId);
+      else zoneBounceTimers.set(zId, next);
+      sceneDirty = true;
+    }
+  }
   syncCarHighlights(state, nowMs);
 
   const highlightPulseActive =

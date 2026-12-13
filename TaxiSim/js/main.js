@@ -24,7 +24,15 @@ import { tickDrivers, ensureDriverCandidatesPopulated } from './drivers.js';
 import { initTasksAndProgression } from './tasks.js';
 import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
 import { tickMarket, tickPlotOps, tickRaiseDemands, tickDirectorControl, tickEconomyBanner } from './market.js';
-import { initYandexSdk, notifyLoadingReady, tryShowStartupAd, tryShowInterstitialAd, syncStickyBanner } from './sdk.js';
+import {
+  initYandexSdk,
+  notifyLoadingStart,
+  notifyLoadingReady,
+  syncGameplayApi,
+  syncStickyBanner
+} from './sdk.js';
+import { initJuiceFx } from './fx.js';
+import { tickStreetEvents } from './events3d.js';
 import { loadInitialGameSave, saveGame } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
 import { initMiniGames, tickMiniGames } from './minigames.js';
@@ -34,7 +42,6 @@ import { initUi, tickUi, showToast } from './ui.js';
 let lastFrameTimestamp = 0;
 let accumulatorMs = 0;
 let autosaveTimerSec = 0;
-let hiddenStartedAtMs = 0;
 
 function setupBrowserModerationGuards() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -70,20 +77,16 @@ function setupLifecycleAndVisibilityHandlers() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      hiddenStartedAtMs = Date.now();
       setPauseReason('hidden', true);
       syncAudioMuteState();
+      syncGameplayApi();
       saveGame({ flushCloud: true });
     } else {
-      const awayMs = hiddenStartedAtMs > 0 ? Date.now() - hiddenStartedAtMs : 0;
-      hiddenStartedAtMs = 0;
       lastFrameTimestamp = performance.now();
       accumulatorMs = 0;
       setPauseReason('hidden', false);
       syncAudioMuteState();
-      if (awayMs >= 2000) {
-        tryShowInterstitialAd({ trigger: 'resume_from_minimize' });
-      }
+      syncGameplayApi();
     }
   });
 
@@ -180,6 +183,7 @@ function gameLoop(nowMs) {
     }
 
     tickEconomyBanner(realDtSec);
+    tickStreetEvents(realDtSec);
     tickFloatingFeedbacks(realDtSec * speedMult);
     autosaveTimerSec += realDtSec;
     if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
@@ -202,6 +206,7 @@ async function bootstrapGame() {
   let saveRes = { loaded: false, source: 'none' };
 
   try {
+    notifyLoadingStart();
     setupBrowserModerationGuards();
     initAudio();
     initEconomy();
@@ -209,7 +214,7 @@ async function bootstrapGame() {
     if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
       window.cheatMoney = () => {
         const enabled = toggleInfiniteMoneyCheat();
-        showToast(enabled ? 'DEV ∞ ₽ ON' : 'DEV ∞ ₽ OFF', enabled ? 'good' : 'warn');
+        showToast(enabled ? 'DEV ∞ $ ON' : 'DEV ∞ $ OFF', enabled ? 'good' : 'warn');
         return enabled;
       };
     }
@@ -250,10 +255,12 @@ async function bootstrapGame() {
         (bootSt.gameTime?.day || 1) > 1 ||
         (bootSt.cars?.length || 0) > 1)
     );
-    setMainMenuOpen(true, { hasSave });
+    // New players drop straight into the live 3D city with the Guided Tutorial; returning players get the compact PLAY pill
+    setMainMenuOpen(hasSave, { hasSave });
 
     initMiniGames();
     initFinesOverlay();
+    initJuiceFx();
     initUi();
     uiReady = true;
     setupLifecycleAndVisibilityHandlers();
@@ -276,7 +283,7 @@ async function bootstrapGame() {
 
     hideBootLoader();
     notifyLoadingReady();
-    tryShowStartupAd();
+    syncGameplayApi();
     syncStickyBanner();
     lastFrameTimestamp = performance.now();
     window.requestAnimationFrame(gameLoop);
@@ -287,9 +294,9 @@ async function bootstrapGame() {
       const box = bootLoader.querySelector('.boot-box');
       if (box) {
         const msg = String(err?.message || err || 'Unknown error');
-        const title = L('Симулятор таксопарка', 'Taxi Park 3D');
-        const errLbl = L('Ошибка запуска:', 'Startup error:');
-        const reloadLbl = L('Перезагрузить', 'Reload');
+        const title = L('Taxi Empire 3D', 'Taxi Empire 3D');
+        const errLbl = L('Startup error:', 'Startup error:');
+        const reloadLbl = L('Reload', 'Reload');
         box.innerHTML = `
           <h1>${title}</h1>
           <p style="color:#f87171;">${errLbl} ${msg.replace(/[<>&]/g, '')}</p>

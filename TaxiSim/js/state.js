@@ -22,12 +22,10 @@ export function computeOverallCondition(engine, suspension, tireCondition) {
 }
 
 export function generateLicensePlate() {
-  const letters = ['А', 'В', 'Е', 'К', 'М', 'Н', 'О', 'Р', 'С', 'Т', 'У', 'Х'];
+  const letters = ['A', 'B', 'C', 'E', 'F', 'G', 'H', 'J', 'K', 'M', 'N', 'P', 'R', 'S', 'T', 'X', 'Y', 'Z'];
   const pick = () => letters[Math.floor(Math.random() * letters.length)];
   const num = String(100 + Math.floor(Math.random() * 900));
-  const regions = ['777', '799', '797', '977', '198'];
-  const reg = regions[Math.floor(Math.random() * regions.length)];
-  return `${pick()} ${num} ${pick()}${pick()} ${reg}`;
+  return `${pick()}${pick()}${pick()}-${num}`;
 }
 
 export function createEmptyDailyStats(day = 1) {
@@ -87,7 +85,11 @@ export function createStarterCar() {
       winter: false
     },
     mileage: initCar.mileage,
-    isUsed: true,
+    isUsed: false,
+    isAutonomous: false,
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     hasHiddenDefect: false,
     defectRevealed: true,
     isBroken: false,
@@ -133,6 +135,10 @@ function createCityStarterCar(cityCfg, seasonIndex = CONFIG.INITIAL.START_SEASON
     ownedTireSets: { summer: reqTire === 'summer', winter: reqTire === 'winter' },
     mileage: isUsed ? 48000 : 1200,
     isUsed,
+    isAutonomous: Boolean(tpl.isAutonomous),
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     hasHiddenDefect: false,
     defectRevealed: true,
     isBroken: false,
@@ -190,11 +196,12 @@ const PARK_SCOPED_KEYS = [
 export function createCityParkState(cityId, customName = null, { unlockedAtDay = 1, seasonIndex = CONFIG.INITIAL.START_SEASON_INDEX } = {}) {
   const cityCfg = getCityConfigById(cityId);
   const name = (customName && String(customName).trim()) || L(cityCfg.defaultNameRu, cityCfg.defaultNameEn);
+  const starterCar = createCityStarterCar(cityCfg, seasonIndex);
   return {
     id: cityCfg.id,
     name: name.slice(0, 24),
     unlockedAtDay,
-    cars: [createCityStarterCar(cityCfg, seasonIndex)],
+    cars: [starterCar],
     drivers: [],
     landSectors: createInitialLandSectors(),
     buildSlots: createInitialBuildSlots(cityCfg.id),
@@ -220,8 +227,8 @@ export function createCityParkState(cityId, customName = null, { unlockedAtDay =
       skill: CONFIG.INITIAL.PLAYER_DRIVER.skill,
       politeness: CONFIG.INITIAL.PLAYER_DRIVER.politeness,
       speed: CONFIG.INITIAL.PLAYER_DRIVER.speed,
-      assignedCarId: null,
-      isOnLine: false,
+      assignedCarId: starterCar.id,
+      isOnLine: true,
       status: 'idle'
     },
     usedCarMarket: { offers: [], nextRefreshTotalHours: 0 },
@@ -463,6 +470,10 @@ function createInitialStateObject(preserved = {}) {
     loginStreak: preserved.loginStreak ?? 0,
     lastLoginDate: preserved.lastLoginDate ?? null,
     pendingLoginReward: preserved.pendingLoginReward ?? null,
+    freeUpgradeTokens: Math.max(0, Number(preserved.freeUpgradeTokens) || 0),
+    luckySpin: preserved.luckySpin
+      ? { ...preserved.luckySpin }
+      : { nextFreeAtMs: 0, totalSpins: 0, lastSliceId: null },
     prestigePoints: preserved.prestigePoints ?? 0,
     purchases: preserved.purchases
       ? { ...preserved.purchases }
@@ -472,9 +483,9 @@ function createInitialStateObject(preserved = {}) {
       nextCashAdTimestamp: preserved.adBoosts?.nextCashAdTimestamp ?? 0
     },
     settings: preserved.settings
-      ? { ...preserved.settings }
+      ? { ...preserved.settings, lang: 'en' }
       : {
-          lang: 'ru',
+          lang: 'en',
           soundEnabled: true,
           lowGraphics: false,
           orderPopupsEnabled: true,
@@ -506,6 +517,17 @@ function createInitialStateObject(preserved = {}) {
       namingTargetCityId: null,
       tutorialOpen: false,
       tutorialStep: 0,
+      guidedTutorial: {
+        active: false,
+        step: 0,
+        targetCarId: null
+      },
+      dailyRewardsOpen: false,
+      luckySpinOpen: false,
+      luckySpinSpinning: false,
+      greenWaveUntilMs: 0,
+      latestDayReport: null,
+      dailyToastVisibleUntilMs: 0,
       stateMapOpen: false,
       settingsOpen: false,
       leaderboardOpen: false,
@@ -563,19 +585,19 @@ function syncVehicleModelNames(obj, isUsedSuffix = false) {
   if (!obj?.modelKey) return;
   const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === obj.modelKey);
   if (!tpl) return;
-  obj.name = isUsedSuffix ? `${tpl.ru} (б/у)` : tpl.ru;
+  obj.name = isUsedSuffix ? `${tpl.en} (Used)` : tpl.en;
   obj.nameEn = isUsedSuffix ? `${tpl.en} (Used)` : tpl.en;
+  obj.isAutonomous = Boolean(tpl.isAutonomous);
 }
 
 export function getCarDisplayName(car) {
   if (!car) return '';
   const tpl = car.modelKey ? CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey) : null;
   if (tpl) {
-    const base = state.settings.lang === 'en' ? tpl.en : tpl.ru;
-    return car.isUsed ? `${base} ${L('(б/у)', '(Used)')}` : base;
+    const base = tpl.en || tpl.ru;
+    return car.isUsed ? `${base} (Used)` : base;
   }
-  if (state.settings.lang === 'en' && car.nameEn) return car.nameEn;
-  return car.name;
+  return car.nameEn || car.name || '';
 }
 
 export function subscribe(eventName, callback) {
@@ -745,8 +767,11 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     if (!c.ownedTireSets) {
       c.ownedTireSets = { summer: c.tires?.type === 'summer', winter: c.tires?.type === 'winter' };
     }
-    c.tirePenaltyBreakdown = Boolean(c.tirePenaltyBreakdown);
-    c.hardLockRealSec = Math.max(0, Number(c.hardLockRealSec) || 0);
+    c.tirePenaltyBreakdown = false;
+    c.hardLockRealSec = 0;
+    c.nitroUntilMs = Math.max(0, Number(c.nitroUntilMs) || 0);
+    c.nitroCombo = Math.max(0, Number(c.nitroCombo) || 0);
+    c.nitroLastTapMs = Math.max(0, Number(c.nitroLastTapMs) || 0);
     c.accidentBreakdown = Boolean(c.accidentBreakdown);
     c.accidentRepairSec = Math.max(0, Number(c.accidentRepairSec) || 0);
     c.brokenSinceMs = Math.max(0, Number(c.brokenSinceMs) || 0);
@@ -1151,6 +1176,8 @@ export function hydrateStateFromSave(loadedData) {
     },
     lifetimeStats: { ...base.lifetimeStats, ...(loadedData.lifetimeStats || {}) },
     quest: { ...base.quest, ...(loadedData.quest || {}) },
+    freeUpgradeTokens: Math.max(0, Number(loadedData.freeUpgradeTokens) || 0),
+    luckySpin: { ...base.luckySpin, ...(loadedData.luckySpin || {}) },
     purchases: { ...base.purchases, ...(loadedData.purchases || {}) },
     adBoosts: {
       untilTimestamp: Number(loadedData.adBoosts?.untilTimestamp) || 0,
@@ -1179,7 +1206,7 @@ export function hydrateStateFromSave(loadedData) {
 
   bindParkToState(activePark);
 
-  setLang(state.settings.lang || 'ru');
+  setLang('en');
   emitEvent('state_hydrated', state);
   emitEvent('state_changed', { reason: 'hydrate' });
 }

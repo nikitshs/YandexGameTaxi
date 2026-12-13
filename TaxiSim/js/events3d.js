@@ -1,0 +1,203 @@
+// js/events3d.js
+// Timed active street micro-events on the 3D map:
+// - Rewarded Video 3D events: Armored Cash Van ($ bag), Golden Sky Blimp (2x Income 5m)
+// - Instant Free Click micro-events: Lost Cash Briefcase, VIP Curbside Hail, Green Wave (45% speed boost)
+
+import { CONFIG } from './config.js';
+import { getState, adjustMoney, emitEvent, pushFloatingFeedback, setAdRevenueBoost } from './state.js';
+import { getCityFareScale } from './state.js';
+import { formatRubles } from './economy.js';
+import { showRewardedVideoAd, getServerTimestamp, notifyHappyTime } from './sdk.js';
+import { getRewardedCashGrantAmount } from './tasks.js';
+import { playSfx } from './audio.js';
+
+let activeCashVan = null;    // { id, dir, x, z, ttlSec, maxTtlSec }
+let activeSkyBlimp = null;   // { id, dir, x, y, z, ttlSec, maxTtlSec }
+let activeMicroSpot = null;  // { id, kind: 'briefcase'|'vip_hail'|'green_wave', x, z, ttlSec, maxTtlSec, reward }
+
+let nextVanTimerSec = 52;
+let nextBlimpTimerSec = 95;
+let nextMicroTimerSec = 22;
+let evCounter = 1;
+
+export function getActive3DEventsSnapshot() {
+  return {
+    cashVan: activeCashVan ? { ...activeCashVan } : null,
+    skyBlimp: activeSkyBlimp ? { ...activeSkyBlimp } : null,
+    microSpot: activeMicroSpot ? { ...activeMicroSpot } : null
+  };
+}
+
+export function spawnCashVanNow() {
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  activeCashVan = {
+    id: `van_${evCounter++}`,
+    dir,
+    x: dir > 0 ? -56 : 56,
+    z: dir > 0 ? 27.6 : 24.4,
+    ttlSec: 22,
+    maxTtlSec: 22
+  };
+  emitEvent('street_events_changed', getActive3DEventsSnapshot());
+  return activeCashVan;
+}
+
+export function spawnSkyBlimpNow() {
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  activeSkyBlimp = {
+    id: `blimp_${evCounter++}`,
+    dir,
+    x: dir > 0 ? -58 : 58,
+    y: 19,
+    z: -4,
+    ttlSec: 26,
+    maxTtlSec: 26
+  };
+  emitEvent('street_events_changed', getActive3DEventsSnapshot());
+  return activeSkyBlimp;
+}
+
+export function spawnStreetMicroSpotNow(forcedKind = null) {
+  const kinds = ['briefcase', 'vip_hail', 'green_wave'];
+  const kind = forcedKind || kinds[Math.floor(Math.random() * kinds.length)];
+  const spots = [
+    { x: -12.5, z: 20.5 },
+    { x: 12.5, z: 20.5 },
+    { x: -28.0, z: 20.8 },
+    { x: 28.0, z: 20.8 },
+    { x: -16.0, z: 12.8 },
+    { x: 16.0, z: 12.8 }
+  ];
+  const pt = spots[Math.floor(Math.random() * spots.length)];
+  const fareScale = getCityFareScale();
+  const baseReward = Math.max(90, Math.round((135 + Math.random() * 90) * fareScale));
+  activeMicroSpot = {
+    id: `micro_${evCounter++}`,
+    kind,
+    x: pt.x,
+    z: pt.z,
+    ttlSec: kind === 'green_wave' ? 14 : 13,
+    maxTtlSec: kind === 'green_wave' ? 14 : 13,
+    reward: kind === 'vip_hail' ? Math.round(baseReward * 1.45) : baseReward
+  };
+  playSfx('order_new');
+  emitEvent('street_events_changed', getActive3DEventsSnapshot());
+  return activeMicroSpot;
+}
+
+export function tickStreetEvents(dtSec) {
+  const st = getState();
+  if (st.runtime.isPaused || st.runtime.mainMenuOpen || st.runtime.guidedTutorial?.active) return;
+
+  if (activeCashVan) {
+    activeCashVan.ttlSec -= dtSec;
+    activeCashVan.x += activeCashVan.dir * (112 / activeCashVan.maxTtlSec) * dtSec;
+    if (activeCashVan.ttlSec <= 0) {
+      activeCashVan = null;
+      emitEvent('street_events_changed', getActive3DEventsSnapshot());
+    }
+  } else {
+    nextVanTimerSec -= dtSec;
+    if (nextVanTimerSec <= 0) {
+      nextVanTimerSec = 88 + Math.random() * 25;
+      spawnCashVanNow();
+    }
+  }
+
+  if (activeSkyBlimp) {
+    activeSkyBlimp.ttlSec -= dtSec;
+    activeSkyBlimp.x += activeSkyBlimp.dir * (116 / activeSkyBlimp.maxTtlSec) * dtSec;
+    if (activeSkyBlimp.ttlSec <= 0) {
+      activeSkyBlimp = null;
+      emitEvent('street_events_changed', getActive3DEventsSnapshot());
+    }
+  } else {
+    nextBlimpTimerSec -= dtSec;
+    if (nextBlimpTimerSec <= 0) {
+      nextBlimpTimerSec = 135 + Math.random() * 35;
+      spawnSkyBlimpNow();
+    }
+  }
+
+  if (activeMicroSpot) {
+    activeMicroSpot.ttlSec -= dtSec;
+    if (activeMicroSpot.ttlSec <= 0) {
+      activeMicroSpot = null;
+      emitEvent('street_events_changed', getActive3DEventsSnapshot());
+    }
+  } else {
+    nextMicroTimerSec -= dtSec;
+    if (nextMicroTimerSec <= 0) {
+      nextMicroTimerSec = 26 + Math.random() * 14;
+      spawnStreetMicroSpotNow();
+    }
+  }
+}
+
+export async function claimCashVanReward() {
+  if (!activeCashVan) return { ok: false, reason: 'Cash Van already left!' };
+  const amount = Math.round(getRewardedCashGrantAmount() * 1.35);
+  const res = await showRewardedVideoAd();
+  if (!res.rewarded) return { ok: false, reason: res.reason };
+
+  activeCashVan = null;
+  adjustMoney(amount, 'bonus', { reason: 'armored_cash_van' });
+  playSfx('cash');
+  notifyHappyTime();
+  pushFloatingFeedback({
+    text: `Armored Cash Van: +${formatRubles(amount)}!`,
+    color: '#4ade80'
+  });
+  emitEvent('street_events_changed', getActive3DEventsSnapshot());
+  emitEvent('juice_celebrate', { kind: 'cash', label: `+${formatRubles(amount)}` });
+  return { ok: true, amount };
+}
+
+export async function claimSkyBlimpReward() {
+  if (!activeSkyBlimp) return { ok: false, reason: 'Golden Blimp flew away!' };
+  const res = await showRewardedVideoAd();
+  if (!res.rewarded) return { ok: false, reason: res.reason };
+
+  activeSkyBlimp = null;
+  const now = getServerTimestamp();
+  const baseTime = Math.max(now, getState().adBoosts.untilTimestamp || 0);
+  setAdRevenueBoost(baseTime + (CONFIG.PROGRESSION.REWARDED_AD.REVENUE_BOOST_DURATION_MS || 300000));
+  playSfx('fanfare');
+  notifyHappyTime();
+  pushFloatingFeedback({
+    text: '2× Income Boost Active (5 min)!',
+    color: '#fbbf24'
+  });
+  emitEvent('street_events_changed', getActive3DEventsSnapshot());
+  emitEvent('juice_celebrate', { kind: 'confetti', label: '2× BOOST!' });
+  return { ok: true };
+}
+
+export function claimStreetMicroSpot(screenPos = null) {
+  if (!activeMicroSpot) return { ok: false };
+  const ev = activeMicroSpot;
+  activeMicroSpot = null;
+
+  if (ev.kind === 'green_wave') {
+    const st = getState();
+    st.runtime.greenWaveUntilMs = Date.now() + 20000;
+    playSfx('nitro');
+    pushFloatingFeedback({
+      text: 'GREEN WAVE! +45% Fleet Speed (20s)!',
+      color: '#4ade80'
+    });
+    emitEvent('juice_celebrate', { kind: 'coins', screenPos, label: 'GREEN WAVE!' });
+    emitEvent('street_events_changed', getActive3DEventsSnapshot());
+    return { ok: true, kind: ev.kind };
+  }
+
+  adjustMoney(ev.reward, 'bonus', { reason: `micro_${ev.kind}` });
+  playSfx('cash');
+  pushFloatingFeedback({
+    text: `${ev.kind === 'vip_hail' ? 'VIP Hail Bonus' : 'Found Cash Case'}: +${formatRubles(ev.reward)}!`,
+    color: '#4ade80'
+  });
+  emitEvent('juice_celebrate', { kind: 'coins', screenPos, label: `+${formatRubles(ev.reward)}` });
+  emitEvent('street_events_changed', getActive3DEventsSnapshot());
+  return { ok: true, kind: ev.kind, reward: ev.reward };
+}

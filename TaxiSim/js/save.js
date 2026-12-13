@@ -91,6 +91,8 @@ function buildRawSaveObject(state = getState()) {
     loginStreak: state.loginStreak,
     lastLoginDate: state.lastLoginDate,
     pendingLoginReward: state.pendingLoginReward,
+    freeUpgradeTokens: state.freeUpgradeTokens || 0,
+    luckySpin: state.luckySpin || { nextFreeAtMs: 0, totalSpins: 0, lastSliceId: null },
     prestigePoints: state.prestigePoints,
     purchases: state.purchases,
     adBoosts: {
@@ -110,7 +112,7 @@ export function serializeState(state = getState()) {
 export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const ver = Number(raw.version) || 1;
-  if (ver < 3) {
+  if (ver < CONFIG.SAVE_VERSION) {
     return null;
   }
 
@@ -214,10 +216,12 @@ export function evaluateCalendarLoginOnBoot() {
 
   const rewardTable = CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS;
   const scaleDayIndex = Math.min(nextStreak, rewardTable.length) - 1;
+  const nextDayEntry = CONFIG.DAILY_REWARDS[(scaleDayIndex) % CONFIG.DAILY_REWARDS.length] || CONFIG.DAILY_REWARDS[0];
   setLoginStreakState(nextStreak, todayStr, {
     streak: nextStreak,
     scaleDay: scaleDayIndex + 1,
-    amount: rewardTable[scaleDayIndex]
+    amount: nextDayEntry.amount || nextDayEntry.cashBonus || nextDayEntry.cashFallback || rewardTable[scaleDayIndex],
+    rewardConfig: nextDayEntry
   });
 }
 
