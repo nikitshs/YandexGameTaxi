@@ -480,6 +480,17 @@ function addBuildingSiteGrounds(g, slotCfg, opts = {}) {
   const trimColor = opts.trimColor || '#64748b';
   const flowerHex = opts.industrial ? null : (opts.flowerHex || '#f472b6');
 
+  if (opts.driveInGarage) {
+    // Clean drive-in service apron with no curbs, bollards, or shrubs in the garage bay path
+    addBox(g, 9.4, 0.1, 6.2, padColor, 0, 0, -0.45, { castShadow: false });
+    addBox(g, 9.56, 0.07, 6.36, trimColor, 0, 0, -0.45, { castShadow: false });
+    addBox(g, 8.8, 0.078, 2.7, '#1b1f26', 0, 0.008, 3.45, { castShadow: false });
+    addBuildingLampPost(g, 4.45, 0.1, 2.65, opts.glowHex || '#f97316');
+    addBox(g, 0.42, 0.62, 0.75, '#94a3b8', 4.75, 0.35, -1.25);
+    addBox(g, 0.08, 0.42, 0.42, '#334155', 4.95, 0.45, -1.25, { castShadow: false });
+    return;
+  }
+
   // Замощённая площадка и тротуарный бордюр по периметру
   addBox(g, 7.2, 0.1, 5.7, padColor, 0, 0, 0, { castShadow: false });
   addBox(g, 7.36, 0.07, 5.86, trimColor, 0, 0, 0, { castShadow: false });
@@ -777,7 +788,7 @@ const BUILDING_SITE_THEMES = Object.freeze({
   roadside_market: { glowHex: '#fb7185', flowerHex: '#fb7185' },
   car_showroom: { glowHex: '#38bdf8', flowerHex: '#38bdf8' },
   logistics_depot: { glowHex: '#ffb800', industrial: true },
-  tire_center: { glowHex: '#f97316', industrial: true },
+  tire_center: { glowHex: '#f97316', industrial: true, skipPlanters: true, driveInGarage: true },
   training_academy: { glowHex: '#38bdf8', flowerHex: '#38bdf8' },
   park_hq: { glowHex: '#fde047', flowerHex: '#fbbf24' },
   med_station: { glowHex: '#f8fafc', flowerHex: '#ef4444' },
@@ -809,8 +820,8 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   const title = L(cfg.ru, cfg.en);
   const sub = `Level ${level}/${cfg.maxLevel}`;
   const isInflatable = zoneId.startsWith('inflatable_');
-  const w = zoneId === 'roadside_fuel' ? 16.8 : isInflatable ? 2.6 : 7.2;
-  const d = zoneId === 'roadside_fuel' ? 11.4 : isInflatable ? 2.6 : 5.7;
+  const w = zoneId === 'roadside_fuel' ? 16.8 : isInflatable ? 2.6 : zoneId === 'tire_center' ? 9.4 : 7.2;
+  const d = zoneId === 'roadside_fuel' ? 11.4 : isInflatable ? 2.6 : zoneId === 'tire_center' ? 6.2 : 5.7;
 
   // Живая благоустроенная территория: парковка, подъезд к дороге, фонари, клумбы, скамейка и техблок
   if (zoneId !== 'roadside_fuel' && !isInflatable) {
@@ -1092,44 +1103,43 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
     }
 
     case 'tire_center': {
-      // Hollow drive-in Tire Pitstop with roll-up bay doors, lit interior & separate staff side entrance
-      const bayCenters = level >= 3 ? [-2.25, 0, 2.25] : level === 2 ? [-1.35, 1.35] : [0];
-      const shellW = level >= 3 ? 7.4 : level === 2 ? 6.0 : 4.4;
-      const doorW = level >= 3 ? 1.85 : level === 2 ? 2.15 : 2.55;
-      const shellD = 4.6;
-      const shellZc = -0.35;
-      const doorZ = 1.80;
-      const doorH = 2.23;
+      // Hollow drive-in Tire Pitstop with roll-up bay doors, clear interior front walkway & staff side entrance
+      const bayCenters = level >= 3 ? [-2.65, 0, 2.65] : level === 2 ? [-1.75, 1.75] : [0];
+      const shellW = level >= 3 ? 9.0 : level === 2 ? 7.4 : 5.4;
+      const doorW = level >= 3 ? 2.10 : level === 2 ? 2.40 : 2.80;
+      const shellD = 5.4;
+      const shellZc = -0.65;
+      const doorZ = 2.05;
+      const doorH = 2.25;
       const doorTopY = 0.10 + doorH;
 
       // Bay interior concrete pad & painted guides
       addBox(g, shellW - 0.24, 0.08, shellD - 0.24, '#161b24', 0, 0.08, shellZc, { castShadow: false });
       for (const bx of bayCenters) {
-        addBox(g, doorW * 0.72, 0.09, 2.8, '#1f2937', bx, 0.08, -0.35, { castShadow: false });
-        addBox(g, 1.1, 0.06, 0.14, '#fef08a', bx, 2.91, 0.15, { castShadow: false });
+        addBox(g, doorW * 0.72, 0.09, 3.0, '#1f2937', bx, 0.08, -0.75, { castShadow: false });
+        addBox(g, 1.1, 0.06, 0.14, '#fef08a', bx, 2.91, -0.15, { castShadow: false });
       }
       // Back & right walls
-      addBox(g, shellW, 2.95, 0.28, '#262b34', 0, 0.10, -2.51);
+      addBox(g, shellW, 2.95, 0.28, '#262b34', 0, 0.10, -3.21);
       addBox(g, 0.28, 2.95, shellD, '#262b34', shellW * 0.5 - 0.14, 0.10, shellZc);
 
-      // Left wall with separate pedestrian staff doorway (gap at z = -0.55 .. +0.95)
+      // Left wall with dedicated pedestrian staff doorway (gap at z = +0.52 .. +1.95)
       const leftX = -shellW * 0.5 + 0.14;
-      addBox(g, 0.28, 2.95, 2.10, '#262b34', leftX, 0.10, -1.60);
-      addBox(g, 0.28, 2.95, 1.00, '#262b34', leftX, 0.10, 1.45);
-      addBox(g, 0.28, 0.78, 1.50, '#262b34', leftX, 2.27, 0.20);
-      addBox(g, 0.34, 2.15, 0.12, '#0f172a', leftX, 0.10, -0.52);
-      addBox(g, 0.34, 2.15, 0.12, '#0f172a', leftX, 0.10, 0.92);
-      addBox(g, 0.58, 0.08, 1.35, '#475569', leftX - 0.32, 0.08, 0.20, { castShadow: false });
-      addBox(g, 0.68, 0.14, 1.65, '#f97316', leftX - 0.38, 2.20, 0.20);
-      addBox(g, 0.14, 0.14, 0.14, '#10b981', leftX - 0.18, 2.38, 0.20, { castShadow: false });
+      addBox(g, 0.28, 2.95, 3.70, '#262b34', leftX, 0.10, -1.35);
+      addBox(g, 0.28, 0.78, 1.55, '#262b34', leftX, 2.27, 1.28);
+      addBox(g, 0.34, 2.15, 0.12, '#0f172a', leftX, 0.10, 0.54);
+      addBox(g, 0.34, 2.15, 0.12, '#0f172a', leftX, 0.10, 1.92);
+      addBox(g, 0.58, 0.08, 1.35, '#475569', leftX - 0.32, 0.08, 1.25, { castShadow: false });
+      addBox(g, 0.68, 0.14, 1.65, '#f97316', leftX - 0.38, 2.20, 1.25);
+      addBox(g, 0.14, 0.14, 0.14, '#10b981', leftX - 0.18, 2.38, 1.25, { castShadow: false });
 
-      // Front lintel, corner piers & bay dividers
+      // Front lintel, corner piers & rear bay dividers (leaving front interior corridor open)
       addBox(g, shellW, 0.72, 0.34, '#262b34', 0, doorTopY, doorZ);
       addBox(g, 0.42, doorH, 0.34, '#334155', -shellW * 0.5 + 0.21, 0.10, doorZ);
       addBox(g, 0.42, doorH, 0.34, '#334155', shellW * 0.5 - 0.21, 0.10, doorZ);
       for (let i = 0; i < bayCenters.length - 1; i += 1) {
         const divX = (bayCenters[i] + bayCenters[i + 1]) * 0.5;
-        addBox(g, 0.34, doorH, 2.1, '#1e2430', divX, 0.10, -1.45);
+        addBox(g, 0.34, doorH, 1.9, '#1e2430', divX, 0.10, -2.12);
         addBox(g, 0.34, doorH, 0.34, '#334155', divX, 0.10, doorZ);
       }
 
@@ -1160,21 +1170,21 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, shellW + 0.42, 0.14, shellD + 0.42, '#f97316', 0, 3.29, shellZc);
       const roofWheel = new THREE.Mesh(SHARED_GEOS.UNIT_TORUS_TIRE, getLambertMat('#111827'));
       roofWheel.scale.set(2.1, 2.1, 2.1);
-      roofWheel.position.set(shellW * 0.28, 3.92, -0.2);
+      roofWheel.position.set(shellW * 0.28, 3.92, -0.4);
       roofWheel.castShadow = true;
       g.add(roofWheel);
       const hub = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#f97316'));
       hub.scale.set(0.32, 0.35, 0.32);
       hub.rotation.x = Math.PI / 2;
-      hub.position.set(shellW * 0.28, 3.92, -0.2);
+      hub.position.set(shellW * 0.28, 3.92, -0.4);
       g.add(hub);
       for (let t = 0; t < level + 1; t += 1) {
         const wheel = new THREE.Mesh(SHARED_GEOS.UNIT_TORUS_TIRE, getLambertMat('#0b0d11'));
-        wheel.position.set(shellW * 0.5 + 0.42, 0.32 + t * 0.28, 0.9);
+        wheel.position.set(shellW * 0.5 + 0.42, 0.32 + t * 0.28, -0.9);
         wheel.rotation.x = Math.PI / 2;
         g.add(wheel);
       }
-      addSignBoard(g, 'TIRE PITSTOP', Math.min(5.8, shellW - 0.4), 0.62, '#14161b', '#f97316', 0, 3.62, doorZ + 0.16, 0, ctx);
+      addSignBoard(g, 'TIRE PITSTOP', Math.min(6.4, shellW - 0.4), 0.62, '#14161b', '#f97316', 0, 3.62, doorZ + 0.16, 0, ctx);
       break;
     }
 
@@ -1924,41 +1934,50 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     addArchitecturalBlock(wsGrp, 3.0, 2.5, 3.6, '#262b36', '#ffb800', '#38bdf8', 21.4, 0.1, -11.0, { windowsFront: true, useCityWall: true });
     addSignBoard(wsGrp, 'AUTO SHOP', 4.2, 0.62, '#14161b', '#ffb800', 17.2, 3.45, -10.3, 0, ctx);
   } else {
-    // Hollow 2-bay drive-in garage with animated roll-up doors, lit ceiling strips & separate staff side entrance
+    // Hollow 2-bay drive-in garage with animated roll-up doors, lit ceiling strips & separate courtyard-facing staff door
+    const doorOnRight = (cityCfg?.layout?.core?.workshop?.x ?? 18.5) < 0;
     const wsFloor = '#161b24';
     const wsWall = activeBuildPalette.wall || '#222834';
-    const wsDoorZ = -8.25;
+    const wsDoorZ = -8.05;
     const wsDoorH = 2.52;
     const wsDoorTopY = 0.10 + wsDoorH;
 
-    addBox(wsGrp, 9.0, 0.08, 5.8, wsFloor, 18.5, 0.08, -11.2, { castShadow: false });
+    addBox(wsGrp, 9.0, 0.08, 6.0, wsFloor, 18.5, 0.08, -11.1, { castShadow: false });
     addBox(wsGrp, 9.2, 3.42, 0.34, wsWall, 18.5, 0.10, -14.03);
-    addBox(wsGrp, 0.34, 3.42, 6.0, wsWall, 22.93, 0.10, -11.2);
     addBox(wsGrp, 0.46, 3.42, 3.2, '#1e2430', 18.45, 0.10, -12.45);
     addBox(wsGrp, 0.46, wsDoorH, 0.38, activeBuildPalette.trim, 18.45, 0.10, wsDoorZ);
 
-    // Left wall with dedicated pedestrian staff entrance (z = -9.70)
-    addBox(wsGrp, 0.34, 3.42, 3.75, wsWall, 14.07, 0.10, -12.325);
-    addBox(wsGrp, 0.34, 3.42, 0.75, wsWall, 14.07, 0.10, -8.575);
-    addBox(wsGrp, 0.34, 1.18, 1.50, wsWall, 14.07, 2.34, -9.70);
-    addBox(wsGrp, 0.40, 2.22, 0.14, '#0f172a', 14.07, 0.10, -10.42);
-    addBox(wsGrp, 0.40, 2.22, 0.14, '#0f172a', 14.07, 0.10, -8.98);
-    addBox(wsGrp, 0.62, 0.08, 1.45, '#475569', 13.62, 0.08, -9.70, { castShadow: false });
-    addBox(wsGrp, 0.72, 0.14, 1.72, '#ffb800', 13.55, 2.36, -9.70);
-    addBox(wsGrp, 0.16, 0.16, 0.16, '#10b981', 13.80, 2.54, -9.70, { castShadow: false });
+    const doorWallX = doorOnRight ? 22.93 : 14.07;
+    const solidWallX = doorOnRight ? 14.07 : 22.93;
+    const stepX = doorOnRight ? 23.38 : 13.62;
+    const awningX = doorOnRight ? 23.45 : 13.55;
+    const beaconX = doorOnRight ? 23.20 : 13.80;
+
+    // Solid outer side wall
+    addBox(wsGrp, 0.34, 3.42, 6.1, wsWall, solidWallX, 0.10, -11.1);
+
+    // Courtyard-facing wall with dedicated pedestrian staff entrance (z = -9.70)
+    addBox(wsGrp, 0.34, 3.42, 3.75, wsWall, doorWallX, 0.10, -12.325);
+    addBox(wsGrp, 0.34, 3.42, 0.90, wsWall, doorWallX, 0.10, -8.50);
+    addBox(wsGrp, 0.34, 1.18, 1.50, wsWall, doorWallX, 2.34, -9.70);
+    addBox(wsGrp, 0.40, 2.22, 0.14, '#0f172a', doorWallX, 0.10, -10.42);
+    addBox(wsGrp, 0.40, 2.22, 0.14, '#0f172a', doorWallX, 0.10, -8.98);
+    addBox(wsGrp, 0.62, 0.08, 1.45, '#475569', stepX, 0.08, -9.70, { castShadow: false });
+    addBox(wsGrp, 0.72, 0.14, 1.72, '#ffb800', awningX, 2.36, -9.70);
+    addBox(wsGrp, 0.16, 0.16, 0.16, '#10b981', beaconX, 2.54, -9.70, { castShadow: false });
 
     // Front corner piers, lintel, roof & ceiling bay lights
     addBox(wsGrp, 0.56, wsDoorH, 0.38, activeBuildPalette.trim, 14.28, 0.10, wsDoorZ);
     addBox(wsGrp, 0.56, wsDoorH, 0.38, activeBuildPalette.trim, 22.72, 0.10, wsDoorZ);
     addBox(wsGrp, 9.2, 0.90, 0.38, wsWall, 18.5, wsDoorTopY, wsDoorZ);
-    addBox(wsGrp, 9.5, 0.34, 6.3, activeBuildPalette.roof, 18.5, 3.52, -11.2);
-    addBox(wsGrp, 9.56, 0.14, 6.36, '#ffb800', 18.5, 3.86, -11.2);
+    addBox(wsGrp, 9.5, 0.34, 6.4, activeBuildPalette.roof, 18.5, 3.52, -11.1);
+    addBox(wsGrp, 9.56, 0.14, 6.46, '#ffb800', 18.5, 3.86, -11.1);
 
     const bayXs = [16.5, 20.4];
     for (let bIdx = 0; bIdx < bayXs.length; bIdx += 1) {
       const bx = bayXs[bIdx];
-      addBox(wsGrp, 1.7, 0.08, 0.22, '#fde68a', bx, 3.40, -10.5, { castShadow: false });
-      addBox(wsGrp, 2.4, 0.09, 3.6, '#1e293b', bx, 0.08, -10.4, { castShadow: false });
+      addBox(wsGrp, 1.7, 0.08, 0.22, '#fde68a', bx, 3.40, -10.8, { castShadow: false });
+      addBox(wsGrp, 2.4, 0.09, 3.6, '#1e293b', bx, 0.08, -10.6, { castShadow: false });
       const doorPivot = new THREE.Group();
       doorPivot.position.set(bx, wsDoorTopY, wsDoorZ);
       addBox(doorPivot, 3.10, wsDoorH, 0.14, '#334155', 0, -wsDoorH, 0, { castShadow: false });
@@ -1978,7 +1997,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     if (wsLvl >= 3) {
       addArchitecturalBlock(wsGrp, 4.4, 2.1, 4.2, '#1f2430', '#ffb800', '#38bdf8', 18.5, 3.98, -11.6, { windowsFront: true, useCityWall: true });
     }
-    addSignBoard(wsGrp, 'FLEET TECH CENTER', 7.4, 0.68, '#14161b', '#ffb800', 18.5, wsLvl >= 3 ? 6.45 : 4.25, -8.0, 0, ctx);
+    addSignBoard(wsGrp, 'FLEET TECH CENTER', 7.4, 0.68, '#14161b', '#ffb800', 18.5, wsLvl >= 3 ? 6.45 : 4.25, -7.8, 0, ctx);
   }
   if (state.zones.workshop?.isBroken) {
     addBox(wsGrp, 0.7, 0.8, 0.7, '#ef4444', 16.5, 0.12, -6.8);

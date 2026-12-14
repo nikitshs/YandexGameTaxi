@@ -1070,6 +1070,9 @@ export const CONFIG = Object.freeze({
       descEn: 'Cuts ticket risk by −60% on shift & auto-settles traffic tickets.',
       costs: [480, 1100, 2400, 5000, 9800],
       hourlyWage: 11,
+      fineChanceMult: 0.40,
+      autoSettleChanceByLevel: [0, 0.45, 0.55, 0.65, 0.72, 0.80],
+      fineDiscountByLevel: [0, 0.05, 0.10, 0.15, 0.20, 0.25],
       autoSettleMaxSeverityByLevel: [0, 1, 2, 2, 3, 3],
       fineReductionRatio: 0.60
     }

@@ -234,67 +234,71 @@ function gameLoop(nowMs) {
     window.requestAnimationFrame(gameLoop);
     return;
   }
-  if (!lastFrameTimestamp) lastFrameTimestamp = nowMs;
+  try {
+    if (!lastFrameTimestamp) lastFrameTimestamp = nowMs;
 
-  let rawDeltaMs = nowMs - lastFrameTimestamp;
-  lastFrameTimestamp = nowMs;
+    let rawDeltaMs = nowMs - lastFrameTimestamp;
+    lastFrameTimestamp = nowMs;
 
-  if (rawDeltaMs > CONFIG.SIMULATION.MAX_FRAME_DT_MS) rawDeltaMs = CONFIG.SIMULATION.MAX_FRAME_DT_MS;
-  if (rawDeltaMs < 0) rawDeltaMs = 0;
+    if (rawDeltaMs > CONFIG.SIMULATION.MAX_FRAME_DT_MS) rawDeltaMs = CONFIG.SIMULATION.MAX_FRAME_DT_MS;
+    if (rawDeltaMs < 0) rawDeltaMs = 0;
 
-  const realDtSec = rawDeltaMs / 1000;
-  const state = getState();
+    const realDtSec = rawDeltaMs / 1000;
+    const state = getState();
 
-  if (!state.runtime.isPaused) {
-    const speedMult = state.runtime.simSpeed || 1;
-    accumulatorMs += rawDeltaMs * speedMult;
+    if (!state.runtime.isPaused) {
+      const speedMult = state.runtime.simSpeed || 1;
+      accumulatorMs += rawDeltaMs * speedMult;
 
-    let steps = 0;
-    let totalGameHoursThisFrame = 0;
-    let hitMidnight = false;
+      let steps = 0;
+      let totalGameHoursThisFrame = 0;
+      let hitMidnight = false;
 
-    while (
-      accumulatorMs >= CONFIG.SIMULATION.FIXED_DT_MS &&
-      steps < CONFIG.SIMULATION.MAX_STEPS_PER_FRAME
-    ) {
-      const realStep = CONFIG.SIMULATION.FIXED_DT_SEC / speedMult;
-      const stepRes = stepFixedSimulation(CONFIG.SIMULATION.FIXED_DT_SEC, realStep);
-      totalGameHoursThisFrame += stepRes.dtGameHours;
-      accumulatorMs -= CONFIG.SIMULATION.FIXED_DT_MS;
-      steps += 1;
-      if (stepRes.crossedMidnights > 0 || getState().runtime.isPaused) {
-        hitMidnight = true;
-        break;
+      while (
+        accumulatorMs >= CONFIG.SIMULATION.FIXED_DT_MS &&
+        steps < CONFIG.SIMULATION.MAX_STEPS_PER_FRAME
+      ) {
+        const realStep = CONFIG.SIMULATION.FIXED_DT_SEC / speedMult;
+        const stepRes = stepFixedSimulation(CONFIG.SIMULATION.FIXED_DT_SEC, realStep);
+        totalGameHoursThisFrame += stepRes.dtGameHours;
+        accumulatorMs -= CONFIG.SIMULATION.FIXED_DT_MS;
+        steps += 1;
+        if (stepRes.crossedMidnights > 0 || getState().runtime.isPaused) {
+          hitMidnight = true;
+          break;
+        }
       }
-    }
-    if (steps >= CONFIG.SIMULATION.MAX_STEPS_PER_FRAME || hitMidnight) {
+      if (steps >= CONFIG.SIMULATION.MAX_STEPS_PER_FRAME || hitMidnight) {
+        accumulatorMs = 0;
+      }
+
+      if (!getState().runtime.isPaused) {
+        forEachUnlockedPark(() => {
+          tickZoneConstructionsRealTime(realDtSec);
+        });
+        tickDirectorControl(realDtSec, totalGameHoursThisFrame);
+      }
+
+      tickEconomyBanner(realDtSec);
+      tickStreetEvents(realDtSec);
+      tickFloatingFeedbacks(realDtSec * speedMult);
+      autosaveTimerSec += realDtSec;
+      if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
+        autosaveTimerSec = 0;
+        saveGame({ flushCloud: false });
+      }
+    } else {
       accumulatorMs = 0;
     }
 
-    if (!getState().runtime.isPaused) {
-      forEachUnlockedPark(() => {
-        tickZoneConstructionsRealTime(realDtSec);
-      });
-      tickDirectorControl(realDtSec, totalGameHoursThisFrame);
-    }
-
-    tickEconomyBanner(realDtSec);
-    tickStreetEvents(realDtSec);
-    tickFloatingFeedbacks(realDtSec * speedMult);
-    autosaveTimerSec += realDtSec;
-    if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
-      autosaveTimerSec = 0;
-      saveGame({ flushCloud: false });
-    }
-  } else {
-    accumulatorMs = 0;
+    tickMiniGames(realDtSec);
+    renderTerritoryFrame(realDtSec);
+    tickUi(realDtSec);
+  } catch (err) {
+    console.error('gameLoop error:', err);
+  } finally {
+    window.requestAnimationFrame(gameLoop);
   }
-
-  tickMiniGames(realDtSec);
-  renderTerritoryFrame(realDtSec);
-  tickUi(realDtSec);
-
-  window.requestAnimationFrame(gameLoop);
 }
 
 async function bootstrapGame() {

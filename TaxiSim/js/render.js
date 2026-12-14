@@ -351,7 +351,7 @@ const PARKING_BAYS = [
   { x: 9.8, z: -0.3, yaw: Math.PI }
 ];
 
-function getParkingBaysForCity(cityCfg = getCurrentCityConfig()) {
+export function getParkingBaysForCity(cityCfg = getCurrentCityConfig()) {
   const id = cityCfg?.id || '';
   if (cachedParkingBaysCityId === id && cachedParkingBays.length > 0) {
     return cachedParkingBays;
@@ -398,7 +398,7 @@ function getBrokenQueueSpotMap(state, cityCfg) {
   return map;
 }
 
-function getServiceBaySpots(zoneId) {
+export function getServiceBaySpots(zoneId) {
   const cityCfg = getCurrentCityConfig();
   if (zoneId === 'tire_center') {
     const slotId = getState().zones.tire_center?.slotId;
@@ -408,9 +408,9 @@ function getServiceBaySpots(zoneId) {
       const yaw = slotCfg.yaw || 0;
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
-      const lxArr = tcLvl >= 3 ? [-2.25, 0, 2.25] : tcLvl === 2 ? [-1.35, 1.35] : [0];
-      const fwdZ = 0.55;
-      const approachZ = 4.7;
+      const lxArr = tcLvl >= 3 ? [-2.65, 0, 2.65] : tcLvl === 2 ? [-1.75, 1.75] : [0];
+      const fwdZ = -0.75;
+      const approachZ = 5.4;
       return lxArr.map((lx) => ({
         x: slotCfg.x + lx * cosY + fwdZ * sinY,
         z: slotCfg.z - lx * sinY + fwdZ * cosY,
@@ -423,27 +423,27 @@ function getServiceBaySpots(zoneId) {
   const d = getCoreDelta(zoneId, cityCfg);
   if (zoneId === 'fuel_station') {
     return [
-      { x: -18.2 + d.dx, z: -3.6 + d.dz, yaw: Math.PI },
-      { x: -14.9 + d.dx, z: -3.6 + d.dz, yaw: Math.PI },
-      { x: -19.8 + d.dx, z: -7.8 + d.dz, yaw: Math.PI }
+      { x: -18.2 + d.dx, z: -3.6 + d.dz, yaw: Math.PI, approachX: -18.2 + d.dx, approachZ: -0.2 + d.dz },
+      { x: -14.9 + d.dx, z: -3.6 + d.dz, yaw: Math.PI, approachX: -14.9 + d.dx, approachZ: -0.2 + d.dz },
+      { x: -19.8 + d.dx, z: -7.8 + d.dz, yaw: Math.PI, approachX: (d.dx > 20 ? -24.5 : -14.4) + d.dx, approachZ: -7.8 + d.dz }
     ];
   }
   if (zoneId === 'car_wash') {
     return [
-      { x: 18.1 + d.dx, z: 1.0 + d.dz, yaw: Math.PI },
-      { x: 21.5 + d.dx, z: 1.0 + d.dz, yaw: Math.PI }
+      { x: 18.1 + d.dx, z: 1.0 + d.dz, yaw: Math.PI, approachX: 18.1 + d.dx, approachZ: 5.0 + d.dz },
+      { x: 21.5 + d.dx, z: 1.0 + d.dz, yaw: Math.PI, approachX: 21.5 + d.dx, approachZ: 5.0 + d.dz }
     ];
   }
   const wsLvl = getZoneLevel('workshop');
   if (wsLvl <= 1) {
     return [
-      { x: 17.2 + d.dx, z: -10.5 + d.dz, yaw: 0 },
-      { x: 17.2 + d.dx, z: -6.8 + d.dz, yaw: 0 }
+      { x: 17.2 + d.dx, z: -10.5 + d.dz, yaw: 0, approachX: 17.2 + d.dx, approachZ: -6.2 + d.dz },
+      { x: 17.2 + d.dx, z: -6.8 + d.dz, yaw: 0, approachX: 17.2 + d.dx, approachZ: -4.2 + d.dz }
     ];
   }
   return [
-    { x: 16.5 + d.dx, z: -9.85 + d.dz, yaw: 0, approachX: 16.5 + d.dx, approachZ: -5.4 + d.dz },
-    { x: 20.4 + d.dx, z: -9.85 + d.dz, yaw: 0, approachX: 20.4 + d.dx, approachZ: -5.4 + d.dz }
+    { x: 16.5 + d.dx, z: -10.55 + d.dz, yaw: 0, approachX: 16.5 + d.dx, approachZ: -5.4 + d.dz },
+    { x: 20.4 + d.dx, z: -10.55 + d.dz, yaw: 0, approachX: 20.4 + d.dx, approachZ: -5.4 + d.dz }
   ];
 }
 
@@ -808,7 +808,7 @@ export function getRestAreaSlots(state = getState(), cityCfg = getCurrentCityCon
   return [17.6, 18.9, 20.2, 21.5, 22.8].map((x) => ({ x, z: 11.45, yaw: 0 }));
 }
 
-function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfig()) {
+export function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfig()) {
   const obsKey = `${cityCfg?.id || ''}|${zonesSignature}`;
   if (obsKey === cachedObstaclesKey && cachedObstacles.length > 0) {
     return cachedObstacles;
@@ -821,12 +821,31 @@ function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfi
   const wash = lay.core.car_wash;
   const shop = lay.core.workshop;
   const fuel = lay.core.fuel_station;
-  if (wash) list.push({ zoneId: 'car_wash', minX: wash.x - 3.6, maxX: wash.x + 3.6, minZ: wash.z - 2.6, maxZ: wash.z + 2.6 });
-  if (shop) list.push({ zoneId: 'workshop', minX: shop.x - 4.0, maxX: shop.x + 4.0, minZ: shop.z - 2.8, maxZ: shop.z + 2.8 });
+  if (wash) {
+    const dWash = getCoreDelta('car_wash', cityCfg);
+    const washLvl = Math.max(1, parkZones.car_wash?.level || 1);
+    const minX = (washLvl === 1 ? 16.0 : washLvl >= 3 ? 19.8 - 3.9 : 18.1 - 2.3) + dWash.dx;
+    const maxX = (washLvl === 1 ? 23.1 : washLvl >= 3 ? 19.8 + 3.9 : 18.1 + 2.3) + dWash.dx;
+    const minZ = (washLvl === 1 ? -0.8 : -2.2) + dWash.dz;
+    const maxZ = (washLvl === 1 ? 2.8 : 4.2) + dWash.dz;
+    list.push({ zoneId: 'car_wash', minX, maxX, minZ, maxZ });
+  }
+  if (shop) {
+    const dWs = getCoreDelta('workshop', cityCfg);
+    list.push({
+      zoneId: 'workshop',
+      minX: 13.9 + dWs.dx,
+      maxX: 23.1 + dWs.dx,
+      minZ: -14.2 + dWs.dz,
+      maxZ: -8.0 + dWs.dz
+    });
+  }
   if (fuel) {
-    // Операторская будка АЗС
-    const boothX = fuel.x + (fuel.x > 0 ? 2.4 : -2.4);
-    list.push({ zoneId: 'fuel_station', minX: boothX - 1.5, maxX: boothX + 1.5, minZ: fuel.z - 2.2, maxZ: fuel.z + 2.2 });
+    // Real 3D operator booth & storage tanks
+    const dFuel = getCoreDelta('fuel_station', cityCfg);
+    const boothX = -22.4 + dFuel.dx;
+    const boothZ = -2.6 + dFuel.dz;
+    list.push({ zoneId: 'fuel_station', minX: boothX - 1.75, maxX: boothX + 1.75, minZ: boothZ - 1.65, maxZ: boothZ + 1.65 });
   }
   const brokenLot = getBrokenCarLotLayout(cityCfg);
   if (brokenLot) {
@@ -846,10 +865,22 @@ function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfi
     if (!sc || !zId || sc.slotType === 'street' || sc.slotType === 'roadside') continue;
     const zObj = parkZones[zId];
     if (!zObj || zObj.level < 1) continue;
-    const rotSide = Math.abs(Math.sin(sc.yaw || 0)) > 0.7;
-    const hw = rotSide ? 2.15 : 2.75;
-    const hd = rotSide ? 2.75 : 2.15;
-    list.push({ zoneId: zId, minX: sc.x - hw, maxX: sc.x + hw, minZ: sc.z - hd, maxZ: sc.z + hd });
+    const cosY = Math.abs(Math.cos(sc.yaw || 0));
+    const sinY = Math.abs(Math.sin(sc.yaw || 0));
+    let localW = 2.75;
+    let localD = 2.15;
+    let zOff = 0;
+    if (zId === 'tire_center') {
+      const tcLvl = Math.max(1, zObj.level || 1);
+      localW = (tcLvl >= 3 ? 9.0 : tcLvl === 2 ? 7.4 : 5.4) * 0.5 + 0.1;
+      localD = 2.75;
+      zOff = -0.65;
+    }
+    const wx = sc.x + zOff * Math.sin(sc.yaw || 0);
+    const wz = sc.z + zOff * Math.cos(sc.yaw || 0);
+    const hw = localW * cosY + localD * sinY;
+    const hd = localW * sinY + localD * cosY;
+    list.push({ zoneId: zId, minX: wx - hw, maxX: wx + hw, minZ: wz - hd, maxZ: wz + hd });
   }
   cachedObstaclesKey = obsKey;
   cachedObstacles = list;
@@ -901,14 +932,14 @@ function isSegmentClearForPerson(ax, az, bx, bz, state, cityCfg, obstacles) {
   return true;
 }
 
-export function buildPersonWalkPath(fromX, fromZ, toX, toZ, state = getState(), cityCfg = getCurrentCityConfig()) {
+export function buildPersonWalkPath(fromX, fromZ, toX, toZ, state = getState(), cityCfg = getCurrentCityConfig(), customObstacles = null) {
   const start = clampInsideCompoundFence(fromX, fromZ, state, cityCfg, 0.72);
   const goal = clampInsideCompoundFence(toX, toZ, state, cityCfg, 0.72);
   const directDist = Math.hypot(goal.x - start.x, goal.z - start.z);
   if (directDist < 0.35) return [{ x: goal.x, z: goal.z }];
 
-  const obstacles = getCourtyardObstacles(state, cityCfg);
-  if (directDist < 4.5 && isSegmentClearForPerson(start.x, start.z, goal.x, goal.z, state, cityCfg, obstacles)) {
+  const obstacles = Array.isArray(customObstacles) ? customObstacles : getCourtyardObstacles(state, cityCfg);
+  if (directDist < 9.5 && isSegmentClearForPerson(start.x, start.z, goal.x, goal.z, state, cityCfg, obstacles)) {
     return [{ x: goal.x, z: goal.z }];
   }
 
@@ -1113,15 +1144,38 @@ export function buildPersonWalkPath(fromX, fromZ, toX, toZ, state = getState(), 
   return out;
 }
 
-function getStaffGarageSideDoors(roleId, state, cityCfg) {
+export function getStaffGarageSideDoors(roleId, state, cityCfg, targetX = null) {
+  if (roleId === 'washer') {
+    const washLvl = Math.max(1, state.zones?.car_wash?.level || 1);
+    if (washLvl < 2) return null;
+    const dWash = getCoreDelta('car_wash', cityCfg);
+    const tunW = washLvl >= 3 ? 7.6 : 4.4;
+    const tunX = (washLvl >= 3 ? 19.8 : 18.1) + dWash.dx;
+    const minX = tunX - tunW * 0.5 - 0.1;
+    const maxX = tunX + tunW * 0.5 + 0.1;
+    const minZ = -2.2 + dWash.dz;
+    const maxZ = 4.15 + dWash.dz;
+    const mouthX = clamp(typeof targetX === 'number' ? targetX : 18.1 + dWash.dx, minX + 0.65, maxX - 0.65);
+    return {
+      out: clampInsideCompoundFence(mouthX, maxZ + 0.85, state, cityCfg, 0.72),
+      inPt: { x: mouthX, z: maxZ - 0.75 },
+      isInsideFn: (px, pz) => px > minX && px < maxX && pz > minZ && pz < maxZ
+    };
+  }
   if (roleId === 'mechanic') {
     const wsLvl = Math.max(1, state.zones?.workshop?.level || 1);
     if (wsLvl < 2) return null;
     const dWs = getCoreDelta('workshop', cityCfg);
+    const doorOnRight = (cityCfg?.layout?.core?.workshop?.x ?? 18.5) < 0;
+    const outX = (doorOnRight ? 23.95 : 13.05) + dWs.dx;
+    const inX = (doorOnRight ? 22.05 : 14.95) + dWs.dx;
+    const doorZ = -9.70 + dWs.dz;
     return {
-      out: clampInsideCompoundFence(13.05 + dWs.dx, -9.70 + dWs.dz, state, cityCfg, 0.72),
-      inPt: { x: 14.85 + dWs.dx, z: -9.70 + dWs.dz },
-      isInsideFn: (px, pz) => px > 14.15 + dWs.dx && pz < -8.35 + dWs.dz
+      doorOnRight,
+      out: clampInsideCompoundFence(outX, doorZ, state, cityCfg, 0.72),
+      inPt: { x: inX, z: doorZ },
+      corridorZ: -9.55 + dWs.dz,
+      isInsideFn: (px, pz) => px > 14.12 + dWs.dx && px < 22.88 + dWs.dx && pz > -14.0 + dWs.dz && pz < -8.05 + dWs.dz
     };
   }
   if (roleId === 'tire_master') {
@@ -1129,7 +1183,7 @@ function getStaffGarageSideDoors(roleId, state, cityCfg) {
     if (!tcObj || tcObj.level < 1 || !tcObj.slotId) return null;
     const sCfg = getSlotConfig(tcObj.slotId, cityCfg);
     if (!sCfg) return null;
-    const shellW = tcObj.level >= 3 ? 7.4 : tcObj.level === 2 ? 6.0 : 4.4;
+    const shellW = tcObj.level >= 3 ? 9.0 : tcObj.level === 2 ? 7.4 : 5.4;
     const yaw = sCfg.yaw || 0;
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
@@ -1145,12 +1199,17 @@ function getStaffGarageSideDoors(roleId, state, cityCfg) {
         lz: dx * sinY + dz * cosY
       };
     };
+    const rawOut = toWorld(-(shellW * 0.5 + 0.75), 1.25);
     return {
-      out: clampInsideCompoundFence(toWorld(-(shellW * 0.5 + 0.85), 0.20).x, toWorld(-(shellW * 0.5 + 0.85), 0.20).z, state, cityCfg, 0.72),
-      inPt: toWorld(-(shellW * 0.5 - 0.55), 0.20),
+      shellW,
+      toWorld,
+      toLocal,
+      out: clampInsideCompoundFence(rawOut.x, rawOut.z, state, cityCfg, 0.72),
+      inPt: toWorld(-(shellW * 0.5 - 0.70), 1.25),
+      corridorZLocal: 1.25,
       isInsideFn: (px, pz) => {
         const l = toLocal(px, pz);
-        return l.lx > -shellW * 0.5 + 0.12 && l.lx < shellW * 0.5 && l.lz > -2.5 && l.lz < 1.85;
+        return l.lx > -shellW * 0.5 + 0.14 && l.lx < shellW * 0.5 - 0.14 && l.lz > -3.15 && l.lz < 2.02;
       }
     };
   }
@@ -1161,11 +1220,16 @@ function getStaffHomeSpot(roleId, state, cityCfg) {
   const lay = cityCfg.layout;
   let spot = null;
   if (roleId === 'fueler') {
-    const p = lay.core.fuel_station;
-    spot = { x: p.x + (p.x > 0 ? -4.3 : 4.3), z: p.z + 1.5 };
+    const dFuel = getCoreDelta('fuel_station', cityCfg);
+    spot = { x: -18.8 + dFuel.dx, z: -0.2 + dFuel.dz };
   } else if (roleId === 'washer') {
-    const p = lay.core.car_wash;
-    spot = { x: p.x + (p.x > 0 ? -4.3 : 4.3), z: p.z + 1.5 };
+    const dWash = getCoreDelta('car_wash', cityCfg);
+    const washLvl = Math.max(1, state.zones?.car_wash?.level || 1);
+    if (washLvl >= 2) {
+      spot = { x: (washLvl >= 3 ? 16.5 : 15.6) + dWash.dx, z: 5.0 + dWash.dz };
+    } else {
+      spot = { x: 15.6 + dWash.dx, z: 2.5 + dWash.dz };
+    }
   } else if (roleId === 'mechanic') {
     const door = getStaffGarageSideDoors('mechanic', state, cityCfg);
     if (door) return door.out;
@@ -1262,14 +1326,18 @@ function dampWalkNeutralPosture(actor, dtSec, resetLimbs = true) {
 function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed, faceYaw, state, cityCfg, obstacles, allPeople, opts = {}) {
   const { skipYield = false, arrivalRadius = 0.24 } = opts;
   const goal = clampInsideCompoundFence(targetX, targetZ, state, cityCfg, 0.72);
+  const obsSig = `${obstacles.length}:${obstacles.map((o) => o.zoneId).join(',')}`;
   if (
     !actor.waypoints ||
     actor.waypoints.length === 0 ||
+    actor._obsSig !== obsSig ||
     Math.hypot((actor.wpGoalX ?? -999) - goal.x, (actor.wpGoalZ ?? -999) - goal.z) > 0.45
   ) {
-    actor.waypoints = buildPersonWalkPath(actor.x, actor.z, goal.x, goal.z, state, cityCfg);
+    actor.waypoints = buildPersonWalkPath(actor.x, actor.z, goal.x, goal.z, state, cityCfg, obstacles);
     actor.wpGoalX = goal.x;
     actor.wpGoalZ = goal.z;
+    actor._obsSig = obsSig;
+    actor._stuckSec = 0;
   }
 
   while (actor.waypoints.length > 1 && Math.hypot(actor.waypoints[0].x - actor.x, actor.waypoints[0].z - actor.z) < 0.32) {
@@ -1354,8 +1422,14 @@ function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed
 
   const actualMoved = Math.hypot(actor.x - prevX, actor.z - prevZ);
   if (actualMoved < 0.002) {
+    actor._stuckSec = (actor._stuckSec || 0) + dtSec;
+    if (actor._stuckSec > 0.35 && distToFinal > arrivalRadius) {
+      actor.waypoints = [];
+      actor._stuckSec = 0;
+    }
     dampWalkNeutralPosture(actor, dtSec, true);
   } else {
+    actor._stuckSec = 0;
     dampWalkNeutralPosture(actor, dtSec, false);
     const swing = Math.sin(peopleAnimClock * 7.2 + actor.phase) * 0.52;
     actor.leftLegPivot.rotation.x = swing;
@@ -1576,6 +1650,63 @@ function animatePersonActivity(actor, propName = 'idle', dtSec = 0.016) {
   actor.rightArmPivot.rotation.z += (pose.rArmZ - actor.rightArmPivot.rotation.z) * k;
 }
 
+function resolveGarageTransitGoal(actor, roleId, goalX, goalZ, sideDoor, fullObstacles, bayObstacles) {
+  if (!sideDoor) return { gx: goalX, gz: goalZ, obs: bayObstacles, enteringOrExiting: false };
+  const isActIn = sideDoor.isInsideFn(actor.x, actor.z);
+  const isGoalIn = sideDoor.isInsideFn(goalX, goalZ);
+
+  if (!isActIn && isGoalIn) {
+    const vx = sideDoor.inPt.x - sideDoor.out.x;
+    const vz = sideDoor.inPt.z - sideDoor.out.z;
+    const len = Math.max(0.1, Math.hypot(vx, vz));
+    const ux = vx / len;
+    const uz = vz / len;
+    const dx = actor.x - sideDoor.out.x;
+    const dz = actor.z - sideDoor.out.z;
+    const along = dx * ux + dz * uz;
+    const lat = Math.abs(dx * -uz + dz * ux);
+    if (along >= -0.85 && along <= len + 0.45 && lat <= 0.55) {
+      return { gx: sideDoor.inPt.x, gz: sideDoor.inPt.z, obs: bayObstacles, enteringOrExiting: true };
+    }
+    return { gx: sideDoor.out.x, gz: sideDoor.out.z, obs: fullObstacles, enteringOrExiting: true };
+  }
+
+  if (isActIn && !isGoalIn) {
+    if (roleId === 'tire_master' && sideDoor.toLocal) {
+      const lCur = sideDoor.toLocal(actor.x, actor.z);
+      if (lCur.lz < 0.85) {
+        const wpExit = sideDoor.toWorld(lCur.lx, sideDoor.corridorZLocal);
+        return { gx: wpExit.x, gz: wpExit.z, obs: bayObstacles, enteringOrExiting: true };
+      }
+    }
+    if (Math.hypot(actor.x - sideDoor.inPt.x, actor.z - sideDoor.inPt.z) > 0.78) {
+      return { gx: sideDoor.inPt.x, gz: sideDoor.inPt.z, obs: bayObstacles, enteringOrExiting: true };
+    }
+    return { gx: sideDoor.out.x, gz: sideDoor.out.z, obs: bayObstacles, enteringOrExiting: true };
+  }
+
+  if (isActIn && isGoalIn) {
+    if (roleId === 'tire_master' && sideDoor.toLocal) {
+      const lCur = sideDoor.toLocal(actor.x, actor.z);
+      const lTgt = sideDoor.toLocal(goalX, goalZ);
+      if (Math.abs(lCur.lx - lTgt.lx) > 1.35) {
+        if (lCur.lz < 0.85) {
+          const wpFront = sideDoor.toWorld(lCur.lx, sideDoor.corridorZLocal);
+          return { gx: wpFront.x, gz: wpFront.z, obs: bayObstacles, enteringOrExiting: true };
+        }
+        const wpCorr = sideDoor.toWorld(lTgt.lx, sideDoor.corridorZLocal);
+        return { gx: wpCorr.x, gz: wpCorr.z, obs: bayObstacles, enteringOrExiting: true };
+      }
+    } else if (roleId === 'mechanic' && sideDoor.corridorZ) {
+      if (Math.abs(actor.x - goalX) > 2.2 && Math.abs(actor.z - sideDoor.corridorZ) > 0.65) {
+        return { gx: goalX, gz: sideDoor.corridorZ, obs: bayObstacles, enteringOrExiting: true };
+      }
+    }
+  }
+
+  return { gx: goalX, gz: goalZ, obs: bayObstacles, enteringOrExiting: false };
+}
+
 function updateLivingPeopleActors(state, simDt) {
   if (!scene) return;
   const cityCfg = getCurrentCityConfig();
@@ -1651,6 +1782,7 @@ function updateLivingPeopleActors(state, simDt) {
     let faceYaw = null;
     let activeProp = '';
 
+    const sideDoorAll = getStaffGarageSideDoors(roleId, state, cityCfg);
     if (sh.isOnBreak && sh.breakKind !== 'handover') {
       actor.servicingCarId = null;
       const bKind = sh.breakKind === 'smoke' || sh.breakKind === 'lunch' ? sh.breakKind : 'restroom';
@@ -1659,7 +1791,12 @@ function updateLivingPeopleActors(state, simDt) {
       targetZ = slot.z;
       faceYaw = slot.yaw;
 
-      const arrived = stepPersonAlongPath(actor, actorKey, targetX, targetZ, dt, 2.75, faceYaw, state, cityCfg, obstacles, allPeople);
+      const tr = resolveGarageTransitGoal(
+        actor, roleId, targetX, targetZ, sideDoorAll,
+        obstacles, getObstaclesForStaff(obstacles, rCfg.zoneId)
+      );
+      const arrivedBreak = stepPersonAlongPath(actor, actorKey, tr.gx, tr.gz, dt, 2.75, faceYaw, state, cityCfg, tr.obs, allPeople);
+      const arrived = arrivedBreak && !tr.enteringOrExiting;
       if (arrived) {
         if (!sh.breakArrived) {
           markStaffArrivedAtBreak(roleId, sh.shiftKey);
@@ -1692,6 +1829,7 @@ function updateLivingPeopleActors(state, simDt) {
           if (roleId === 'washer') {
             const anchorX = ca.x - rightX * 1.22;
             const anchorZ = ca.z - rightZ * 1.22;
+            const washDoor = getStaffGarageSideDoors('washer', state, cityCfg, anchorX);
             activeProp = 'karcher';
 
             if (actor.servicingCarId === svcCar.id || Math.hypot(actor.x - anchorX, actor.z - anchorZ) < 0.38) {
@@ -1708,20 +1846,23 @@ function updateLivingPeopleActors(state, simDt) {
               setPersonActiveProp(actor, 'karcher');
               animatePersonActivity(actor, 'karcher', dt);
             } else {
+              const tr = resolveGarageTransitGoal(actor, roleId, anchorX, anchorZ, washDoor, obstacles, bayObstacles);
               const arrived = stepPersonAlongPath(
-                actor, actorKey, anchorX, anchorZ, dt, 2.9,
-                Math.atan2(ca.x - anchorX, ca.z - anchorZ),
-                state, cityCfg, bayObstacles, allPeople,
+                actor, actorKey, tr.gx, tr.gz, dt, 2.9,
+                Math.atan2(ca.x - actor.x, ca.z - actor.z),
+                state, cityCfg, tr.obs, allPeople,
                 { skipYield: true, arrivalRadius: 0.32 }
               );
-              setPersonActiveProp(actor, arrived ? 'karcher' : '');
-              if (arrived) {
+              const reachedBay = arrived && !tr.enteringOrExiting;
+              setPersonActiveProp(actor, reachedBay ? 'karcher' : '');
+              if (reachedBay) {
                 actor.servicingCarId = svcCar.id;
                 animatePersonActivity(actor, 'karcher', dt);
               }
             }
           } else {
             actor.servicingCarId = svcCar.id;
+            const sideDoor = getStaffGarageSideDoors(roleId, state, cityCfg);
             if (roleId === 'fueler') {
               targetX = ca.x + rightX * 1.04 - frontX * 0.65;
               targetZ = ca.z + rightZ * 1.04 - frontZ * 0.65;
@@ -1729,57 +1870,41 @@ function updateLivingPeopleActors(state, simDt) {
               lookZ = ca.z - frontZ * 0.65;
               activeProp = 'nozzle';
             } else if (roleId === 'mechanic') {
-              targetX = ca.x - rightX * 1.08 + frontX * 1.08;
-              targetZ = ca.z - rightZ * 1.08 + frontZ * 1.08;
-              lookX = ca.x + frontX * 1.15;
-              lookZ = ca.z + frontZ * 1.15;
+              const sideSign = sideDoor?.doorOnRight ? 1 : -1;
+              targetX = ca.x + rightX * sideSign * 1.08 + frontX * 1.05;
+              targetZ = ca.z + rightZ * sideSign * 1.08 + frontZ * 1.05;
+              lookX = ca.x + frontX * 1.12;
+              lookZ = ca.z + frontZ * 1.12;
               activeProp = 'wrench';
             } else {
-              targetX = ca.x + rightX * 1.15 + frontX * 0.55;
-              targetZ = ca.z + rightZ * 1.15 + frontZ * 0.55;
-              lookX = ca.x + rightX * 0.65 + frontX * 0.55;
-              lookZ = ca.z + rightZ * 0.65 + frontZ * 0.55;
+              targetX = ca.x - rightX * 1.02 - frontX * 0.45;
+              targetZ = ca.z - rightZ * 1.02 - frontZ * 0.45;
+              lookX = ca.x - rightX * 0.65 - frontX * 0.45;
+              lookZ = ca.z - rightZ * 0.65 - frontZ * 0.45;
               const phaseCycle = (peopleAnimClock * 0.22 + actor.phase) % 1;
               activeProp = phaseCycle < 0.58 ? 'impactGun' : 'tire';
             }
-            const sideDoor = getStaffGarageSideDoors(roleId, state, cityCfg);
-            let moveGoalX = targetX;
-            let moveGoalZ = targetZ;
-            if (sideDoor && !sideDoor.isInsideFn(actor.x, actor.z) && sideDoor.isInsideFn(targetX, targetZ)) {
-              const doorSpan = Math.hypot(sideDoor.out.x - sideDoor.inPt.x, sideDoor.out.z - sideDoor.inPt.z);
-              const distToIn = Math.hypot(actor.x - sideDoor.inPt.x, actor.z - sideDoor.inPt.z);
-              if (distToIn > doorSpan + 0.25) {
-                moveGoalX = sideDoor.out.x;
-                moveGoalZ = sideDoor.out.z;
-              } else {
-                moveGoalX = sideDoor.inPt.x;
-                moveGoalZ = sideDoor.inPt.z;
-              }
-            }
+            const tr = resolveGarageTransitGoal(actor, roleId, targetX, targetZ, sideDoor, obstacles, bayObstacles);
             faceYaw = Math.atan2(lookX - actor.x, lookZ - actor.z);
             const arrived = stepPersonAlongPath(
-              actor, actorKey, moveGoalX, moveGoalZ, dt, 2.9, faceYaw,
-              state, cityCfg, bayObstacles, allPeople,
+              actor, actorKey, tr.gx, tr.gz, dt, 2.9, faceYaw,
+              state, cityCfg, tr.obs, allPeople,
               { skipYield: true, arrivalRadius: 0.28 }
             );
-            const atFinalSpot = arrived && moveGoalX === targetX && moveGoalZ === targetZ;
+            const atFinalSpot = arrived && !tr.enteringOrExiting;
             setPersonActiveProp(actor, atFinalSpot ? activeProp : roleId === 'tire_master' ? 'tire' : '');
             if (atFinalSpot) animatePersonActivity(actor, activeProp, dt);
           }
         } else {
           actor.servicingCarId = null;
           const sideDoor = getStaffGarageSideDoors(roleId, state, cityCfg);
-          let homeGoalX = home.x;
-          let homeGoalZ = home.z;
-          let walkObstacles = obstacles;
-          if (sideDoor && sideDoor.isInsideFn(actor.x, actor.z)) {
-            homeGoalX = sideDoor.out.x;
-            homeGoalZ = sideDoor.out.z;
-            walkObstacles = getObstaclesForStaff(obstacles, rCfg.zoneId);
-          }
-          const arrived = stepPersonAlongPath(actor, actorKey, homeGoalX, homeGoalZ, dt, 2.6, 0, state, cityCfg, walkObstacles, allPeople);
+          const tr = resolveGarageTransitGoal(
+            actor, roleId, home.x, home.z, sideDoor,
+            obstacles, getObstaclesForStaff(obstacles, rCfg.zoneId)
+          );
+          const arrived = stepPersonAlongPath(actor, actorKey, tr.gx, tr.gz, dt, 2.6, 0, state, cityCfg, tr.obs, allPeople);
           setPersonActiveProp(actor, '');
-          if (arrived) animatePersonActivity(actor, 'idle', dt);
+          if (arrived && !tr.enteringOrExiting) animatePersonActivity(actor, 'idle', dt);
         }
       } else {
         actor.servicingCarId = null;
@@ -3751,11 +3876,128 @@ function lerpAngle(a, b, t) {
   return a + angleDiff(a, b) * clamp(t, 0, 1);
 }
 
-// Маршрутизатор по широкому двору (подстраивается под 5 городских планировок)
-function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
-  const lay = getCurrentCityConfig().layout;
+function pointInBox(px, pz, b, pad = 0.0) {
+  return px >= b.minX - pad && px <= b.maxX + pad && pz >= b.minZ - pad && pz <= b.maxZ + pad;
+}
+
+export function getVehicleBuildingObstacles(state = getState(), cityCfg = getCurrentCityConfig()) {
+  const list = [];
+  const lay = cityCfg.layout;
+  const parkZones = state?.zones || {};
+
+  // 1. Core service complexes & canopy
+  const dWash = getCoreDelta('car_wash', cityCfg);
+  const washLvl = Math.max(1, parkZones.car_wash?.level || 1);
+  if (lay.core?.car_wash) {
+    list.push({
+      zoneId: 'car_wash',
+      minX: (washLvl === 1 ? 15.8 : washLvl >= 3 ? 19.8 - 4.0 : 18.1 - 2.4) + dWash.dx,
+      maxX: (washLvl === 1 ? 23.2 : washLvl >= 3 ? 19.8 + 4.0 : 18.1 + 2.4) + dWash.dx,
+      minZ: (washLvl === 1 ? -0.9 : -2.3) + dWash.dz,
+      maxZ: (washLvl === 1 ? 2.8 : 4.25) + dWash.dz
+    });
+  }
+
+  const dWs = getCoreDelta('workshop', cityCfg);
+  if (lay.core?.workshop) {
+    list.push({
+      zoneId: 'workshop',
+      minX: 13.85 + dWs.dx,
+      maxX: 23.15 + dWs.dx,
+      minZ: -14.25 + dWs.dz,
+      maxZ: -7.95 + dWs.dz
+    });
+  }
+
+  const dFuel = getCoreDelta('fuel_station', cityCfg);
+  if (lay.core?.fuel_station) {
+    // Solid operator booth & tank farm (drive-through pump lanes remain clear via fuel bay approach)
+    list.push({
+      zoneId: 'fuel_booth',
+      minX: -24.1 + dFuel.dx,
+      maxX: -20.6 + dFuel.dx,
+      minZ: -4.3 + dFuel.dz,
+      maxZ: -0.9 + dFuel.dz
+    });
+    list.push({
+      zoneId: 'fuel_tanks',
+      minX: -22.2 + dFuel.dx,
+      maxX: -15.5 + dFuel.dx,
+      minZ: -12.4 + dFuel.dz,
+      maxZ: -8.7 + dFuel.dz
+    });
+    list.push({
+      zoneId: 'fuel_pumps',
+      minX: -20.8 + dFuel.dx,
+      maxX: -15.6 + dFuel.dx,
+      minZ: -5.1 + dFuel.dz,
+      maxZ: -2.1 + dFuel.dz
+    });
+  }
+
+  const dCanopy = getCoreDelta('parking_canopy', cityCfg);
+  const canopyLvl = Math.max(1, parkZones.parking_canopy?.level || 1);
+  if (lay.core?.parking_canopy) {
+    const frontSpanW = canopyLvl === 1 ? 9.6 : canopyLvl <= 3 ? 17.8 : 21.4;
+    const frontCenterX = canopyLvl === 1 ? -4.0 : 0.0;
+    list.push({
+      zoneId: 'parking_canopy',
+      minX: frontCenterX - frontSpanW * 0.5 + dCanopy.dx,
+      maxX: frontCenterX + frontSpanW * 0.5 + dCanopy.dx,
+      minZ: (canopyLvl >= 3 ? -8.1 : -2.6) + dCanopy.dz,
+      maxZ: 2.1 + dCanopy.dz
+    });
+  }
+
+  const brokenLot = getBrokenCarLotLayout(cityCfg);
+  if (brokenLot) {
+    list.push({
+      zoneId: 'broken_lot',
+      minX: brokenLot.x - brokenLot.w * 0.5,
+      maxX: brokenLot.x + brokenLot.w * 0.5,
+      minZ: brokenLot.z - brokenLot.d * 0.5,
+      maxZ: brokenLot.z + brokenLot.d * 0.5
+    });
+  }
+
+  for (const sid of getCityLotIds(cityCfg)) {
+    const sc = getSlotConfig(sid, cityCfg);
+    const zId = state?.buildSlots?.[sid]?.buildingId;
+    if (!sc || !zId || sc.slotType === 'street' || sc.slotType === 'roadside') continue;
+    const zObj = parkZones[zId];
+    if (!zObj || zObj.level < 1) continue;
+    const cosY = Math.abs(Math.cos(sc.yaw || 0));
+    const sinY = Math.abs(Math.sin(sc.yaw || 0));
+    let lw = 3.6;
+    let ld = 2.85;
+    let zOff = 0;
+    if (zId === 'tire_center') {
+      const tcLvl = Math.max(1, zObj.level || 1);
+      lw = (tcLvl >= 3 ? 9.0 : tcLvl === 2 ? 7.4 : 5.4) * 0.5 + 0.15;
+      ld = 2.75;
+      zOff = -0.65;
+    }
+    const wx = sc.x + zOff * Math.sin(sc.yaw || 0);
+    const wz = sc.z + zOff * Math.cos(sc.yaw || 0);
+    const hw = lw * cosY + ld * sinY;
+    const hd = lw * sinY + ld * cosY;
+    list.push({ zoneId: `${zId}:${sid}`, minX: wx - hw, maxX: wx + hw, minZ: wz - hd, maxZ: wz + hd });
+  }
+  return list;
+}
+
+function isVehicleSegmentClear(ax, az, bx, bz, obstacles, pad = 0.78) {
+  for (let i = 0; i < obstacles.length; i += 1) {
+    if (segmentCrossesObstacle(ax, az, bx, bz, obstacles[i], pad)) return false;
+  }
+  return true;
+}
+
+// Obstacle-aware yard road network router covering all 6 Western + 8 Main city layouts
+export function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null, state = getState(), cityCfg = getCurrentCityConfig()) {
+  const lay = cityCfg.layout;
   const raw = [];
-  const laneZ = lay.laneZ || 6.2;
+  const laneZ = lay.laneZ || 7.2;
 
   let startX = fromX;
   let startZ = fromZ;
@@ -3768,55 +4010,254 @@ function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null) {
     startZ = laneZ;
   }
 
-  if (Math.hypot(toX - startX, toZ - startZ) < 0.45 && raw.length === 0) {
-    return [{ x: toX, z: toZ, finalYaw }];
+  if (Math.hypot(toX - startX, toZ - startZ) < 0.45) {
+    raw.push({ x: toX, z: toZ, finalYaw });
+    return raw;
   }
 
-  // Правостороннее движение по проездам таксопарка: встречные потоки расходятся по разным полосам
-  const hLaneZ = toX >= startX ? laneZ + 0.95 : laneZ - 0.95;
-  const aisleOffset = (zFrom, zTo) => (zTo >= zFrom ? -0.85 : 0.85);
+  const allObs = getVehicleBuildingObstacles(state, cityCfg);
+  const endpointObs = allObs.filter((o) => !pointInBox(startX, startZ, o, 0.35) && !pointInBox(toX, toZ, o, 0.35));
 
-  if (Math.abs(toX - startX) > 0.9 || Math.abs(toZ - startZ) > 0.9) {
-    if (startZ < -2.5 && Math.abs(startX) > 13.5) {
-      const aisleX = (startX > 0 ? 14.0 : -14.0) + aisleOffset(startZ, laneZ);
-      raw.push({ x: aisleX, z: Math.min(laneZ - 2.0, startZ + 3.2) });
-      raw.push({ x: aisleX, z: hLaneZ });
-    } else if (startZ < -2.5) {
-      const aisleX = (startX >= 0 ? 14.0 : -14.0) + aisleOffset(startZ, laneZ);
-      raw.push({ x: startX, z: startZ + 2.8 });
-      raw.push({ x: aisleX, z: startZ + 2.8 });
-      raw.push({ x: aisleX, z: hLaneZ });
-    } else if (Math.abs(startZ - laneZ) > 0.9) {
-      raw.push({ x: startX, z: hLaneZ });
+  const dCanopy = getCoreDelta('parking_canopy', cityCfg);
+  const canopyBackThresh = -3.0 + dCanopy.dz;
+  const canopyObs = allObs.find((o) => o.zoneId === 'parking_canopy');
+  const pushCanopyExitIfNeeded = (pt) => {
+    if (!canopyObs || !pointInBox(pt.x, pt.z, canopyObs, 0.25)) return pt;
+    if (pt.z < canopyBackThresh) {
+      return { x: pt.x, z: Math.max(-17.8, canopyObs.minZ - 1.15) };
     }
+    return { x: pt.x, z: Math.min(laneZ, canopyObs.maxZ + 1.05) };
+  };
 
-    if (toZ < -2.5 && Math.abs(toX) > 13.5) {
-      const aisleX = (toX > 0 ? 14.0 : -14.0) + aisleOffset(laneZ, toZ);
-      raw.push({ x: aisleX, z: hLaneZ });
-      raw.push({ x: aisleX, z: Math.min(laneZ - 2.0, toZ + 3.2) });
-      raw.push({ x: toX, z: Math.min(laneZ - 2.0, toZ + 3.2) });
-    } else if (toZ < -2.5) {
-      const aisleX = (toX >= 0 ? 14.0 : -14.0) + aisleOffset(laneZ, toZ);
-      raw.push({ x: aisleX, z: hLaneZ });
-      raw.push({ x: aisleX, z: toZ + 2.8 });
-      raw.push({ x: toX, z: toZ + 2.8 });
-    } else {
-      raw.push({ x: toX, z: hLaneZ });
+  const bLotObs = allObs.find((o) => o.zoneId === 'broken_lot');
+  const pushBrokenLotBridge = (pt) => {
+    if (!bLotObs || !pointInBox(pt.x, pt.z, bLotObs, 0.25)) return pt;
+    const aisleX = pt.x < 0 ? -14.0 : 14.0;
+    return { x: aisleX, z: clamp(pt.z, -18.0, laneZ) };
+  };
+
+  let sBridge = pushBrokenLotBridge(pushCanopyExitIfNeeded({ x: startX, z: startZ }));
+  let gBridge = pushBrokenLotBridge(pushCanopyExitIfNeeded({ x: toX, z: toZ }));
+  const sClearObs = allObs.filter((o) => !pointInBox(startX, startZ, o, 0.35));
+  const gClearObs = allObs.filter((o) => !pointInBox(toX, toZ, o, 0.35));
+
+  // Direct clear hop inside unobstructed open apron
+  if (
+    sBridge.x === startX && sBridge.z === startZ &&
+    gBridge.x === toX && gBridge.z === toZ &&
+    Math.hypot(toX - startX, toZ - startZ) < 11.0 &&
+    isVehicleSegmentClear(startX, startZ, toX, toZ, endpointObs, 0.85)
+  ) {
+    raw.push({ x: toX, z: toZ, finalYaw });
+    return raw;
+  }
+
+  const hasNorth = Math.min(startZ, toZ) < -18.5 ||
+    ['slot_nc_1', 'slot_nc_2', 'slot_nc_3'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+  const hasWest = Math.min(startX, toX) < -28.0 ||
+    ['slot_wi_1', 'slot_wi_2', 'slot_wi_3'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+  const hasEast = Math.max(startX, toX) > 28.0 ||
+    ['slot_ei_1', 'slot_ei_2'].some((sid) => checkLotOwnedInState(sid, state, cityCfg));
+
+  const nodes = [];
+  const nodeMap = new Map();
+  const adj = new Map();
+  const addNode = (id, x, z) => {
+    if (nodeMap.has(id)) return id;
+    const n = { id, x, z };
+    nodes.push(n);
+    nodeMap.set(id, n);
+    adj.set(id, []);
+    return id;
+  };
+  const addEdge = (aId, bId) => {
+    const a = nodeMap.get(aId);
+    const b = nodeMap.get(bId);
+    if (!a || !b) return;
+    if (!isVehicleSegmentClear(a.x, a.z, b.x, b.z, allObs, 0.72)) return;
+    const w = Math.hypot(b.x - a.x, b.z - a.z);
+    if (!adj.get(aId).some((e) => e.to === bId)) adj.get(aId).push({ to: bId, w });
+    if (!adj.get(bId).some((e) => e.to === aId)) adj.get(bId).push({ to: aId, w });
+  };
+  const chainRow = (prefix, xs, zVal) => {
+    const uniq = [...new Set(xs.map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
+    const ids = uniq.map((x, idx) => addNode(`${prefix}_${idx}`, x, zVal));
+    for (let i = 0; i < ids.length - 1; i += 1) addEdge(ids[i], ids[i + 1]);
+    return ids;
+  };
+  const chainCol = (prefix, xVal, zs) => {
+    const uniq = [...new Set(zs.map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
+    const ids = uniq.map((z, idx) => addNode(`${prefix}_${idx}`, xVal, z));
+    for (let i = 0; i < ids.length - 1; i += 1) addEdge(ids[i], ids[i + 1]);
+    return ids;
+  };
+
+  const laneXs = [-21.5, -14.0, -7.0, 0, 7.0, 14.0, 21.5, lay.entryX, lay.exitX];
+  if (hasWest) laneXs.push(-33.2);
+  if (hasEast) laneXs.push(33.2);
+  chainRow('lane', laneXs, laneZ);
+
+  const aisleZs = [-18.0, -13.0, -7.8, -5.4, -2.0, 2.2, 5.0, laneZ];
+  if (hasNorth) aisleZs.push(-22.0);
+  chainCol('aisleW', -14.0, aisleZs);
+  chainCol('aisleE', 14.0, aisleZs);
+
+  chainRow('topN', [-14.0, 0, 14.0], -18.0);
+  if (hasNorth) {
+    chainRow('northYard', [-14.0, -13.0, -10.35, -2.65, 0, 2.65, 10.35, 13.0, 14.0], -22.0);
+    // Connect aisles to north road explicitly
+    const nW = nodes.find((n) => Math.abs(n.x + 14.0) < 0.05 && Math.abs(n.z + 22.0) < 0.05);
+    const nE = nodes.find((n) => Math.abs(n.x - 14.0) < 0.05 && Math.abs(n.z + 22.0) < 0.05);
+    if (nW) for (const m of nodes) if (m.id.startsWith('northYard') && Math.abs(m.x - nW.x) < 0.05) addEdge(nW.id, m.id);
+    if (nE) for (const m of nodes) if (m.id.startsWith('northYard') && Math.abs(m.x - nE.x) < 0.05) addEdge(nE.id, m.id);
+  }
+  if (hasWest) {
+    chainCol('westInd', -33.2, [-19.2, -16.5, -13.85, -8.15, -5.5, -2.85, 2.85, 5.5, 8.15, laneZ]);
+  }
+  if (hasEast) {
+    chainCol('eastInd', 33.2, [-15.85, -13.2, -10.55, -5.5, -0.85, 1.8, 4.45, laneZ]);
+  }
+
+  // Ensure intersecting road nodes at shared coordinates share edges even with distinct prefixes
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      if (Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z) < 0.15) {
+        adj.get(nodes[i].id).push({ to: nodes[j].id, w: 0.01 });
+        adj.get(nodes[j].id).push({ to: nodes[i].id, w: 0.01 });
+      }
     }
   }
 
+  const connectBridge = (epId, pt, clearObs) => {
+    addNode(epId, pt.x, pt.z);
+    // Add projection anchor nodes onto open lanes so approach points on wing buildings drop straight onto road axes
+    const projCands = [
+      { id: `${epId}_pLane`, x: pt.x, z: laneZ },
+      { id: `${epId}_pW`, x: -14.0, z: pt.z },
+      { id: `${epId}_pE`, x: 14.0, z: pt.z },
+      ...(hasNorth ? [{ id: `${epId}_pN`, x: pt.x, z: -22.0 }] : []),
+      ...(hasWest ? [{ id: `${epId}_pWI`, x: -33.2, z: pt.z }] : []),
+      ...(hasEast ? [{ id: `${epId}_pEI`, x: 33.2, z: pt.z }] : [])
+    ];
+    for (const pc of projCands) {
+      if (isVehicleSegmentClear(pt.x, pt.z, pc.x, pc.z, clearObs, 0.72)) {
+        addNode(pc.id, pc.x, pc.z);
+        const w = Math.hypot(pc.x - pt.x, pc.z - pt.z);
+        adj.get(epId).push({ to: pc.id, w });
+        adj.get(pc.id).push({ to: epId, w });
+        for (const n of nodes) {
+          if (n.id === epId || n.id === pc.id) continue;
+          if (
+            (Math.abs(n.x - pc.x) < 0.12 || Math.abs(n.z - pc.z) < 0.12) &&
+            isVehicleSegmentClear(pc.x, pc.z, n.x, n.z, allObs, 0.72)
+          ) {
+            const nw = Math.hypot(n.x - pc.x, n.z - pc.z);
+            adj.get(pc.id).push({ to: n.id, w: nw });
+            adj.get(n.id).push({ to: pc.id, w: nw });
+          }
+        }
+      }
+    }
+    const ranked = nodes
+      .filter((n) => n.id !== epId)
+      .map((n) => ({ n, d: Math.hypot(n.x - pt.x, n.z - pt.z) }))
+      .sort((a, b) => a.d - b.d);
+    let added = 0;
+    for (const item of ranked) {
+      if (isVehicleSegmentClear(pt.x, pt.z, item.n.x, item.n.z, clearObs, 0.72)) {
+        adj.get(epId).push({ to: item.n.id, w: item.d });
+        adj.get(item.n.id).push({ to: epId, w: item.d });
+        added += 1;
+        if (added >= 4) break;
+      }
+    }
+    if (added === 0 && ranked.length > 0) {
+      adj.get(epId).push({ to: ranked[0].n.id, w: ranked[0].d });
+      adj.get(ranked[0].n.id).push({ to: epId, w: ranked[0].d });
+    }
+  };
+
+  connectBridge('__s', sBridge, sClearObs);
+  connectBridge('__g', gBridge, gClearObs);
+
+  const dist = new Map([['__s', 0]]);
+  const prev = new Map();
+  const visited = new Set();
+  while (true) {
+    let cur = null;
+    let bestD = Infinity;
+    for (const [id, d] of dist.entries()) {
+      if (!visited.has(id) && d < bestD) {
+        bestD = d;
+        cur = id;
+      }
+    }
+    if (!cur || cur === '__g') break;
+    visited.add(cur);
+    for (const e of adj.get(cur) || []) {
+      if (visited.has(e.to)) continue;
+      const nd = bestD + e.w;
+      if (nd < (dist.get(e.to) ?? Infinity)) {
+        dist.set(e.to, nd);
+        prev.set(e.to, cur);
+      }
+    }
+  }
+
+  const route = [];
+  let trace = '__g';
+  while (trace && trace !== '__s') {
+    route.push(trace);
+    trace = prev.get(trace);
+  }
+  route.reverse();
+
+  if (sBridge.x !== startX || sBridge.z !== startZ) {
+    raw.push({ x: sBridge.x, z: sBridge.z });
+  }
+  if (route.length > 0 && route[route.length - 1] === '__g') {
+    for (const id of route) {
+      const pt = nodeMap.get(id);
+      if (pt) raw.push({ x: pt.x, z: pt.z });
+    }
+  } else {
+    raw.push({ x: gBridge.x, z: gBridge.z });
+  }
+  if (gBridge.x !== toX || gBridge.z !== toZ) {
+    raw.push({ x: gBridge.x, z: gBridge.z });
+  }
   raw.push({ x: toX, z: toZ, finalYaw });
 
-  const pts = [];
+  // Deduplicate near-identical points & remove collinear middle waypoints
+  const dedup = [];
   for (const pt of raw) {
-    const prev = pts[pts.length - 1];
-    if (prev && Math.hypot(pt.x - prev.x, pt.z - prev.z) < 0.25) {
-      pts[pts.length - 1] = pt;
+    const last = dedup[dedup.length - 1];
+    if (last && Math.hypot(pt.x - last.x, pt.z - last.z) < 0.25) {
+      dedup[dedup.length - 1] = pt;
     } else {
-      pts.push(pt);
+      dedup.push(pt);
     }
   }
-  return pts;
+  const clean = [];
+  for (let i = 0; i < dedup.length; i += 1) {
+    if (i === 0 || i === dedup.length - 1) {
+      clean.push(dedup[i]);
+      continue;
+    }
+    const p0 = clean[clean.length - 1];
+    const p1 = dedup[i];
+    const p2 = dedup[i + 1];
+    const v1x = p1.x - p0.x;
+    const v1z = p1.z - p0.z;
+    const v2x = p2.x - p1.x;
+    const v2z = p2.z - p1.z;
+    const cross = Math.abs(v1x * v2z - v1z * v2x);
+    const dot = v1x * v2x + v1z * v2z;
+    if (cross < 0.12 && dot >= 0) continue;
+    clean.push(p1);
+  }
+  if (clean.length > 0) clean[clean.length - 1].finalYaw = finalYaw;
+  return clean;
 }
 
 const frameVehicles = [];
@@ -3980,14 +4421,15 @@ function stepVehicleKinematics(actor, totalDtSec, vehicleId = null) {
 
     const curFx = -Math.sin(actor.yaw);
     const curFz = -Math.cos(actor.yaw);
+    const disableSideSteer = Boolean(wp.isBayLeg || (isFinal && dist < 3.5));
     const avoid = computeTrafficAvoidance(
       actor.x,
       actor.z,
       curFx,
       curFz,
       vehicleId,
-      !(isFinal && dist < 3.0),
-      isFinal && dist < 3.0
+      !disableSideSteer,
+      disableSideSteer
     );
 
     const targetYaw = Math.atan2(-dx, -dz);
@@ -4285,7 +4727,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
           const startX = exitPt ? exitPt.x : actor.x;
           const startZ = exitPt ? exitPt.z : actor.z;
           const wps = startZ < 26.5 ? buildYardWaypoints(startX, startZ, lay.exitX, lay.laneZ, null) : [];
-          if (exitPt) wps.unshift({ x: exitPt.x, z: exitPt.z });
+          if (exitPt) wps.unshift({ x: exitPt.x, z: exitPt.z, isBayLeg: true });
           const stLvl = lay.streetsLevel || 1;
           if (stLvl >= 3 && Math.random() < 0.42) {
             // Выезд через городскую сеть улиц (Восточный/Западный проспект -> Северный бульвар)
@@ -4400,13 +4842,13 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
           let wps;
           if (approachX !== undefined && approachZ !== undefined) {
             wps = buildYardWaypoints(routeStartX, routeStartZ, approachX, approachZ, destYaw);
-            wps.push({ x: destX, z: destZ, finalYaw: destYaw });
+            wps.push({ x: destX, z: destZ, finalYaw: destYaw, isBayLeg: true });
             actor.bayExitPoint = { x: approachX, z: approachZ };
           } else {
             wps = buildYardWaypoints(routeStartX, routeStartZ, destX, destZ, destYaw);
             actor.bayExitPoint = null;
           }
-          if (prevExit) wps.unshift({ x: prevExit.x, z: prevExit.z });
+          if (prevExit) wps.unshift({ x: prevExit.x, z: prevExit.z, isBayLeg: true });
           actor.waypoints = wps;
         }
       }
@@ -5113,6 +5555,31 @@ export function getCameraDebugState() {
     targetX: camCtrl.targetX,
     targetZ: camCtrl.targetZ
   };
+}
+
+export function focusCameraOnWorldPoint(x, z, distance = 22, yaw = null) {
+  camCtrl.goalTargetX = clamp(Number(x) || 0, -76, 76);
+  camCtrl.goalTargetZ = clamp(Number(z) || 0, -62, 60);
+  camCtrl.targetX = camCtrl.goalTargetX;
+  camCtrl.targetZ = camCtrl.goalTargetZ;
+  if (typeof distance === 'number') {
+    camCtrl.goalDistance = clamp(distance, 20, 112);
+    camCtrl.distance = camCtrl.goalDistance;
+  }
+  if (typeof yaw === 'number') {
+    camCtrl.goalYaw = yaw;
+    camCtrl.yaw = yaw;
+  }
+  syncCameraTransform();
+  sceneDirty = true;
+}
+
+export function getStaffActorsSnapshot() {
+  const out = {};
+  for (const [roleId, a] of staffActors.entries()) {
+    out[roleId] = { x: a.x, z: a.z, yaw: a.yaw, servicingCarId: a.servicingCarId || null, activeProp: a.activeProp || '' };
+  }
+  return out;
 }
 
 function stepCameraSmoothing(dtSec) {

@@ -439,6 +439,7 @@ export function syncGameplayApi() {
         !pr.ad &&
         !pr.authDialog &&
         !pr.sdkPause &&
+        !pr.hidden &&
         !pr.dayReport &&
         !pr.naming &&
         !pr.tutorial &&
@@ -573,6 +574,14 @@ export async function initPlatformSdk() {
           syncAudioMuteState();
         });
       }
+      if (typeof bridgeSdk.game?.on === 'function') {
+        bridgeSdk.game.on('visibility_state_changed', (vis) => {
+          setPauseReason('sdkPause', vis === 'hidden');
+          syncAudioMuteState();
+          syncGameplayApi();
+        });
+      }
+      try { bridgeSdk.advertisement?.setMinimumDelayBetweenInterstitial?.(180); } catch {}
       await refreshPlatformUser();
       const pInit = ensurePaymentsCatalogLoaded({ force: true });
       await withTimeout(pInit, 2500, null);
@@ -740,6 +749,7 @@ export function showRewardedVideoAd() {
       const done = (result) => {
         if (settled) return;
         settled = true;
+        clearTimeout(safetyTimer);
         adInFlight = false;
         setAdOverlayVisible(false);
         setPauseReason('ad', false);
@@ -747,6 +757,9 @@ export function showRewardedVideoAd() {
         syncGameplayApi();
         resolve(result);
       };
+      const safetyTimer = setTimeout(() => {
+        done({ rewarded: false, reason: 'Rewarded ad timed out.' });
+      }, 45000);
       try {
         cgSdk.ad.requestAd('rewarded', {
           adStarted: () => {
@@ -884,6 +897,7 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
       const done = (shown) => {
         if (settled) return;
         settled = true;
+        clearTimeout(safetyTimer);
         adInFlight = false;
         setAdOverlayVisible(false);
         setPauseReason('ad', false);
@@ -891,6 +905,7 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
         syncGameplayApi();
         resolve(shown);
       };
+      const safetyTimer = setTimeout(() => done(false), 30000);
       try {
         cgSdk.ad.requestAd('midgame', {
           adStarted: () => {
@@ -915,7 +930,11 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
 
   // Playgama Bridge v2 Interstitial
   if (platformDriver === 'playgama' && bridgeSdk?.advertisement?.showInterstitial) {
-    if (bridgeSdk.advertisement.isInterstitialSupported === false) {
+    if (
+      bridgeSdk.advertisement.isInterstitialSupported === false ||
+      bridgeSdk.advertisement.interstitialState === 'loading' ||
+      bridgeSdk.advertisement.interstitialState === 'opened'
+    ) {
       return Promise.resolve(false);
     }
     adInFlight = true;
