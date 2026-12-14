@@ -163,7 +163,11 @@ function createParkRt() {
     truckDepartingSec: 0,
     lawyerAutoPayAcc: 0,
     passiveZoneAcc: 0,
-    buildingEventAcc: CONFIG.BUILDING_EVENTS?.INITIAL_DELAY_REAL_SEC ?? 180
+    buildingEventAcc: CONFIG.BUILDING_EVENTS?.INITIAL_DELAY_REAL_SEC ?? 180,
+    bgPassiveAcc: 0,
+    bgEventCooldownHours: 4.0,
+    bgPassiveHourlyRate: 0,
+    bgEfficiencyPct: 100
   };
 }
 
@@ -554,6 +558,7 @@ function createInitialStateObject(preserved = {}) {
       activeMiniGame: null,
       lastRideMiniGameMode: '',
       floatingFeedbacks: [],
+      snoozedBgCityAlertUntilMs: 0,
       lastInterstitialTimestamp: 0,
       auth: {
         sdkAvailable: false,
@@ -962,6 +967,7 @@ export function switchActiveCity(cityId) {
   state.runtime.selectedSlotId = null;
   state.runtime.selectedSectorId = null;
   state.runtime.selectedCarId = null;
+  state.runtime.floatingFeedbacks.length = 0;
   bindParkToState(target);
 
   emitEvent('active_city_changed', { cityId, park: target });
@@ -1780,6 +1786,131 @@ export function setLastInterstitialTimestamp(ts) {
 export function setAuthRuntimeState(patch) {
   Object.assign(state.runtime.auth, patch);
   emitEvent('auth_changed', { ...state.runtime.auth });
+}
+
+export function snoozeInactiveCityAlerts(ms = 45000) {
+  state.runtime.snoozedBgCityAlertUntilMs = Date.now() + Math.max(5000, ms);
+  emitEvent('bg_city_alert_changed', getInactiveCitiesAlerts());
+}
+
+function getZonePassiveHourlyEstimate(park) {
+  if (!park?.zones) return 0;
+  let sum = 0;
+  for (const [zId, zObj] of Object.entries(park.zones)) {
+    const lvl = zObj?.level || 0;
+    if (lvl <= 0 || zObj.isBroken || zObj.isConstructing) continue;
+    const arr = CONFIG.ZONES[zId]?.hourlyPassiveIncome;
+    if (Array.isArray(arr) && arr[lvl]) sum += arr[lvl];
+  }
+  return sum;
+}
+
+export function getParkPassiveStatus(cityId) {
+  syncCurrentParkFromState();
+  const park = state?.parks?.[cityId];
+  if (!park) return null;
+  const cityCfg = getCityConfigById(cityId);
+  const cars = Array.isArray(park.cars) ? park.cars : [];
+  const drivers = Array.isArray(park.drivers) ? park.drivers : [];
+  const zones = park.zones || {};
+  const stock = park.warehouse?.stock || {};
+  const caps = park.warehouse?.capacity || {};
+
+  let brokenCars = 0;
+  let needsFuel = false;
+  let needsEv = false;
+  let operationalCars = 0;
+  for (const c of cars) {
+    if (c.isBroken) brokenCars += 1;
+    else operationalCars += 1;
+    const tpl = CONFIG.CARS?.CATALOG?.find((m) => m.key === c.modelKey) || CONFIG.CAR_CATALOG?.[c.modelKey];
+    if (tpl?.isElectric) needsEv = true;
+    else if (!tpl?.isHelicopter) needsFuel = true;
+  }
+
+  const brokenZones = [];
+  for (const zId of ['fuel_station', 'car_wash', 'workshop']) {
+    const z = zones[zId];
+    if (z && (z.level || 0) >= 1 && z.isBroken) brokenZones.push(zId);
+  }
+
+  const lowSupplies = [];
+  const resChecks = [
+    { id: 'fuel', req: needsFuel },
+    { id: 'electric', req: needsEv },
+    { id: 'chem', req: (zones.car_wash?.level || 0) >= 1 },
+    { id: 'parts', req: (zones.workshop?.level || 0) >= 1 },
+    { id: 'tires', req: (zones.tire_center?.level || 0) >= 1 }
+  ];
+  let outOfStockPenalty = false;
+  for (const rc of resChecks) {
+    if (!rc.req) continue;
+    const qty = Number(stock[rc.id] ?? 0);
+    const cap = Number(caps[rc.id] ?? CONFIG.WAREHOUSE_DEFAULTS?.capacity?.[rc.id] ?? 20);
+    if (qty <= Math.max(2, cap * 0.12)) {
+      lowSupplies.push(rc.id);
+      if (qty <= 1) outOfStockPenalty = true;
+    }
+  }
+
+  const penalty =
+    Math.min(0.6, brokenCars * 0.2) +
+    Math.min(0.45, brokenZones.length * 0.25) +
+    (outOfStockPenalty ? 0.45 : lowSupplies.length > 0 ? 0.18 : 0);
+  const efficiencyPct = Math.round(clamp(1 - penalty, 0.15, 1.0) * 100);
+
+  const activePairs = Math.max(0, Math.min(operationalCars, Math.max(1, drivers.length)));
+  const fareScale = cityCfg.fareScale || 1.0;
+  const currencyRef = (CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 680 : 135;
+  const boostMult = (state.adBoosts?.untilTimestamp || 0) > Date.now() ? 2.0 : 1.0;
+  const fallbackHourly =
+    (activePairs * currencyRef * fareScale + getZonePassiveHourlyEstimate(park) * fareScale) *
+    (efficiencyPct / 100) *
+    boostMult;
+
+  const rtRate = park._rt?.bgPassiveHourlyRate;
+  const passivePerHour = Math.round(rtRate > 0 || activePairs === 0 ? (rtRate ?? fallbackHourly) : fallbackHourly);
+
+  return {
+    cityId,
+    name: park.name || L(cityCfg.defaultNameRu, cityCfg.defaultNameEn),
+    emoji: cityCfg.emoji || '📍',
+    brokenCars,
+    brokenZones,
+    lowSupplies,
+    efficiencyPct,
+    passivePerHour,
+    hasIssues: brokenCars > 0 || brokenZones.length > 0 || lowSupplies.length > 0
+  };
+}
+
+export function getInactiveCitiesAlerts() {
+  const alerts = [];
+  for (const cityId of Object.keys(state?.parks || {})) {
+    if (cityId === state.activeCityId) continue;
+    const info = getParkPassiveStatus(cityId);
+    if (!info || !info.hasIssues) continue;
+    const issues = [];
+    if (info.brokenCars > 0) {
+      issues.push(L(`🔧 Поломка авто (${info.brokenCars})`, `🔧 ${info.brokenCars} broken car(s)`));
+    }
+    if (info.brokenZones.length > 0) {
+      issues.push(L(`⚠️ Станция сломана (${info.brokenZones.length})`, `⚠️ ${info.brokenZones.length} station(s) down`));
+    }
+    if (info.lowSupplies.length > 0) {
+      const names = info.lowSupplies
+        .map((id) => {
+          const cfg = CONFIG.RESOURCES?.[id];
+          return cfg ? L(cfg.ru, cfg.en) : id;
+        })
+        .slice(0, 2)
+        .join(', ');
+      issues.push(L(`📦 Мало сырья: ${names}`, `📦 Low stock: ${names}`));
+    }
+    alerts.push({ ...info, issues });
+  }
+  alerts.sort((a, b) => (b.brokenCars + b.brokenZones.length) - (a.brokenCars + a.brokenZones.length));
+  return alerts;
 }
 
 export function pushFloatingFeedback({ text, subtext = '', color = '#fbbf24', worldPos = null, priceBadge = null, critical = false }) {

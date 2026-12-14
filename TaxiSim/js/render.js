@@ -155,6 +155,7 @@ const nightWindowMatCache = new Map();
 const constructionAnimators = [];
 const radarDishes = [];
 const inflatableAnimators = [];
+const garageDoors = [];
 const staffFigures = Object.create(null);
 let barrierArmPivot = null;
 let weatherPoints = null;
@@ -403,16 +404,21 @@ function getServiceBaySpots(zoneId) {
   const cityCfg = getCurrentCityConfig();
   if (zoneId === 'tire_center') {
     const slotId = getState().zones.tire_center?.slotId;
+    const tcLvl = Math.max(1, getState().zones.tire_center?.level || 1);
     const slotCfg = slotId ? getSlotConfig(slotId, cityCfg) : null;
     if (slotCfg) {
       const yaw = slotCfg.yaw || 0;
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
-      const fwdZ = 3.5;
-      return [-2.4, 0, 2.4].map((lx) => ({
+      const lxArr = tcLvl >= 3 ? [-2.25, 0, 2.25] : tcLvl === 2 ? [-1.35, 1.35] : [0];
+      const fwdZ = 0.55;
+      const approachZ = 4.7;
+      return lxArr.map((lx) => ({
         x: slotCfg.x + lx * cosY + fwdZ * sinY,
         z: slotCfg.z - lx * sinY + fwdZ * cosY,
-        yaw
+        yaw,
+        approachX: slotCfg.x + lx * cosY + approachZ * sinY,
+        approachZ: slotCfg.z - lx * sinY + approachZ * cosY
       }));
     }
   }
@@ -438,8 +444,8 @@ function getServiceBaySpots(zoneId) {
     ];
   }
   return [
-    { x: 16.5 + d.dx, z: -6.8 + d.dz, yaw: 0 },
-    { x: 20.4 + d.dx, z: -6.8 + d.dz, yaw: 0 }
+    { x: 16.5 + d.dx, z: -9.85 + d.dz, yaw: 0, approachX: 16.5 + d.dx, approachZ: -5.4 + d.dz },
+    { x: 20.4 + d.dx, z: -9.85 + d.dz, yaw: 0, approachX: 20.4 + d.dx, approachZ: -5.4 + d.dz }
   ];
 }
 
@@ -1109,6 +1115,50 @@ export function buildPersonWalkPath(fromX, fromZ, toX, toZ, state = getState(), 
   return out;
 }
 
+function getStaffGarageSideDoors(roleId, state, cityCfg) {
+  if (roleId === 'mechanic') {
+    const wsLvl = Math.max(1, state.zones?.workshop?.level || 1);
+    if (wsLvl < 2) return null;
+    const dWs = getCoreDelta('workshop', cityCfg);
+    return {
+      out: clampInsideCompoundFence(13.05 + dWs.dx, -9.70 + dWs.dz, state, cityCfg, 0.72),
+      inPt: { x: 14.85 + dWs.dx, z: -9.70 + dWs.dz },
+      isInsideFn: (px, pz) => px > 14.15 + dWs.dx && pz < -8.35 + dWs.dz
+    };
+  }
+  if (roleId === 'tire_master') {
+    const tcObj = state.zones?.tire_center;
+    if (!tcObj || tcObj.level < 1 || !tcObj.slotId) return null;
+    const sCfg = getSlotConfig(tcObj.slotId, cityCfg);
+    if (!sCfg) return null;
+    const shellW = tcObj.level >= 3 ? 7.4 : tcObj.level === 2 ? 6.0 : 4.4;
+    const yaw = sCfg.yaw || 0;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const toWorld = (lx, lz) => ({
+      x: sCfg.x + lx * cosY + lz * sinY,
+      z: sCfg.z - lx * sinY + lz * cosY
+    });
+    const toLocal = (wx, wz) => {
+      const dx = wx - sCfg.x;
+      const dz = wz - sCfg.z;
+      return {
+        lx: dx * cosY - dz * sinY,
+        lz: dx * sinY + dz * cosY
+      };
+    };
+    return {
+      out: clampInsideCompoundFence(toWorld(-(shellW * 0.5 + 0.85), 0.20).x, toWorld(-(shellW * 0.5 + 0.85), 0.20).z, state, cityCfg, 0.72),
+      inPt: toWorld(-(shellW * 0.5 - 0.55), 0.20),
+      isInsideFn: (px, pz) => {
+        const l = toLocal(px, pz);
+        return l.lx > -shellW * 0.5 + 0.12 && l.lx < shellW * 0.5 && l.lz > -2.5 && l.lz < 1.85;
+      }
+    };
+  }
+  return null;
+}
+
 function getStaffHomeSpot(roleId, state, cityCfg) {
   const lay = cityCfg.layout;
   let spot = null;
@@ -1119,8 +1169,14 @@ function getStaffHomeSpot(roleId, state, cityCfg) {
     const p = lay.core.car_wash;
     spot = { x: p.x + (p.x > 0 ? -4.3 : 4.3), z: p.z + 1.5 };
   } else if (roleId === 'mechanic') {
+    const door = getStaffGarageSideDoors('mechanic', state, cityCfg);
+    if (door) return door.out;
     const p = lay.core.workshop;
     spot = { x: p.x + (p.x > 0 ? -4.3 : 4.3), z: p.z + 1.5 };
+  } else if (roleId === 'tire_master') {
+    const door = getStaffGarageSideDoors('tire_master', state, cityCfg);
+    if (door) return door.out;
+    return null;
   } else {
     const zoneId = CONFIG.STAFF_ROLES[roleId]?.zoneId;
     const zObj = zoneId ? state.zones?.[zoneId] : null;
@@ -1688,18 +1744,42 @@ function updateLivingPeopleActors(state, simDt) {
               const phaseCycle = (peopleAnimClock * 0.22 + actor.phase) % 1;
               activeProp = phaseCycle < 0.58 ? 'impactGun' : 'tire';
             }
+            const sideDoor = getStaffGarageSideDoors(roleId, state, cityCfg);
+            let moveGoalX = targetX;
+            let moveGoalZ = targetZ;
+            if (sideDoor && !sideDoor.isInsideFn(actor.x, actor.z) && sideDoor.isInsideFn(targetX, targetZ)) {
+              const doorSpan = Math.hypot(sideDoor.out.x - sideDoor.inPt.x, sideDoor.out.z - sideDoor.inPt.z);
+              const distToIn = Math.hypot(actor.x - sideDoor.inPt.x, actor.z - sideDoor.inPt.z);
+              if (distToIn > doorSpan + 0.25) {
+                moveGoalX = sideDoor.out.x;
+                moveGoalZ = sideDoor.out.z;
+              } else {
+                moveGoalX = sideDoor.inPt.x;
+                moveGoalZ = sideDoor.inPt.z;
+              }
+            }
             faceYaw = Math.atan2(lookX - actor.x, lookZ - actor.z);
             const arrived = stepPersonAlongPath(
-              actor, actorKey, targetX, targetZ, dt, 2.9, faceYaw,
+              actor, actorKey, moveGoalX, moveGoalZ, dt, 2.9, faceYaw,
               state, cityCfg, bayObstacles, allPeople,
               { skipYield: true, arrivalRadius: 0.28 }
             );
-            setPersonActiveProp(actor, arrived ? activeProp : roleId === 'tire_master' ? 'tire' : '');
-            if (arrived) animatePersonActivity(actor, activeProp, dt);
+            const atFinalSpot = arrived && moveGoalX === targetX && moveGoalZ === targetZ;
+            setPersonActiveProp(actor, atFinalSpot ? activeProp : roleId === 'tire_master' ? 'tire' : '');
+            if (atFinalSpot) animatePersonActivity(actor, activeProp, dt);
           }
         } else {
           actor.servicingCarId = null;
-          const arrived = stepPersonAlongPath(actor, actorKey, home.x, home.z, dt, 2.6, 0, state, cityCfg, obstacles, allPeople);
+          const sideDoor = getStaffGarageSideDoors(roleId, state, cityCfg);
+          let homeGoalX = home.x;
+          let homeGoalZ = home.z;
+          let walkObstacles = obstacles;
+          if (sideDoor && sideDoor.isInsideFn(actor.x, actor.z)) {
+            homeGoalX = sideDoor.out.x;
+            homeGoalZ = sideDoor.out.z;
+            walkObstacles = getObstaclesForStaff(obstacles, rCfg.zoneId);
+          }
+          const arrived = stepPersonAlongPath(actor, actorKey, homeGoalX, homeGoalZ, dt, 2.6, 0, state, cityCfg, walkObstacles, allPeople);
           setPersonActiveProp(actor, '');
           if (arrived) animatePersonActivity(actor, 'idle', dt);
         }
@@ -3420,13 +3500,14 @@ function rebuildDynamicZones() {
   constructionAnimators.length = 0;
   radarDishes.length = 0;
   inflatableAnimators.length = 0;
+  garageDoors.length = 0;
   zoneNightGlowMeshes.length = 0;
   for (const k of Object.keys(staffFigures)) delete staffFigures[k];
 
   dynamicZonesGroup = new THREE.Group();
   const state = getState();
   const cityCfg = getCurrentCityConfig();
-  const ctx = { renderer, spinningBeacons, radarDishes, staffFigures, inflatableAnimators };
+  const ctx = { renderer, spinningBeacons, radarDishes, staffFigures, inflatableAnimators, garageDoors };
 
   // 1. Внутренние дороги комплекса и прогрессивный забор по периметру территории
   buildCompoundRoadNetwork(dynamicZonesGroup, state, cityCfg);
@@ -3532,6 +3613,7 @@ function rebuildDynamicZones() {
     ...spinningBeacons.map((sb) => sb.beacon),
     ...constructionAnimators.map((ca) => ca.root),
     ...inflatableAnimators.map((ia) => ia.root),
+    ...garageDoors.map((gd) => gd.doorPivot),
     ...Object.values(staffFigures),
     ...clickablePickMeshes,
     ...zoneNightGlowMeshes
@@ -4032,6 +4114,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
           yaw: prevYaw,
           speed: 0,
           goalKey: baySpot ? `bay:${car.serviceTask.zoneId}:${(car.serviceTask.baySlotIndex || 0) % spots.length}` : brokenEntry ? `broken_lot:${brokenEntry.idx}` : '',
+          bayExitPoint: baySpot?.approachX !== undefined ? { x: baySpot.approachX, z: baySpot.approachZ } : null,
           tripPhase: 'none',
           waypoints: [],
           lastPaint: paint
@@ -4195,7 +4278,12 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
         } else {
           actor.tripPhase = 'outbound';
           actor.group.visible = true;
-          const wps = actor.z < 26.5 ? buildYardWaypoints(actor.x, actor.z, lay.exitX, lay.laneZ, null) : [];
+          const exitPt = actor.bayExitPoint;
+          actor.bayExitPoint = null;
+          const startX = exitPt ? exitPt.x : actor.x;
+          const startZ = exitPt ? exitPt.z : actor.z;
+          const wps = startZ < 26.5 ? buildYardWaypoints(startX, startZ, lay.exitX, lay.laneZ, null) : [];
+          if (exitPt) wps.unshift({ x: exitPt.x, z: exitPt.z });
           const stLvl = lay.streetsLevel || 1;
           if (stLvl >= 3 && Math.random() < 0.42) {
             // Выезд через городскую сеть улиц (Восточный/Западный проспект -> Северный бульвар)
@@ -4273,11 +4361,12 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
       ) {
         const spots = getServiceBaySpots(car.serviceTask.zoneId);
         const idx = (car.serviceTask.baySlotIndex || 0) % spots.length;
-        destX = spots[idx].x;
-        destZ = spots[idx].z;
-        destYaw = spots[idx].yaw;
+        const chosenSpot = spots[idx];
+        destX = chosenSpot.x;
+        destZ = chosenSpot.z;
+        destYaw = chosenSpot.yaw;
         nextKey = `bay:${car.serviceTask.zoneId}:${idx}`;
-        bayTarget = { nextKey, destX, destZ, destYaw };
+        bayTarget = { nextKey, destX, destZ, destYaw, chosenSpot };
       } else if (car.isBroken && car.status === 'idle') {
         const qEntry = brokenQueueMap.get(car.id);
         if (qEntry) {
@@ -4292,6 +4381,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
         if (actor.goalKey === 'on_trip' && actor.z > 26.5 && actor.x < HORIZON_X - 6) {
           // Доезжаем до горизонта без рывка
         } else {
+          const prevExit = actor.bayExitPoint;
           if (actor.tripPhase === 'city_wait' || (actor.goalKey === 'on_trip' && actor.x >= HORIZON_X - 6)) {
             actor.x = HORIZON_X;
             actor.z = 26.0;
@@ -4301,7 +4391,21 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
           actor.group.visible = true;
           actor.goalKey = nextKey;
           actor.tripPhase = 'none';
-          actor.waypoints = buildYardWaypoints(actor.x, actor.z, destX, destZ, destYaw);
+          const approachX = bayTarget?.chosenSpot?.approachX;
+          const approachZ = bayTarget?.chosenSpot?.approachZ;
+          const routeStartX = prevExit ? prevExit.x : actor.x;
+          const routeStartZ = prevExit ? prevExit.z : actor.z;
+          let wps;
+          if (approachX !== undefined && approachZ !== undefined) {
+            wps = buildYardWaypoints(routeStartX, routeStartZ, approachX, approachZ, destYaw);
+            wps.push({ x: destX, z: destZ, finalYaw: destYaw });
+            actor.bayExitPoint = { x: approachX, z: approachZ };
+          } else {
+            wps = buildYardWaypoints(routeStartX, routeStartZ, destX, destZ, destYaw);
+            actor.bayExitPoint = null;
+          }
+          if (prevExit) wps.unshift({ x: prevExit.x, z: prevExit.z });
+          actor.waypoints = wps;
         }
       }
     }
@@ -6622,6 +6726,41 @@ function ensureStreetEventRigs() {
   }
 }
 
+function updateGarageDoors(state, dtSec) {
+  if (!garageDoors.length) return;
+  const cars = state?.cars || [];
+  const k = 1 - Math.exp(-6.5 * Math.max(0.016, dtSec));
+
+  for (let i = 0; i < garageDoors.length; i += 1) {
+    const gd = garageDoors[i];
+    let wantOpen = false;
+    for (let c = 0; c < cars.length; c += 1) {
+      const car = cars[c];
+      const actor = taxiActors.get(car.id);
+      if (!actor || !actor.group?.visible) continue;
+      const distToDoor = Math.hypot(actor.x - gd.worldX, actor.z - gd.worldZ);
+      const isThisBay =
+        car.serviceTask &&
+        car.serviceTask.zoneId === gd.zoneId &&
+        ((car.serviceTask.baySlotIndex || 0) % Math.max(1, gd.bayCount)) === gd.bayIndex;
+      if ((isThisBay && distToDoor < 9.5) || distToDoor < 3.6) {
+        wantOpen = true;
+        break;
+      }
+    }
+    const target = wantOpen ? 1 : 0;
+    if (Math.abs(target - gd.openAmt) > 0.002) {
+      gd.openAmt += (target - gd.openAmt) * k;
+      gd.doorPivot.scale.y = 1 - gd.openAmt * 0.91;
+      sceneDirty = true;
+    } else if (gd.openAmt !== target) {
+      gd.openAmt = target;
+      gd.doorPivot.scale.y = 1 - gd.openAmt * 0.91;
+      sceneDirty = true;
+    }
+  }
+}
+
 function updateStreetEventsVisuals(tSec) {
   const evSnap = getActive3DEventsSnapshot();
   if (evSnap.cashVan || evSnap.skyBlimp || evSnap.microSpot) {
@@ -6771,6 +6910,7 @@ export function renderTerritoryFrame(realDtSec) {
     updateSupplyDeliveries(state, simDt, light.streetLights, lowGfx);
     tickCommercialVisitors(state, simDt, light.streetLights, lowGfx);
     updateLivingPeopleActors(state, simDt);
+    updateGarageDoors(state, simDt || clampedRealDt);
   }
 
   if (barrierArmPivot) {

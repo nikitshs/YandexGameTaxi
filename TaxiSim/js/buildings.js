@@ -388,17 +388,19 @@ function completeZoneConstruction(z, state = getState()) {
     }
   }
 
-  playSfx('fanfare');
-  if (cfg) {
-    pushFloatingFeedback({
-      text: `${L(cfg.ru, cfg.en)} — ${L('Ур.', 'Lvl')} ${z.level}!`,
-      subtext: L('Строительство завершено', 'Construction complete'),
-      color: '#4ade80'
-    });
+  if (!isBackgroundSim()) {
+    playSfx('fanfare');
+    if (cfg) {
+      pushFloatingFeedback({
+        text: `${L(cfg.ru, cfg.en)} — ${L('Ур.', 'Lvl')} ${z.level}!`,
+        subtext: L('Строительство завершено', 'Construction complete'),
+        color: '#4ade80'
+      });
+    }
+    notifyHappyTime();
+    emitEvent('zone_upgraded_bounce', { zoneId: z.id, level: z.level });
+    emitEvent('juice_celebrate', { kind: 'upgrade', zoneId: z.id, level: z.level });
   }
-  notifyHappyTime();
-  emitEvent('zone_upgraded_bounce', { zoneId: z.id, level: z.level });
-  emitEvent('juice_celebrate', { kind: 'upgrade', zoneId: z.id, level: z.level });
   emitEvent('zone_completed', { zoneId: z.id, level: z.level });
   emitEvent('zones_changed', { zoneId: z.id });
 }

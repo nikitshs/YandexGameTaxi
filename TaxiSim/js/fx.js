@@ -1,7 +1,8 @@
 // js/fx.js
 // Lightweight 2D Canvas Juice FX: flying currency coins into HUD balance + confetti bursts
 
-import { subscribe } from './state.js';
+import { CONFIG } from './config.js';
+import { subscribe, isBackgroundSim, getCurrentCityConfig } from './state.js';
 import { getCurrencySymbol } from './i18n.js';
 
 let canvasEl = null;
@@ -105,7 +106,7 @@ function tickFx(nowMs) {
     const inv = 1 - ease;
     const x = inv * inv * c.sx + 2 * inv * ease * c.cx + ease * ease * tx;
     const y = inv * inv * c.sy + 2 * inv * ease * c.cy + ease * ease * ty;
-    const scale = 0.72 + Math.sin(t * Math.PI) * 0.42;
+    const scale = (c.coinScale || 1) * (0.72 + Math.sin(t * Math.PI) * 0.42);
 
     ctx.save();
     ctx.translate(x, y);
@@ -155,27 +156,36 @@ export function spawnConfettiBurst(x, y, count = 42) {
   ensureLoop();
 }
 
-export function spawnFlyingCoins(x, y, count = 7) {
+export function spawnFlyingCoins(x, y, count = 7, { spread = 130, scale = 1.0 } = {}) {
   if (!ctx || typeof window === 'undefined') return;
   const sx = Number.isFinite(x) ? x : window.innerWidth * 0.5;
   const sy = Number.isFinite(y) ? y : window.innerHeight * 0.55;
   const target = getHudMoneyTarget();
-  const capped = Math.min(18, Math.max(1, count));
+  const capped = Math.min(28, Math.max(1, count));
   for (let i = 0; i < capped; i += 1) {
-    const spreadX = (Math.random() - 0.5) * 130;
-    const spreadY = -55 - Math.random() * 95;
+    const spreadX = (Math.random() - 0.5) * spread;
+    const spreadY = -55 - Math.random() * (spread * 0.72);
     coins.push({
-      sx: sx + (Math.random() - 0.5) * 24,
-      sy: sy + (Math.random() - 0.5) * 16,
+      sx: sx + (Math.random() - 0.5) * 28,
+      sy: sy + (Math.random() - 0.5) * 18,
       cx: (sx + target.x) * 0.5 + spreadX,
       cy: Math.min(sy, target.y) + spreadY,
       tx: target.x,
       ty: target.y,
-      age: -i * 0.045,
-      duration: 0.55 + Math.random() * 0.18
+      coinScale: scale,
+      age: -i * 0.036,
+      duration: 0.52 + Math.random() * 0.2
     });
   }
   ensureLoop();
+}
+
+export function clearJuiceFx() {
+  confetti.length = 0;
+  coins.length = 0;
+  if (ctx && canvasEl) {
+    ctx.clearRect(0, 0, window.innerWidth || canvasEl.width, window.innerHeight || canvasEl.height);
+  }
 }
 
 export function initJuiceFx() {
@@ -188,38 +198,72 @@ export function initJuiceFx() {
     window.addEventListener('resize', resizeCanvas);
   }
 
+  subscribe('active_city_changed', clearJuiceFx);
+
   subscribe('juice_celebrate', (p) => {
+    if (isBackgroundSim()) return;
     const cx = p?.screenPos?.x ?? window.innerWidth * 0.5;
     const cy = p?.screenPos?.y ?? window.innerHeight * 0.42;
     spawnConfettiBurst(cx, cy, p?.count || 42);
-    spawnFlyingCoins(cx, cy, p?.coins || 8);
+    if (Number(p?.coins) > 0) {
+      spawnFlyingCoins(cx, cy, Number(p.coins));
+    }
   });
 
   subscribe('car_nitro', (p) => {
+    if (isBackgroundSim()) return;
     const sx = p?.screenPos?.x ?? window.innerWidth * 0.5;
     const sy = p?.screenPos?.y ?? window.innerHeight * 0.52;
-    spawnFlyingCoins(sx, sy, Math.min(8, 3 + (p?.combo || 1)));
+    spawnFlyingCoins(sx, sy, Math.min(8, 3 + (p?.combo || 1)), { spread: 110, scale: 0.95 });
   });
 
-  subscribe('trip_completed', () => {
-    spawnFlyingCoins(window.innerWidth * 0.52, window.innerHeight * 0.56, 4);
+  subscribe('trip_completed', (p) => {
+    if (isBackgroundSim()) return;
+    const payout = Math.max(0, Number(p?.payout) || 0);
+    if (payout <= 0) return;
+    const fareScale = getCurrentCityConfig()?.fareScale || 1;
+    const baseRef = ((CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 650 : 140) * fareScale;
+    const ratio = payout / Math.max(1, baseRef);
+    const sx = window.innerWidth * 0.52;
+    const sy = window.innerHeight * 0.56;
+
+    let count = 3;
+    let spread = 85;
+    let coinScale = 0.88;
+    if (ratio >= 3.5) {
+      count = Math.min(26, Math.round(16 + ratio * 2));
+      spread = 230;
+      coinScale = 1.24;
+      spawnConfettiBurst(sx, sy, 26);
+    } else if (ratio >= 1.8) {
+      count = Math.round(10 + ratio * 2.5);
+      spread = 185;
+      coinScale = 1.12;
+      spawnConfettiBurst(sx, sy, 12);
+    } else if (ratio >= 0.85) {
+      count = Math.round(5 + ratio * 3);
+      spread = 135;
+      coinScale = 1.0;
+    }
+    spawnFlyingCoins(sx, sy, count, { spread, scale: coinScale });
   });
 
   subscribe('street_event_claimed', (p) => {
+    if (isBackgroundSim()) return;
     const sx = p?.screenPos?.x ?? window.innerWidth * 0.5;
     const sy = p?.screenPos?.y ?? window.innerHeight * 0.48;
     spawnConfettiBurst(sx, sy, 28);
-    spawnFlyingCoins(sx, sy, 9);
   });
 
   subscribe('city_unlocked', () => {
+    if (isBackgroundSim()) return;
     spawnConfettiBurst(window.innerWidth * 0.5, window.innerHeight * 0.38, 64);
-    spawnFlyingCoins(window.innerWidth * 0.5, window.innerHeight * 0.45, 14);
   });
 
   subscribe('quest_changed', (q) => {
+    if (isBackgroundSim()) return;
     if (q?.completed) {
-      spawnFlyingCoins(120, 95, 5);
+      spawnConfettiBurst(120, 95, 22);
     }
   });
 }

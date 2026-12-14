@@ -11,6 +11,10 @@ import {
   recordDirectorActivity,
   tickFloatingFeedbacks,
   forEachUnlockedPark,
+  withCityContext,
+  adjustMoney,
+  emitEvent,
+  getParkPassiveStatus,
   toggleInfiniteMoneyCheat
 } from './state.js';
 import { tickGameTime } from './time.js';
@@ -114,13 +118,93 @@ function setupLifecycleAndVisibilityHandlers() {
   });
 }
 
+function tickInactiveParkPassive(park, cityId, dtGameHours) {
+  if (!park || dtGameHours <= 0) return;
+  const status = getParkPassiveStatus(cityId);
+  if (!status) return;
+
+  const rt = park._rt || (park._rt = {});
+  rt.bgPassiveHourlyRate = status.passivePerHour;
+  rt.bgEfficiencyPct = status.efficiencyPct;
+
+  const cars = Array.isArray(park.cars) ? park.cars : [];
+  const drivers = Array.isArray(park.drivers) ? park.drivers : [];
+  const zones = park.zones || {};
+  const stock = park.warehouse?.stock;
+  const opCars = cars.filter((c) => !c.isBroken);
+  const activePairs = Math.max(0, Math.min(opCars.length, Math.max(1, drivers.length)));
+
+  // Пассивный доход свёрнутого города (тихо, без эффектов/монет на активной карте)
+  if (status.passivePerHour > 0) {
+    const cityCfg = CONFIG.CITIES.find((c) => c.id === cityId) || CONFIG.CITIES[0];
+    const threshold = Math.max(80, Math.round(120 * (cityCfg?.fareScale || 1)));
+    rt.bgPassiveAcc = (rt.bgPassiveAcc || 0) + status.passivePerHour * dtGameHours;
+    if (rt.bgPassiveAcc >= threshold) {
+      const payout = Math.floor(rt.bgPassiveAcc);
+      rt.bgPassiveAcc -= payout;
+      adjustMoney(payout, 'bg_passive', { cityId });
+    }
+  }
+
+  // Плавный расход запасов в свёрнутых городах
+  if (stock && activePairs > 0) {
+    const hadLowBefore = status.lowSupplies.length > 0;
+    let iceCount = 0;
+    let evCount = 0;
+    for (const c of opCars) {
+      const tpl = CONFIG.CARS?.CATALOG?.find((m) => m.key === c.modelKey);
+      if (tpl?.isElectric) evCount += 1;
+      else if (!tpl?.isHelicopter) iceCount += 1;
+    }
+    const fuelDraw = Math.min(activePairs, iceCount) * 0.42 * dtGameHours;
+    const evDraw = Math.min(activePairs, evCount) * 0.65 * dtGameHours;
+    if (stock.fuel !== undefined && fuelDraw > 0) stock.fuel = Math.max(0, stock.fuel - fuelDraw);
+    if (stock.electric !== undefined && evDraw > 0) stock.electric = Math.max(0, stock.electric - evDraw);
+    if (stock.chem !== undefined && (zones.car_wash?.level || 0) >= 1) {
+      stock.chem = Math.max(0, stock.chem - activePairs * 0.14 * dtGameHours);
+    }
+    if (stock.parts !== undefined && (zones.workshop?.level || 0) >= 1) {
+      stock.parts = Math.max(0, stock.parts - activePairs * 0.08 * dtGameHours);
+    }
+    if (stock.tires !== undefined && (zones.tire_center?.level || 0) >= 1) {
+      stock.tires = Math.max(0, stock.tires - activePairs * 0.03 * dtGameHours);
+    }
+    if (!hadLowBefore && getParkPassiveStatus(cityId)?.lowSupplies.length > 0) {
+      emitEvent('bg_city_alert_changed', { cityId });
+    }
+  }
+
+  // Редкие поломки в свёрнутых городах, требующие внимания игрока
+  rt.bgEventCooldownHours = (rt.bgEventCooldownHours ?? 4.5) - dtGameHours;
+  if (rt.bgEventCooldownHours <= 0) {
+    rt.bgEventCooldownHours = 4.5 + Math.random() * 3.5;
+    const brokenSt = ['fuel_station', 'car_wash', 'workshop'].filter((zId) => (zones[zId]?.level || 0) >= 1 && zones[zId]?.isBroken);
+    const workingSt = ['fuel_station', 'car_wash', 'workshop'].filter((zId) => (zones[zId]?.level || 0) >= 1 && !zones[zId]?.isBroken);
+    if (status.brokenCars < 2 && brokenSt.length < 1 && (opCars.length > 0 || workingSt.length > 0)) {
+      if (opCars.length > 0 && (workingSt.length === 0 || Math.random() < 0.65)) {
+        const pick = opCars[Math.floor(Math.random() * opCars.length)];
+        pick.isBroken = true;
+        pick.condition = Math.min(pick.condition || 45, 35);
+        if (pick.parts) pick.parts.engine = Math.min(pick.parts.engine || 45, 30);
+        pick.status = 'idle';
+        pick.serviceTask = null;
+        emitEvent('bg_city_alert_changed', { cityId });
+      } else if (workingSt.length > 0) {
+        const zId = workingSt[Math.floor(Math.random() * workingSt.length)];
+        zones[zId].isBroken = true;
+        emitEvent('bg_city_alert_changed', { cityId });
+      }
+    }
+  }
+}
+
 function stepFixedSimulation(dtSec, realStepSec) {
   const { dtGameHours, crossedMidnights } = tickGameTime(dtSec);
   tickMarket(dtGameHours);
   tickBranches(dtGameHours);
 
-  // Живая одновременная симуляция всех открытых таксопарков в сети
-  forEachUnlockedPark(() => {
+  const activeId = getState().activeCityId;
+  withCityContext(activeId, () => {
     tickPlotOps(dtGameHours);
     tickBuildings(dtSec, dtGameHours, realStepSec);
     tickWarehouse(dtSec, dtGameHours);
@@ -129,6 +213,12 @@ function stepFixedSimulation(dtSec, realStepSec) {
     tickLawyerAutoPay(dtSec);
     tickRaiseDemands(realStepSec);
     tickOrdersAndTrips(dtSec, dtGameHours);
+  });
+
+  forEachUnlockedPark((park, cityId) => {
+    if (cityId !== activeId) {
+      tickInactiveParkPassive(park, cityId, dtGameHours);
+    }
   });
 
   return { dtGameHours, crossedMidnights };

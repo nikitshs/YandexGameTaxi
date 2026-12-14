@@ -781,6 +781,37 @@ input:focus-visible {
   animation: beaconPulse 1.6s ease-in-out infinite;
   pointer-events: none;
 }
+.hub-alert-dot.pulse {
+  animation: beaconPulse 1.3s ease-in-out infinite;
+}
+.hud-park-btn {
+  position: relative;
+}
+.hud-park-btn .hub-alert-dot {
+  top: -3px;
+  right: -3px;
+}
+.state-node-btn.has-alert .state-node-circle {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.35), 0 4px 12px rgba(239, 68, 68, 0.35);
+}
+.state-node-alert-tag {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
 .hub-count-badge {
   position: absolute;
   top: 4px;
@@ -4147,6 +4178,7 @@ body.low-gfx .mg-leak-valve.leaking {
   z-index: 8;
 }
 .state-node-circle {
+  position: relative;
   width: 44px;
   height: 44px;
   border-radius: 999px;

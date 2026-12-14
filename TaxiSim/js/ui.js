@@ -39,7 +39,10 @@ import {
   updateSettings,
   emitEvent,
   adjustMoney,
-  resetStateForNewGame
+  resetStateForNewGame,
+  getInactiveCitiesAlerts,
+  getParkPassiveStatus,
+  snoozeInactiveCityAlerts
 } from './state.js';
 import { L, getLang, formatNumber, formatDecimal, getCurrencySymbol, onLangChange } from './i18n.js';
 import { svgIcon, seasonSvg, resourceSvg, zoneSvg } from './icons.js';
@@ -501,6 +504,9 @@ export function resolveActiveTopNotificationSlot(
   ) {
     return 'tire_soon';
   }
+  if (nowMs >= (state.runtime?.snoozedBgCityAlertUntilMs || 0) && getInactiveCitiesAlerts().length > 0) {
+    return 'bg_city_alert';
+  }
   return null;
 }
 
@@ -670,6 +676,22 @@ export function renderTopNotifications() {
           </div>
         </div>
       `;
+    } else if (slot === 'bg_city_alert') {
+      const topAlert = getInactiveCitiesAlerts()[0];
+      if (topAlert) {
+        tireHtml = `
+          <div class="tire-alert-card warn">
+            <div>
+              <strong>${topAlert.emoji} ${escapeHtml(topAlert.name)}: ${L('требуется внимание!', 'needs attention!')}</strong>
+              <div class="card-sub">${escapeHtml(topAlert.issues.join(' · '))} · ${L(`Доход ${topAlert.efficiencyPct}%`, `Output ${topAlert.efficiencyPct}%`)}</div>
+            </div>
+            <div class="tire-alert-actions">
+              <button class="btn amber" data-action="switch-city" data-city-id="${topAlert.cityId}">${L('Перейти', 'Switch')}</button>
+              <button class="eco-close-btn" data-action="snooze-bg-city-alert" aria-label="${L('Отложить', 'Snooze')}">×</button>
+            </div>
+          </div>
+        `;
+      }
     }
     setHtmlIfChanged(tireWarnEl, 'tireWarn', tireHtml);
   }
@@ -975,13 +997,16 @@ export function renderStateMapOverlay() {
     `);
   }
 
+  const bgAlertsMap = new Map(getInactiveCitiesAlerts().map((a) => [a.cityId, a]));
+
   const nodesHtml = pts.map(({ cfg: c }, idx) => {
     const park = state.parks?.[c.id];
     const isActive = c.id === state.activeCityId;
     const isSelected = c.id === selCfg.id;
     const prevUnlocked = idx === 0 || Boolean(state.parks?.[CONFIG.CITIES[idx - 1].id]);
+    const alertInfo = bgAlertsMap.get(c.id);
     const badgeSub = park
-      ? (isActive ? L('ЗДЕСЬ', 'ACTIVE') : L('СВОЙ', 'OPEN'))
+      ? (isActive ? L('ЗДЕСЬ', 'ACTIVE') : alertInfo ? `⚠️ ${alertInfo.efficiencyPct}%` : L('СВОЙ', 'OPEN'))
       : prevUnlocked
         ? formatShortRubles(c.unlockCost)
         : `🔒 ${formatShortRubles(c.unlockCost)}`;
@@ -989,12 +1014,12 @@ export function renderStateMapOverlay() {
 
     return `
       <button
-        class="state-node-btn ${park ? 'unlocked' : prevUnlocked ? 'next-unlock' : 'locked'} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''}"
+        class="state-node-btn ${park ? 'unlocked' : prevUnlocked ? 'next-unlock' : 'locked'} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${alertInfo ? 'has-alert' : ''}"
         style="left:${c.mapPos.x}%;top:${c.mapPos.y}%;"
         data-action="select-network-city"
         data-city-id="${c.id}"
       >
-        <span class="state-node-circle" aria-hidden="true">${c.emoji || '📍'}</span>
+        <span class="state-node-circle" aria-hidden="true">${c.emoji || '📍'}${alertInfo ? '<span class="state-node-alert-tag" aria-hidden="true">!</span>' : ''}</span>
         <span class="state-node-label">${escapeHtml(titleShort)}</span>
         <span class="state-node-price">${escapeHtml(badgeSub)}</span>
       </button>
@@ -1005,11 +1030,15 @@ export function renderStateMapOverlay() {
   if (selPark) {
     const ownLots = Object.entries(selPark.buildSlots || {}).filter(([id, s]) => getCityLotIds(selCfg).includes(id) && s?.owned).length;
     const totLots = getCityLotIds(selCfg).length;
+    const bgStat = !isSelActive ? getParkPassiveStatus(selCfg.id) : null;
+    const bgAlert = !isSelActive ? bgAlertsMap.get(selCfg.id) : null;
     const chips = [
       { cls: 'good', text: `💰 ×${selCfg.fareScale.toFixed(1)}` },
       { text: `🚕 ${(selPark.cars || []).length}` },
       { text: `👥 ${(selPark.drivers || []).length}` },
       { text: `🏗️ ${ownLots}/${totLots}` },
+      bgStat ? { cls: bgStat.efficiencyPct < 80 ? 'bad' : 'good', text: `💤 +${formatShortRubles(bgStat.passivePerHour)}/${L('ч', 'h')} (${bgStat.efficiencyPct}%)` } : null,
+      ...(bgAlert ? bgAlert.issues.map((iss) => ({ cls: 'bad', text: iss })) : []),
       selUniqCfg ? { cls: 'amber', text: `${selUniqCfg.emoji || '★'} ${L(selUniqCfg.ru, selUniqCfg.en)}` } : null
     ];
     footerHtml = `
@@ -1226,7 +1255,7 @@ export function finishGuidedTutorial({ rewardBonus = true } = {}) {
     adjustMoney(bonus, 'bonus', { reason: 'guided_tutorial_complete' });
     playSfx('fanfare');
     notifyHappyTime();
-    emitEvent('juice_celebrate', { kind: 'tutorial_complete', count: 56, coins: 12 });
+    emitEvent('juice_celebrate', { kind: 'tutorial_complete', count: 56 });
     showToast(L(`🎉 Обучение пройдено! Стартовый бонус +${formatRubles(bonus)}!`, `🎉 Onboarding Complete! +${formatRubles(bonus)} Bonus!`), 'good');
   }
   renderGuidedTutorial();
@@ -2005,10 +2034,12 @@ export function renderHudAll() {
       `);
     }
     if (parkSlot) {
+      const parkBgAlerts = getInactiveCitiesAlerts();
       setHtmlIfChanged(parkSlot, 'pod_park', `
         <button class="hud-park-btn" data-action="open-state-map" title="${escapeHtml(L(curCity.ru, curCity.en))}">
           <span>${curCity.emoji || '📍'} ${escapeHtml(curPark?.name || L(curCity.defaultNameRu, curCity.defaultNameEn))}</span>
           <small>${Object.keys(state.parks || {}).length}/${CONFIG.CITIES.length}</small>
+          ${parkBgAlerts.length > 0 ? '<span class="hub-alert-dot pulse"></span>' : ''}
         </button>
         <button class="hud-park-edit" data-action="open-park-rename" data-city-id="${curCity.id}" title="${L('Переименовать', 'Rename')}">✎</button>
       `);
@@ -2314,7 +2345,8 @@ export function renderHudAll() {
   const hasBroken = state.cars.some((c) => c.isBroken);
   const hasBadDrivers = (state.drivers || []).some((d) => isDriverAccidentProne(d));
   const finesCount = (state.fines || []).length;
-  const menuAlerts = finesCount + (hasBroken ? 1 : 0) + (hasBadDrivers ? 1 : 0) + (awaitingDeliveryCount > 0 ? 1 : 0);
+  const bgAlertsCount = getInactiveCitiesAlerts().length;
+  const menuAlerts = finesCount + (hasBroken ? 1 : 0) + (hasBadDrivers ? 1 : 0) + (awaitingDeliveryCount > 0 ? 1 : 0) + bgAlertsCount;
 
   const ordersCount = (state.orders || []).length;
   const readyOrdersCount = (state.orders || []).filter((o) => checkOrderAcceptability(o).ok).length;
@@ -2345,7 +2377,7 @@ export function renderHudAll() {
         </button>
         <button class="mobile-drawer-btn ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
           ${svgIcon('map', 18)} <span>${L('Карта', 'Map')}</span>
-          ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
+          ${bgAlertsCount > 0 ? `<span class="hub-count-badge">${bgAlertsCount}</span>` : opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
       </div>
       <div class="mobile-drawer-gauges">
@@ -2417,7 +2449,7 @@ export function renderHudAll() {
       <button class="dock-hub-btn dock-desktop-item ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
         ${svgIcon('map', 19)}
         <span>${L('Карта', 'Map')}</span>
-        ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
+        ${bgAlertsCount > 0 ? `<span class="hub-count-badge">${bgAlertsCount}</span>` : opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
     `);
   }
@@ -5380,6 +5412,11 @@ function setupUiEvents() {
         renderTopNotifications();
         break;
       }
+      case 'snooze-bg-city-alert': {
+        snoozeInactiveCityAlerts(45000);
+        renderTopNotifications();
+        break;
+      }
       case 'dismiss-tire-soon': {
         const st = getState();
         st.runtime.dismissedTireSoonSeasonIdx = st.gameTime.seasonIndex;
@@ -5884,7 +5921,14 @@ export function initUi() {
   subscribe('active_city_changed', () => {
     consoleDirty = true;
     renderStateMapOverlay();
+    renderTopNotifications();
     renderHudAll();
+  });
+
+  subscribe('bg_city_alert_changed', () => {
+    renderTopNotifications();
+    renderHudAll();
+    if (getState().runtime.stateMapOpen) renderStateMapOverlay();
   });
 
   subscribe('park_renamed', () => {
