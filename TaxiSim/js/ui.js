@@ -1455,7 +1455,7 @@ function buildLuckyWheelSvg(slices) {
     const x1 = cx + r * Math.cos(a1);
     const y1 = cy + r * Math.sin(a1);
     const midDeg = idx * sliceDeg;
-    const lbl = L(s.labelRu || s.label, s.labelEn || s.label);
+    const lbl = s.displayLabel || L(s.labelRu || s.label, s.labelEn || s.label);
     return `
       <g>
         <path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${s.color}" stroke="#0f172a" stroke-width="2" />
@@ -2133,7 +2133,7 @@ export function renderHudAll() {
       </button>${!hubBuilt ? `<div class="req-red-text">${L('Для найма оператора нужно построить IT-Диспетчерскую!', 'Build IT Dispatch Center to hire an Operator!')}</div>` : ''}`;
     } else if (dispStatus.isOnBreak) {
       autoModeHtml = `<button class="btn amber full radio-op-btn" data-action="open-hub" data-hub="orders">
-        ${svgIcon('coffee', 13)} <span>${getBreakReasonLabel(dispStatus.breakKind)} (${Math.ceil(dispStatus.breakRemainingSec)}с) · ${L('Вручную', 'Manual')}</span>
+        ${svgIcon('coffee', 13)} <span>${getBreakReasonLabel(dispStatus.breakKind)} (${Math.ceil(dispStatus.breakRemainingSec)}${L('с', 's')}) · ${L('Вручную', 'Manual')}</span>
       </button>`;
     } else {
       autoModeHtml = `<button class="btn ${autoActive ? 'emerald' : 'ghost'} full radio-op-btn" data-action="toggle-auto-dispatch">
@@ -2475,7 +2475,7 @@ function buildShiftWorkerCardHtml(roleId, shiftKey) {
     } else if (activeSt.isOnBreak) {
       const brkText = activeSt.breakArrived === false
         ? `${L('Идёт:', 'Walking:')} ${getBreakReasonLabel(activeSt.breakKind)}`
-        : `${getBreakReasonLabel(activeSt.breakKind)} (${Math.ceil(activeSt.breakRemainingSec)}с)`;
+        : `${getBreakReasonLabel(activeSt.breakKind)} (${Math.ceil(activeSt.breakRemainingSec)}${L('с', 's')})`;
       statusPill = `<span class="pill bad">${brkText}</span>`;
     } else {
       statusPill = `<span class="pill good">${L('На посту', 'Active')}</span>`;
@@ -2483,10 +2483,12 @@ function buildShiftWorkerCardHtml(roleId, shiftKey) {
   }
 
   const speedText = cfg.serviceSecByLevel
-    ? `${L('Время работы:', 'Service time:')} <b>${cfg.serviceSecByLevel[Math.max(1, lvl)]}с</b>${lvl < 5 && lvl >= 1 ? ` → ${cfg.serviceSecByLevel[lvl + 1]}с` : ''}`
+    ? `${L('Время работы:', 'Service time:')} <b>${cfg.serviceSecByLevel[Math.max(1, lvl)]}${L('с', 's')}</b>${lvl < 5 && lvl >= 1 ? ` → ${cfg.serviceSecByLevel[lvl + 1]}${L('с', 's')}` : ''}`
     : cfg.autoSettleChanceByLevel
       ? `${L('Штрафов −60% · Авто-оплата:', 'Fines −60% · Auto-pay:')} <b>${Math.round((cfg.autoSettleChanceByLevel[Math.max(1, lvl)] || 0.45) * 100)}%</b> (−${Math.round((cfg.fineDiscountByLevel?.[Math.max(1, lvl)] || 0) * 100)}%)`
-      : `${L('Интервал:', 'Dispatch:')} <b>${cfg.dispatchIntervalSec[Math.max(1, lvl)]}с</b> (+${Math.round((cfg.fareBonus[Math.max(1, lvl)] || 0) * 100)}%)`;
+      : cfg.dispatchIntervalSec
+        ? `${L('Интервал:', 'Dispatch:')} <b>${cfg.dispatchIntervalSec[Math.max(1, lvl)]}${L('с', 's')}</b> (+${Math.round((cfg.fareBonus?.[Math.max(1, lvl)] || 0) * 100)}%)`
+        : `${L('Уровень:', 'Skill:')} <b>${Math.max(1, lvl)}★</b>`;
 
   const wage = getStaffShiftHourlyWage(roleId, shiftKey);
   const shiftWageTotal = wage * 12;
@@ -2556,7 +2558,7 @@ function buildBuildingInspectorView() {
     metricsRows.push(`<div class="pnl-item"><span>${L('Ускорение поставок', 'Delivery Speedup')}</span><b>−${Math.round((1 - (cfg.deliverySpeedMult[lvl] || 1)) * 100)}%</b></div>`);
   } else if (zoneId === 'logistics_depot') {
     metricsRows.push(`<div class="pnl-item"><span>${L('Множитель склада', 'Storage Multiplier')}</span><b>×${cfg.capMult[lvl]}</b></div>`);
-    metricsRows.push(`<div class="pnl-item"><span>${L('Солнечная СЭС днём', 'Daytime Solar')}</span><b>+${cfg.solarKwhPerHour[lvl]} кВт·ч/ч</b></div>`);
+    metricsRows.push(`<div class="pnl-item"><span>${L('Солнечная СЭС днём', 'Daytime Solar')}</span><b>+${cfg.solarKwhPerHour[lvl]} ${L('кВт·ч/ч', 'kWh/h')}</b></div>`);
   } else if (zoneId === 'driver_cafe') {
     const food = Math.round(getResourceStock('provisions'));
     metricsRows.push(`<div class="pnl-item"><span>${L('Кофе и продукты на складе', 'Coffee & Food Stock')}</span><b>${food}</b></div>`);
@@ -2568,7 +2570,7 @@ function buildBuildingInspectorView() {
     metricsRows.push(`<div class="pnl-item"><span>${L('Бодрость водителей смены', 'Driver Stamina Bonus')}</span><b>+${Math.round((cfg.staminaBonus?.[lvl] || 0) * 100)}%</b></div>`);
   } else if (zoneId === 'station_kiosk') {
     metricsRows.push(`<div class="pnl-item"><span>${L('Приток заказов с вокзала', 'Station Order Demand')}</span><b>+${Math.round((cfg.demandBonus?.[lvl] || 0) * 100)}%</b></div>`);
-    metricsRows.push(`<div class="pnl-item"><span>${L('Ожидание клиентов в эфире', 'Order Patience Bonus')}</span><b>+${cfg.ttlBonusSec?.[lvl] || 0}с</b></div>`);
+    metricsRows.push(`<div class="pnl-item"><span>${L('Ожидание клиентов в эфире', 'Order Patience Bonus')}</span><b>+${cfg.ttlBonusSec?.[lvl] || 0}${L('с', 's')}</b></div>`);
   } else if (zoneId === 'business_lounge') {
     metricsRows.push(`<div class="pnl-item"><span>${L('Надбавка к чеку Комфорт/Бизнес', 'Comfort/Business Fare Bonus')}</span><b>+${Math.round((cfg.comfortBizFareBonus?.[lvl] || 0) * 100)}%</b></div>`);
     metricsRows.push(`<div class="pnl-item"><span>${L('Чистота салонов в рейсах', 'Cabin Dirt Reduction')}</span><b>−${Math.round((cfg.cleanWearReduction?.[lvl] || 0) * 100)}%</b></div>`);
@@ -2804,7 +2806,8 @@ function buildBuildingInspectorView() {
 }
 
 function buildSlotBuilderView() {
-  const slotId = getState().runtime.selectedSlotId;
+  const state = getState();
+  const slotId = state.runtime.selectedSlotId;
   const slotCfg = getSlotConfig(slotId);
   if (!slotCfg) return buildGarageHubView();
 
@@ -3442,7 +3445,7 @@ function buildSupplyHubView() {
           qIdx += 1;
           return `<span class="pill comfort">${svgIcon('supply', 12)} ${L(`Очередь #${qIdx}`, `Queue #${qIdx}`)} (+${formatDecimal(d.amount, 1)})</span>`;
         }
-        return `<span class="pill warn">${svgIcon('supply', 12)} ${L('В пути:', 'En route:')} +${formatDecimal(d.amount, 1)} (${Math.ceil(d.remainingSec)}с)</span>`;
+        return `<span class="pill warn">${svgIcon('supply', 12)} ${L('В пути:', 'En route:')} +${formatDecimal(d.amount, 1)} (${Math.ceil(d.remainingSec)}${L('с', 's')})</span>`;
       })
       .join(' ');
 
@@ -3628,7 +3631,7 @@ function buildStaffHubView() {
         const statusPillText = suspended
           ? L('ОТСТРАНЁН', 'SUSPENDED')
           : brkLabel
-            ? `${brkLabel}${d.breakKind && d.breakArrived !== false && !/\d+с\)/.test(brkLabel) ? ` (${Math.ceil(d.breakRemainingSec || 0)}с)` : ''}`
+            ? `${brkLabel}${d.breakKind && d.breakArrived !== false && !/\d+[сs]\)/.test(brkLabel) ? ` (${Math.ceil(d.breakRemainingSec || 0)}${L('с', 's')})` : ''}`
             : d.status === 'working'
               ? L('На линии', 'Working')
               : L('Готов', 'Ready');

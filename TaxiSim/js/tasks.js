@@ -14,10 +14,11 @@ import {
   pushFloatingFeedback,
   dismissZeroMoneyOffer,
   forEachUnlockedPark,
+  getCityFareScale,
   emitEvent,
   subscribe
 } from './state.js';
-import { L, formatNumber } from './i18n.js';
+import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { calculateParkValuation, formatRubles } from './economy.js';
 import { getZoneLevel, getBaseStaffHiredCount, getDistinctStaffRolesHiredCount, getStaffLevel, getOwnedLandSectorsCount, getBuiltBuildingsCount } from './buildings.js';
 import { fillAllWarehouseToMax } from './warehouse.js';
@@ -167,17 +168,102 @@ export function claimCurrentQuestReward() {
   return { ok: true, reward: status.reward };
 }
 
+// --- РАЗВИТИЕ И МАСШТАБИРОВАНИЕ НАГРАД (События, Колесо удачи, Ежедневные награды) ---
+
+export function getDevelopmentProgressMultiplier() {
+  const state = getState();
+  const net = getNetworkSummary();
+  const fareScale = Math.max(1, getCityFareScale());
+  const val = Math.max(0, calculateParkValuation());
+  const cfg = CONFIG.PROGRESSION.REWARDED_AD || {};
+  const valAnchor = cfg.PROGRESSION_VALUATION_ANCHOR || Math.max(120000, (cfg.CASH_BASE || 3000) * 85);
+  const valFactor = Math.pow(Math.max(1, val / valAnchor), 0.72);
+  const breadthFactor = 1 +
+    Math.max(0, (net.unlockedCities || 1) - 1) * 0.55 +
+    Math.max(0, (net.totalCars || 1) - 1) * 0.14 +
+    Math.max(0, net.totalLevels || 0) * 0.04;
+  const prestigeMult = 1 + (state.prestigePoints || 0) * 0.10;
+  const raw = Math.max(fareScale, (valFactor * 0.55 + breadthFactor * 0.45) * Math.sqrt(fareScale)) * prestigeMult;
+  return clamp(raw, 1.0, 250.0);
+}
+
+export function scaleProgressionCash(baseAmount, mult = getDevelopmentProgressMultiplier()) {
+  const raw = Math.max(0, (Number(baseAmount) || 0) * Math.max(1, mult));
+  if (raw <= 0) return 0;
+  let step = 250;
+  if (raw >= 100000) step = 5000;
+  else if (raw >= 10000) step = 1000;
+  return Math.max(step, Math.round(raw / step) * step);
+}
+
+export function getLuckySpinSliceCash(slice, mult = getDevelopmentProgressMultiplier()) {
+  if (!slice || slice.type !== 'cash') return 0;
+  return scaleProgressionCash(6000 * (slice.mult || 1), mult);
+}
+
+function formatCompactCash(amount, lang = 'ru', { withSymbol = true, space = true } = {}) {
+  const n = Math.max(0, Math.round(Number(amount) || 0));
+  const sym = withSymbol ? getCurrencySymbol() : '';
+  const prefix = sym === '$' ? '$' : '';
+  const suffix = sym && sym !== '$' ? `${space ? ' ' : ''}${sym}` : '';
+  if (n >= 1000000) {
+    const m = Math.round((n / 1000000) * 10) / 10;
+    const str = Number.isInteger(m) ? String(m) : m.toFixed(1);
+    return `${prefix}${str}${lang === 'ru' ? 'М' : 'M'}${suffix}`;
+  }
+  if (n >= 10000 || (!withSymbol && n >= 1000) || (withSymbol && !space && n >= 1000)) {
+    const kVal = n >= 10000 ? Math.round(n / 1000) : Math.round((n / 1000) * 10) / 10;
+    const str = Number.isInteger(kVal) ? String(kVal) : kVal.toFixed(1);
+    return `${prefix}${str}${lang === 'ru' ? 'К' : 'K'}${suffix}`;
+  }
+  return `${prefix}${formatNumber(n)}${suffix}`;
+}
+
+export function resolveScaledDailyReward(entry, mult = getDevelopmentProgressMultiplier()) {
+  if (!entry) return entry;
+  const cash = entry.cash ? scaleProgressionCash(entry.cash, mult) : 0;
+  const fallbackCash = entry.fallbackCash ? scaleProgressionCash(entry.fallbackCash, mult) : 0;
+  let labelRu = entry.labelRu;
+  let labelEn = entry.labelEn;
+  if (entry.carKey && cash > 0) {
+    labelRu = `Зикер EV + ${formatCompactCash(cash, 'ru', { withSymbol: false })}`;
+    labelEn = `Ziker EV + ${formatCompactCash(cash, 'en', { withSymbol: false })}`;
+  } else if (entry.boostMin && cash > 0) {
+    labelRu = `2× ${entry.boostMin}м + ${formatCompactCash(cash, 'ru', { withSymbol: false })}`;
+    labelEn = `2× ${entry.boostMin}m + ${formatCompactCash(cash, 'en', { withSymbol: false })}`;
+  } else if (entry.cash && cash > 0 && !entry.carKey && !entry.freeUpgrade) {
+    labelRu = `+${formatCompactCash(cash, 'ru', { withSymbol: true })}`;
+    labelEn = `+${formatCompactCash(cash, 'en', { withSymbol: true })}`;
+  }
+  return {
+    ...entry,
+    ...(entry.cash !== undefined ? { cash } : {}),
+    ...(entry.fallbackCash !== undefined ? { fallbackCash } : {}),
+    labelRu,
+    labelEn
+  };
+}
+
 // --- 7-ДНЕВНАЯ СЕРИЯ ВХОДОВ И КОЛЕСО УДАЧИ ---
 
 export function getDailyRewardsStatus() {
   const state = getState();
   const streak = clamp(Number(state.loginStreak) || 1, 1, 7);
   const canClaim = Boolean(state.pendingLoginReward);
-  const daysCfg = Array.isArray(CONFIG.DAILY_REWARDS) ? CONFIG.DAILY_REWARDS : [];
+  const progMult = getDevelopmentProgressMultiplier();
+  const daysCfg = (Array.isArray(CONFIG.DAILY_REWARDS) ? CONFIG.DAILY_REWARDS : []).map((entry) =>
+    resolveScaledDailyReward(entry, progMult)
+  );
+  if (state.pendingLoginReward) {
+    const curDayEntry = daysCfg[streak - 1];
+    const livePendingAmt = curDayEntry?.cash || curDayEntry?.fallbackCash;
+    if (livePendingAmt) state.pendingLoginReward.amount = livePendingAmt;
+  }
   return {
     currentDay: streak,
     canClaim,
     claimedToday: !canClaim,
+    progressMult: progMult,
     freeUpgradeTokens: state.freeUpgradeTokens || 0,
     days: daysCfg.map((entry) => ({
       ...entry,
@@ -198,14 +284,17 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
     if (!adRes.rewarded) return { ok: false, reason: adRes.reason || L('Реклама не досмотрена', 'Ad not completed') };
   }
 
+  // Пересчитываем прогрессию развития прямо перед выдачей ежедневного подарка
   const day = clamp(Number(pending.day || state.loginStreak) || 1, 1, 7);
-  const cfg = CONFIG.DAILY_REWARDS?.[day - 1] || {
+  const liveMult = getDevelopmentProgressMultiplier();
+  const baseCfg = CONFIG.DAILY_REWARDS?.[day - 1] || {
     day,
     icon: '🎁',
     cash: pending.amount || CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS[0],
     ru: 'Ежедневный бонус',
     en: 'Daily Bonus'
   };
+  const cfg = resolveScaledDailyReward(baseCfg, liveMult);
   const mult = doubledByAd ? 2 : 1;
 
   setLoginStreakState(state.loginStreak, state.lastLoginDate, null);
@@ -253,7 +342,7 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
 
   checkAllAchievements();
   saveGame({ flushCloud: true });
-  return { ok: true, day, cfg, amount: totalCash, doubledByAd };
+  return { ok: true, day, cfg, amount: totalCash, doubledByAd, progressMult: liveMult };
 }
 
 export function claimLoginStreakReward() {
@@ -267,11 +356,22 @@ export function getLuckySpinStatus(nowTs = getServerTimestamp()) {
   const nextFreeAtMs = Number(ls.nextFreeAtMs) || 0;
   const canFreeSpin = totalSpins === 0 || nowTs >= nextFreeAtMs;
   const cooldownSec = canFreeSpin ? 0 : Math.ceil((nextFreeAtMs - nowTs) / 1000);
+  const progMult = getDevelopmentProgressMultiplier();
+  const slices = (CONFIG.LUCKY_SPIN?.SLICES || []).map((slice) => {
+    if (slice.type !== 'cash') return slice;
+    const cashAmount = getLuckySpinSliceCash(slice, progMult);
+    return {
+      ...slice,
+      cashAmount,
+      displayLabel: `+${formatCompactCash(cashAmount, L('ru', 'en'), { withSymbol: true, space: false })}`
+    };
+  });
   return {
-    slices: CONFIG.LUCKY_SPIN?.SLICES || [],
+    slices,
     canFreeSpin,
     cooldownSec,
     totalSpins,
+    progressMult: progMult,
     lastSliceId: ls.lastSliceId || null
   };
 }
@@ -314,8 +414,7 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
   let cashWon = 0;
 
   if (slice.type === 'cash') {
-    const rawCash = getRewardedCashGrantAmount() * 0.45 * (slice.mult || 1);
-    cashWon = Math.max(2500, Math.round(rawCash / 500) * 500);
+    cashWon = getLuckySpinSliceCash(slice, getDevelopmentProgressMultiplier());
     adjustMoney(cashWon, 'bonus', { reason: 'lucky_spin', sliceId: slice.id });
     prizeText = `+${formatRubles(cashWon)}!`;
   } else if (slice.type === 'boost') {

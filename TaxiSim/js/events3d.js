@@ -9,7 +9,7 @@ import { getCityFareScale } from './state.js';
 import { L } from './i18n.js';
 import { formatRubles } from './economy.js';
 import { showRewardedVideoAd, getServerTimestamp, notifyHappyTime } from './sdk.js';
-import { getRewardedCashGrantAmount } from './tasks.js';
+import { getRewardedCashGrantAmount, getDevelopmentProgressMultiplier, scaleProgressionCash } from './tasks.js';
 import { playSfx } from './audio.js';
 
 let activeCashVan = null;    // { id, dir, x, z, ttlSec, maxTtlSec }
@@ -70,8 +70,9 @@ export function spawnStreetMicroSpotNow(forcedKind = null) {
     { x: 16.0, z: 12.8 }
   ];
   const pt = spots[Math.floor(Math.random() * spots.length)];
-  const fareScale = getCityFareScale();
-  const baseReward = Math.max(1500, Math.round(((2200 + Math.random() * 1800) * fareScale) / 100) * 100);
+  const baseRoll = 2200 + Math.random() * 1800;
+  const progMult = getDevelopmentProgressMultiplier();
+  const reward = scaleProgressionCash(baseRoll * (kind === 'vip_hail' ? 1.45 : 1), progMult);
   activeMicroSpot = {
     id: `micro_${evCounter++}`,
     kind,
@@ -79,7 +80,8 @@ export function spawnStreetMicroSpotNow(forcedKind = null) {
     z: pt.z,
     ttlSec: kind === 'green_wave' ? 14 : 13,
     maxTtlSec: kind === 'green_wave' ? 14 : 13,
-    reward: kind === 'vip_hail' ? Math.round(baseReward * 1.45) : baseReward
+    baseRoll,
+    reward
   };
   playSfx('order_new');
   emitEvent('street_events_changed', getActive3DEventsSnapshot());
@@ -137,7 +139,7 @@ export function tickStreetEvents(dtSec) {
 
 export async function claimCashVanReward() {
   if (!activeCashVan) return { ok: false, reason: L('Инкассатор уже уехал!', 'Cash Van already left!') };
-  const amount = Math.round((getRewardedCashGrantAmount() * 1.35) / 100) * 100;
+  const amount = Math.max(scaleProgressionCash(22000), Math.round((getRewardedCashGrantAmount() * 1.35) / 100) * 100);
   const res = await showRewardedVideoAd();
   if (!res.rewarded) return { ok: false, reason: res.reason };
 
@@ -192,13 +194,17 @@ export function claimStreetMicroSpot(screenPos = null) {
     return { ok: true, kind: ev.kind };
   }
 
-  adjustMoney(ev.reward, 'bonus', { reason: `micro_${ev.kind}` });
+  const liveReward = Math.max(
+    ev.reward || 0,
+    scaleProgressionCash((ev.baseRoll || 2800) * (ev.kind === 'vip_hail' ? 1.45 : 1))
+  );
+  adjustMoney(liveReward, 'bonus', { reason: `micro_${ev.kind}` });
   playSfx('cash');
   pushFloatingFeedback({
-    text: `${ev.kind === 'vip_hail' ? L('VIP-попутчик', 'VIP Hail Bonus') : L('Найден кейс с деньгами', 'Found Cash Case')}: +${formatRubles(ev.reward)}!`,
+    text: `${ev.kind === 'vip_hail' ? L('VIP-попутчик', 'VIP Hail Bonus') : L('Найден кейс с деньгами', 'Found Cash Case')}: +${formatRubles(liveReward)}!`,
     color: '#4ade80'
   });
-  emitEvent('juice_celebrate', { kind: 'confetti', count: 34, screenPos, label: `+${formatRubles(ev.reward)}` });
+  emitEvent('juice_celebrate', { kind: 'confetti', count: 34, screenPos, label: `+${formatRubles(liveReward)}` });
   emitEvent('street_events_changed', getActive3DEventsSnapshot());
-  return { ok: true, kind: ev.kind, reward: ev.reward };
+  return { ok: true, kind: ev.kind, reward: liveReward };
 }
