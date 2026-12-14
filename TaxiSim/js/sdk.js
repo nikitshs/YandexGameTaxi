@@ -8,9 +8,11 @@ import {
   emitEvent,
   setPauseReason,
   setLastInterstitialTimestamp,
-  setAuthRuntimeState
+  setAuthRuntimeState,
+  setPlatformAudioMuted
 } from './state.js';
 import { syncAudioMuteState } from './audio.js';
+import { calculateParkValuation } from './economy.js';
 
 let platformDriver = 'local'; // 'crazygames' | 'playgama' | 'local'
 let cgSdk = null;
@@ -429,7 +431,20 @@ export function notifyLoadingStart() {
 export function syncGameplayApi() {
   if (!loadingReadySent) return;
   const rt = getState().runtime || {};
-  const shouldRun = !rt.isPaused && !rt.mainMenuOpen;
+  const pr = rt.pauseReasons || {};
+  const shouldRun = platformDriver === 'crazygames'
+    ? Boolean(
+        !rt.mainMenuOpen &&
+        !pr.manual &&
+        !pr.ad &&
+        !pr.authDialog &&
+        !pr.sdkPause &&
+        !pr.dayReport &&
+        !pr.naming &&
+        !pr.tutorial &&
+        !pr.zeroMoneyAd
+      )
+    : Boolean(!rt.isPaused && !rt.mainMenuOpen);
 
   if (shouldRun && !firstGameplayAtMs) {
     firstGameplayAtMs = Date.now();
@@ -503,6 +518,7 @@ export async function initPlatformSdk() {
   platformDriver = 'local';
   cgSdk = null;
   bridgeSdk = null;
+  setPlatformAudioMuted(false);
 
   // 1. Detect CrazyGames SDK v3
   const globalCg = typeof window !== 'undefined' ? window.CrazyGames?.SDK : null;
@@ -511,6 +527,15 @@ export async function initPlatformSdk() {
       await withTimeout(globalCg.init(), 4000, null);
       platformDriver = 'crazygames';
       cgSdk = globalCg;
+      const qpMuted = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('muteAudio') === 'true';
+      setPlatformAudioMuted(Boolean(cgSdk.game?.settings?.muteAudio || qpMuted));
+      syncAudioMuteState();
+      cgSdk.game?.addSettingsChangeListener?.((settings) => {
+        if (settings && typeof settings.muteAudio === 'boolean') {
+          setPlatformAudioMuted(settings.muteAudio);
+          syncAudioMuteState();
+        }
+      });
       notifyLoadingStart();
       await refreshPlatformUser();
       updatePaymentsDiagnostics('crazygames_ads_only');
@@ -528,13 +553,23 @@ export async function initPlatformSdk() {
       await withTimeout(globalBridge.initialize(), 5000, null);
       platformDriver = 'playgama';
       bridgeSdk = globalBridge;
+      const rawLang = String(bridgeSdk.platform?.language || 'en').toLowerCase().slice(0, 2);
+      sdkDetectedLang = rawLang === 'ru' ? 'ru' : 'en';
+      if (bridgeSdk.platform?.isAudioEnabled === false) {
+        setPlatformAudioMuted(true);
+        syncAudioMuteState();
+      }
       if (typeof bridgeSdk.platform?.on === 'function') {
         bridgeSdk.platform.on('pause_state_changed', (paused) => {
           setPauseReason('sdkPause', Boolean(paused));
           syncAudioMuteState();
           syncGameplayApi();
         });
-        bridgeSdk.platform.on('audio_state_changed', () => {
+        bridgeSdk.platform.on('audio_state_changed', (payload) => {
+          const enabled = typeof payload === 'boolean'
+            ? payload
+            : (payload?.isEnabled ?? bridgeSdk.platform?.isAudioEnabled ?? true);
+          setPlatformAudioMuted(!enabled);
           syncAudioMuteState();
         });
       }
@@ -635,8 +670,12 @@ export function writeLocalRaw(key, valueStr) {
 export async function fetchCloudSaveObject() {
   if (platformDriver === 'playgama' && bridgeSdk?.storage?.get) {
     try {
-      const res = await withTimeout(bridgeSdk.storage.get([CONFIG.STORAGE_KEY]), 3000, null);
-      const raw = res?.[0] ?? res?.[CONFIG.STORAGE_KEY] ?? null;
+      const res = await withTimeout(bridgeSdk.storage.get(CONFIG.STORAGE_KEY), 3000, null);
+      const raw = typeof res === 'string'
+        ? res
+        : Array.isArray(res)
+          ? res[0]
+          : (res?.[CONFIG.STORAGE_KEY] ?? null);
       if (!raw) return null;
       return typeof raw === 'string' ? JSON.parse(raw) : raw;
     } catch {
@@ -660,7 +699,7 @@ export async function pushCloudSaveObject(saveObj, _flush = true) {
     try {
       const jsonStr = JSON.stringify(saveObj);
       const ok = await withTimeout(
-        Promise.resolve(bridgeSdk.storage.set({ [CONFIG.STORAGE_KEY]: jsonStr })).then(() => true),
+        Promise.resolve(bridgeSdk.storage.set(CONFIG.STORAGE_KEY, jsonStr)).then(() => true),
         3000,
         false
       );
@@ -694,9 +733,6 @@ export function showRewardedVideoAd() {
   // CrazyGames SDK v3 Rewarded Ad
   if (platformDriver === 'crazygames' && cgSdk?.ad?.requestAd) {
     adInFlight = true;
-    setPauseReason('ad', true);
-    syncAudioMuteState();
-    syncGameplayApi();
     setAdOverlayVisible(true);
 
     return new Promise((resolve) => {
@@ -716,6 +752,7 @@ export function showRewardedVideoAd() {
           adStarted: () => {
             setPauseReason('ad', true);
             syncAudioMuteState();
+            syncGameplayApi();
           },
           adFinished: () => {
             done({ rewarded: true, reason: '' });
@@ -732,41 +769,65 @@ export function showRewardedVideoAd() {
 
   // Playgama Bridge v2 Rewarded Ad
   if (platformDriver === 'playgama' && bridgeSdk?.advertisement?.showRewarded) {
+    if (bridgeSdk.advertisement.isRewardedSupported === false) {
+      return Promise.resolve({ rewarded: false, reason: 'Rewarded ads are currently unavailable.' });
+    }
     adInFlight = true;
-    setPauseReason('ad', true);
-    syncAudioMuteState();
-    syncGameplayApi();
     setAdOverlayVisible(true);
 
     return new Promise((resolve) => {
       let rewarded = false;
-      const stateHandler = (st) => {
-        if (st === 'rewarded') rewarded = true;
+      let settled = false;
+      const cleanup = () => {
+        try {
+          bridgeSdk.advertisement.off?.('rewarded_state_changed', stateHandler);
+        } catch {}
+        adInFlight = false;
+        setAdOverlayVisible(false);
+        setPauseReason('ad', false);
+        syncAudioMuteState();
+        syncGameplayApi();
       };
-      try {
-        bridgeSdk.advertisement.on?.('rewarded_state_changed', stateHandler);
-      } catch {}
+      const done = (ok, reason = '') => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        cleanup();
+        resolve({ rewarded: Boolean(ok), reason });
+      };
+      const hasEvents = typeof bridgeSdk.advertisement.on === 'function';
+      const stateHandler = (st) => {
+        if (st === 'opened') {
+          setPauseReason('ad', true);
+          syncAudioMuteState();
+          syncGameplayApi();
+        } else if (st === 'rewarded') {
+          rewarded = true;
+        } else if (st === 'closed') {
+          done(rewarded, rewarded ? '' : 'Watch the full video to claim your reward.');
+        } else if (st === 'failed') {
+          done(false, 'Rewarded ad unavailable right now.');
+        }
+      };
+      const safetyTimer = setTimeout(() => {
+        done(rewarded, rewarded ? '' : 'Rewarded ad timed out.');
+      }, 45000);
+
+      if (hasEvents) {
+        try {
+          bridgeSdk.advertisement.on('rewarded_state_changed', stateHandler);
+        } catch {}
+      }
 
       Promise.resolve(bridgeSdk.advertisement.showRewarded())
         .then((res) => {
-          const ok = rewarded || res !== false;
-          resolve({
-            rewarded: ok,
-            reason: ok ? '' : 'Watch the full video to claim your reward.'
-          });
+          if (!hasEvents) {
+            const ok = res === true || res?.rewarded === true;
+            done(ok, ok ? '' : 'Watch the full video to claim your reward.');
+          }
         })
         .catch(() => {
-          resolve({ rewarded: false, reason: 'Rewarded ad unavailable right now.' });
-        })
-        .finally(() => {
-          try {
-            bridgeSdk.advertisement.off?.('rewarded_state_changed', stateHandler);
-          } catch {}
-          adInFlight = false;
-          setAdOverlayVisible(false);
-          setPauseReason('ad', false);
-          syncAudioMuteState();
-          syncGameplayApi();
+          done(false, 'Rewarded ad unavailable right now.');
         });
     });
   }
@@ -816,9 +877,6 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
   // CrazyGames SDK v3 Midgame Interstitial
   if (platformDriver === 'crazygames' && cgSdk?.ad?.requestAd) {
     adInFlight = true;
-    setPauseReason('ad', true);
-    syncAudioMuteState();
-    syncGameplayApi();
     setAdOverlayVisible(true);
 
     return new Promise((resolve) => {
@@ -836,6 +894,9 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
       try {
         cgSdk.ad.requestAd('midgame', {
           adStarted: () => {
+            setPauseReason('ad', true);
+            syncAudioMuteState();
+            syncGameplayApi();
             setLastInterstitialTimestamp(Date.now());
           },
           adFinished: () => {
@@ -854,25 +915,62 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
 
   // Playgama Bridge v2 Interstitial
   if (platformDriver === 'playgama' && bridgeSdk?.advertisement?.showInterstitial) {
+    if (bridgeSdk.advertisement.isInterstitialSupported === false) {
+      return Promise.resolve(false);
+    }
     adInFlight = true;
-    setPauseReason('ad', true);
-    syncAudioMuteState();
-    syncGameplayApi();
     setAdOverlayVisible(true);
 
-    return Promise.resolve(bridgeSdk.advertisement.showInterstitial())
-      .then(() => {
-        setLastInterstitialTimestamp(Date.now());
-        return true;
-      })
-      .catch(() => false)
-      .finally(() => {
+    return new Promise((resolve) => {
+      let settled = false;
+      const hasEvents = typeof bridgeSdk.advertisement.on === 'function';
+      const cleanup = () => {
+        try {
+          bridgeSdk.advertisement.off?.('interstitial_state_changed', stateHandler);
+        } catch {}
         adInFlight = false;
         setAdOverlayVisible(false);
         setPauseReason('ad', false);
         syncAudioMuteState();
         syncGameplayApi();
-      });
+      };
+      const done = (shown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        cleanup();
+        resolve(Boolean(shown));
+      };
+      const stateHandler = (st) => {
+        if (st === 'opened') {
+          setPauseReason('ad', true);
+          syncAudioMuteState();
+          syncGameplayApi();
+          setLastInterstitialTimestamp(Date.now());
+        } else if (st === 'closed') {
+          setLastInterstitialTimestamp(Date.now());
+          done(true);
+        } else if (st === 'failed') {
+          done(false);
+        }
+      };
+      const safetyTimer = setTimeout(() => done(false), 30000);
+
+      if (hasEvents) {
+        try {
+          bridgeSdk.advertisement.on('interstitial_state_changed', stateHandler);
+        } catch {}
+      }
+
+      Promise.resolve(bridgeSdk.advertisement.showInterstitial())
+        .then(() => {
+          if (!hasEvents) {
+            setLastInterstitialTimestamp(Date.now());
+            done(true);
+          }
+        })
+        .catch(() => done(false));
+    });
   }
 
   return Promise.resolve(false);
@@ -885,6 +983,57 @@ export function tryShowStartupAd() {
 
 export function tryShowMenuStartFallbackAd() {
   return Promise.resolve(false);
+}
+
+const RIVAL_FLEETS = Object.freeze([
+  { id: 'rival_apex', name: 'Apex Metro Cab', score: 25000000 },
+  { id: 'rival_sky', name: 'Skyline Autonomy', score: 12000000 },
+  { id: 'rival_crown', name: 'Crown Royal Mobility', score: 6500000 },
+  { id: 'rival_euro', name: 'EuroDrive Logistics', score: 3200000 },
+  { id: 'rival_bay', name: 'Bayfront Express', score: 1500000 },
+  { id: 'rival_sun', name: 'Sunset Cruisers', score: 750000 },
+  { id: 'rival_harbor', name: 'Harbor Yellow Co.', score: 320000 },
+  { id: 'rival_oak', name: 'Oakwood Dispatch', score: 140000 },
+  { id: 'rival_maple', name: 'Maple Street Cabs', score: 60000 },
+  { id: 'rival_pine', name: 'Pine Valley Rides', score: 24000 },
+  { id: 'rival_brook', name: 'Brooklyn Meter', score: 9000 },
+  { id: 'rival_starter', name: 'Sunny Lane Taxi', score: 2500 }
+]);
+
+export function buildTaxiLeagueLeaderboard(valuationUsd = 0) {
+  const st = getState();
+  const auth = st.runtime?.auth || {};
+  const bestScore = Math.max(
+    Math.floor(Number(valuationUsd) || 0),
+    Math.floor(Number(st.personalBestValuation) || 0)
+  );
+  const myName = (auth.isAuthorized && auth.playerName)
+    ? auth.playerName
+    : (st.parks?.[st.activeCityId]?.name || 'Your Taxi Empire');
+
+  const combined = [
+    ...RIVAL_FLEETS.map((r) => ({
+      rank: 0,
+      score: r.score,
+      name: r.name,
+      avatar: '',
+      isCurrentUser: false
+    })),
+    {
+      rank: 0,
+      score: bestScore,
+      name: myName,
+      avatar: auth.playerPhoto || '',
+      isCurrentUser: true
+    }
+  ].sort((a, b) => b.score - a.score || (a.isCurrentUser ? -1 : 1));
+
+  let userRank = null;
+  combined.forEach((entry, idx) => {
+    entry.rank = idx + 1;
+    if (entry.isCurrentUser) userRank = entry.rank;
+  });
+  return { entries: combined, userRank };
 }
 
 export async function submitParkValuationLeaderboard(valuationUsd, { force = false } = {}) {
@@ -904,25 +1053,26 @@ export async function submitParkValuationLeaderboard(valuationUsd, { force = fal
 }
 
 export async function fetchParkLeaderboardEntries() {
-  if (platformDriver !== 'playgama' || !bridgeSdk?.leaderboards?.isSupported) {
-    return { available: false, reason: 'unavailable', entries: [], userRank: null };
-  }
-  try {
-    const res = await withTimeout(bridgeSdk.leaderboards.getEntries(CONFIG.LEADERBOARD_NAME), 3000, null);
-    if (!Array.isArray(res)) {
-      return { available: false, reason: 'unavailable', entries: [], userRank: null };
+  if (platformDriver === 'playgama' && bridgeSdk?.leaderboards?.isSupported) {
+    try {
+      const res = await withTimeout(bridgeSdk.leaderboards.getEntries(CONFIG.LEADERBOARD_NAME), 3000, null);
+      if (Array.isArray(res) && res.length > 0) {
+        const myId = getState().runtime?.auth?.uniqueId || '';
+        const entries = res.map((item) => ({
+          rank: Number(item.rank) || 0,
+          score: Number(item.score) || 0,
+          name: String(item.name || 'Player').trim() || 'Player',
+          avatar: String(item.photo || ''),
+          isCurrentUser: Boolean(myId && item.id && String(item.id) === myId)
+        }));
+        const me = entries.find((e) => e.isCurrentUser);
+        return { available: true, mode: 'global', reason: 'ok', entries, userRank: me?.rank || null };
+      }
+    } catch {
+      // Fallback to Taxi Fleet League
     }
-    const myId = getState().runtime?.auth?.uniqueId || '';
-    const entries = res.map((item) => ({
-      rank: Number(item.rank) || 0,
-      score: Number(item.score) || 0,
-      name: String(item.name || 'Player').trim() || 'Player',
-      avatar: String(item.photo || ''),
-      isCurrentUser: Boolean(myId && item.id && String(item.id) === myId)
-    }));
-    const me = entries.find((e) => e.isCurrentUser);
-    return { available: true, reason: 'ok', entries, userRank: me?.rank || null };
-  } catch {
-    return { available: false, reason: 'error', entries: [], userRank: null };
   }
+
+  const league = buildTaxiLeagueLeaderboard(calculateParkValuation());
+  return { available: true, mode: 'league', reason: 'league', entries: league.entries, userRank: league.userRank };
 }

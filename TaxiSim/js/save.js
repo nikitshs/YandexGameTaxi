@@ -77,6 +77,7 @@ function buildRawSaveObject(state = getState()) {
     activeCityId: state.activeCityId,
     hasNamedStarterPark: Boolean(state.hasNamedStarterPark),
     tutorialCompleted: Boolean(state.tutorialCompleted),
+    personalBestValuation: Math.max(state.personalBestValuation || 0, calculateParkValuation()),
     parks: cleanParks,
     research: state.research,
     marketing: state.marketing,
@@ -228,17 +229,21 @@ export function evaluateCalendarLoginOnBoot() {
 }
 
 export async function saveGame({ flushCloud = false } = {}) {
+  const st = getState();
+  const val = calculateParkValuation();
+  st.personalBestValuation = Math.max(st.personalBestValuation || 0, val);
   const jsonStr = JSON.stringify(buildRawSaveObject());
   writeLocalRaw(CONFIG.STORAGE_KEY, jsonStr);
 
-  if (isYandexAuthorized()) {
+  const cloudSynced = isSdkAvailable();
+  if (cloudSynced) {
     await pushCloudSaveObject(JSON.parse(jsonStr), flushCloud);
-    await submitParkValuationLeaderboard(calculateParkValuation());
+    await submitParkValuationLeaderboard(val);
   } else {
     setAuthRuntimeState({ cloudSyncState: 'local', lastSavedAt: Date.now() });
   }
 
-  emitEvent('game_saved', { timestamp: Date.now(), cloud: isYandexAuthorized() });
+  emitEvent('game_saved', { timestamp: Date.now(), cloud: cloudSynced });
   return true;
 }
 
@@ -272,7 +277,7 @@ export async function loadInitialGameSave() {
 
   const localSave = readAndMigrateLocalSave();
   let cloudSave = null;
-  if (isYandexAuthorized()) {
+  if (isSdkAvailable()) {
     cloudSave = migrateSaveData(await fetchCloudSaveObject());
   }
 
@@ -305,13 +310,13 @@ export async function loadInitialGameSave() {
   await reconcilePendingYandexPurchases(grantEntitlementFromProduct);
   evaluateCalendarLoginOnBoot();
 
-  if (isYandexAuthorized() && source === 'local') {
+  if (isSdkAvailable() && source === 'local') {
     await saveGame({ flushCloud: true });
   } else {
     if (chosen) {
       writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
     }
-    if (isYandexAuthorized()) {
+    if (isSdkAvailable()) {
       submitParkValuationLeaderboard(calculateParkValuation(), { force: true }).catch(() => {});
     }
   }

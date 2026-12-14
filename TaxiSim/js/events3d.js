@@ -149,7 +149,7 @@ export async function claimCashVanReward() {
     color: '#4ade80'
   });
   emitEvent('street_events_changed', getActive3DEventsSnapshot());
-  emitEvent('juice_celebrate', { kind: 'cash', label: `+${formatRubles(amount)}` });
+  emitEvent('juice_celebrate', { kind: 'confetti', count: 48, label: `+${formatRubles(amount)}` });
   return { ok: true, amount };
 }
 
@@ -186,7 +186,7 @@ export function claimStreetMicroSpot(screenPos = null) {
       text: 'GREEN WAVE! +45% Fleet Speed (20s)!',
       color: '#4ade80'
     });
-    emitEvent('juice_celebrate', { kind: 'coins', screenPos, label: 'GREEN WAVE!' });
+    emitEvent('juice_celebrate', { kind: 'confetti', count: 32, screenPos, label: 'GREEN WAVE!' });
     emitEvent('street_events_changed', getActive3DEventsSnapshot());
     return { ok: true, kind: ev.kind };
   }
@@ -197,7 +197,7 @@ export function claimStreetMicroSpot(screenPos = null) {
     text: `${ev.kind === 'vip_hail' ? 'VIP Hail Bonus' : 'Found Cash Case'}: +${formatRubles(ev.reward)}!`,
     color: '#4ade80'
   });
-  emitEvent('juice_celebrate', { kind: 'coins', screenPos, label: `+${formatRubles(ev.reward)}` });
+  emitEvent('juice_celebrate', { kind: 'confetti', count: 34, screenPos, label: `+${formatRubles(ev.reward)}` });
   emitEvent('street_events_changed', getActive3DEventsSnapshot());
   return { ok: true, kind: ev.kind, reward: ev.reward };
 }

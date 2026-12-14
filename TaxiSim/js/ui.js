@@ -39,7 +39,10 @@ import {
   updateSettings,
   emitEvent,
   resetStateForNewGame,
-  adjustMoney
+  adjustMoney,
+  getInactiveCitiesAlerts,
+  getParkPassiveStatus,
+  snoozeInactiveCityAlerts
 } from './state.js';
 import { L, getLang, formatNumber, formatDecimal, getCurrencySymbol, onLangChange } from './i18n.js';
 import { svgIcon, seasonSvg, resourceSvg, zoneSvg } from './icons.js';
@@ -285,7 +288,7 @@ let lastHudPodBottomPx = -1;
 let lastHudBannerTopPx = -1;
 let hudLayoutRafPending = false;
 let mobileDockMenuOpen = false;
-let cachedLeaderboard = { loading: false, loaded: false, available: false, reason: '', entries: [], userRank: null };
+let cachedLeaderboard = { loading: false, loaded: false, available: false, mode: 'global', reason: '', entries: [], userRank: null };
 let lastConsoleKey = '';
 let lastConsoleHeadHtml = '';
 let lastConsoleTabsHtml = '';
@@ -511,6 +514,9 @@ export function resolveActiveTopNotificationSlot(
   ) {
     return 'tire_soon';
   }
+  if (nowMs >= (state.runtime?.snoozedBgCityAlertUntilMs || 0) && getInactiveCitiesAlerts().length > 0) {
+    return 'bg_city_alert';
+  }
   return null;
 }
 
@@ -680,6 +686,22 @@ export function renderTopNotifications() {
           </div>
         </div>
       `;
+    } else if (slot === 'bg_city_alert') {
+      const topAlert = getInactiveCitiesAlerts()[0];
+      if (topAlert) {
+        tireHtml = `
+          <div class="tire-alert-card warn">
+            <div>
+              <strong>${topAlert.emoji} ${escapeHtml(topAlert.name)}: ${L('требуется внимание!', 'needs attention!')}</strong>
+              <div class="card-sub">${escapeHtml(topAlert.issues.join(' · '))} · ${L(`Доход ${topAlert.efficiencyPct}%`, `Output ${topAlert.efficiencyPct}%`)}</div>
+            </div>
+            <div class="tire-alert-actions">
+              <button class="btn amber" data-action="switch-city" data-city-id="${topAlert.cityId}">${L('Перейти', 'Switch')}</button>
+              <button class="eco-close-btn" data-action="snooze-bg-city-alert" aria-label="${L('Отложить', 'Snooze')}">×</button>
+            </div>
+          </div>
+        `;
+      }
     }
     setHtmlIfChanged(tireWarnEl, 'tireWarn', tireHtml);
   }
@@ -984,13 +1006,16 @@ export function renderStateMapOverlay() {
     `);
   }
 
+  const bgAlertsMap = new Map(getInactiveCitiesAlerts().map((a) => [a.cityId, a]));
+
   const nodesHtml = pts.map(({ cfg: c }, idx) => {
     const park = state.parks?.[c.id];
     const isActive = c.id === state.activeCityId;
     const isSelected = c.id === selCfg.id;
     const prevUnlocked = idx === 0 || Boolean(state.parks?.[CONFIG.CITIES[idx - 1].id]);
+    const alertInfo = bgAlertsMap.get(c.id);
     const badgeSub = park
-      ? (isActive ? L('ЗДЕСЬ', 'ACTIVE') : L('СВОЙ', 'OPEN'))
+      ? (isActive ? L('ЗДЕСЬ', 'ACTIVE') : alertInfo ? `⚠️ ${alertInfo.efficiencyPct}%` : L('СВОЙ', 'OPEN'))
       : prevUnlocked
         ? formatShortRubles(c.unlockCost)
         : `🔒 ${formatShortRubles(c.unlockCost)}`;
@@ -998,12 +1023,12 @@ export function renderStateMapOverlay() {
 
     return `
       <button
-        class="state-node-btn ${park ? 'unlocked' : prevUnlocked ? 'next-unlock' : 'locked'} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''}"
+        class="state-node-btn ${park ? 'unlocked' : prevUnlocked ? 'next-unlock' : 'locked'} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${alertInfo ? 'has-alert' : ''}"
         style="left:${c.mapPos.x}%;top:${c.mapPos.y}%;"
         data-action="select-network-city"
         data-city-id="${c.id}"
       >
-        <span class="state-node-circle" aria-hidden="true">${c.emoji || '📍'}</span>
+        <span class="state-node-circle" aria-hidden="true">${c.emoji || '📍'}${alertInfo ? '<span class="state-node-alert-tag" aria-hidden="true">!</span>' : ''}</span>
         <span class="state-node-label">${escapeHtml(titleShort)}</span>
         <span class="state-node-price">${escapeHtml(badgeSub)}</span>
       </button>
@@ -1014,11 +1039,15 @@ export function renderStateMapOverlay() {
   if (selPark) {
     const ownLots = Object.entries(selPark.buildSlots || {}).filter(([id, s]) => getCityLotIds(selCfg).includes(id) && s?.owned).length;
     const totLots = getCityLotIds(selCfg).length;
+    const bgStat = !isSelActive ? getParkPassiveStatus(selCfg.id) : null;
+    const bgAlert = !isSelActive ? bgAlertsMap.get(selCfg.id) : null;
     const chips = [
       { cls: 'good', text: `💰 ×${selCfg.fareScale.toFixed(1)}` },
       { text: `🚕 ${(selPark.cars || []).length}` },
       { text: `👥 ${(selPark.drivers || []).length}` },
       { text: `🏗️ ${ownLots}/${totLots}` },
+      bgStat ? { cls: bgStat.efficiencyPct < 80 ? 'bad' : 'good', text: `💤 +${formatShortRubles(bgStat.passivePerHour)}/${L('ч', 'h')} (${bgStat.efficiencyPct}%)` } : null,
+      ...(bgAlert ? bgAlert.issues.map((iss) => ({ cls: 'bad', text: iss })) : []),
       selUniqCfg ? { cls: 'amber', text: `${selUniqCfg.emoji || '★'} ${L(selUniqCfg.ru, selUniqCfg.en)}` } : null
     ];
     footerHtml = `
@@ -1298,7 +1327,7 @@ export function finishGuidedTutorial({ rewardBonus = true } = {}) {
     adjustMoney(300, 'bonus', { reason: 'guided_tutorial_complete' });
     playSfx('fanfare');
     notifyHappyTime();
-    emitEvent('juice_celebrate', { kind: 'tutorial_complete', count: 56, coins: 12 });
+    emitEvent('juice_celebrate', { kind: 'tutorial_complete', count: 56 });
     showToast('🎉 Onboarding Complete! +$300 Starter Bonus!', 'good');
   }
   renderGuidedTutorial();
@@ -1693,7 +1722,9 @@ export function renderLeaderboardOverlay() {
 
   const auth = state.runtime.auth;
   const lb = buildDisplayLeaderboardEntries();
+  const isLeague = lb.mode === 'league';
   const myValuation = calculateParkValuation();
+  const displayScore = isLeague ? Math.max(myValuation, Number(state.personalBestValuation) || 0) : myValuation;
   const myRankBadge = lb.userRank ? ` · #${lb.userRank}` : '';
 
   el.style.display = 'flex';
@@ -1702,8 +1733,8 @@ export function renderLeaderboardOverlay() {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('ГЛОБАЛЬНЫЙ РЕЙТИНГ · РЕАЛЬНЫЕ ИГРОКИ', 'GLOBAL · REAL PLAYERS')}</div>
-          <h3 id="leaderboard-title">${svgIcon('trophy', 18)} <span>${L('Топ игроков', 'Top Players')}</span></h3>
+          <div class="mg-kicker">${isLeague ? L('ЛИГА ТАКСОПАРКОВ · КАПИТАЛ', 'TAXI FLEET LEAGUE · NET WORTH') : L('ГЛОБАЛЬНЫЙ РЕЙТИНГ · РЕАЛЬНЫЕ ИГРОКИ', 'GLOBAL · REAL PLAYERS')}</div>
+          <h3 id="leaderboard-title">${svgIcon('trophy', 18)} <span>${isLeague ? L('Лига таксопарков', 'Fleet League') : L('Топ игроков', 'Top Players')}</span></h3>
         </div>
         <div class="btn-row">
           <button class="btn ghost" data-action="refresh-lb">${lb.loading ? '...' : L('Обновить', 'Refresh')}</button>
@@ -1715,14 +1746,14 @@ export function renderLeaderboardOverlay() {
         <div class="game-card accent">
           <div class="card-top">
             <div>
-              <strong>${L('Ваш общий капитал', 'Your Total Capital')}</strong>
-              <div class="card-sub">${L('Место и общий капитал в рейтинге платформы', 'Rank & net worth synced with platform leaderboard')}</div>
+              <strong>${isLeague ? L('Ваш рекорд капитала', 'Your Best Capital') : L('Ваш общий капитал', 'Your Total Capital')}</strong>
+              <div class="card-sub">${isLeague ? L('Личный рекорд сохранён в облаке · Обойдите соперников', 'Personal best synced to cloud · Climb past rival empires') : L('Место и общий капитал в рейтинге платформы', 'Rank & net worth synced with platform leaderboard')}</div>
             </div>
-            <span class="pill warn">${formatRubles(myValuation)}${myRankBadge}</span>
+            <span class="pill warn">${formatRubles(displayScore)}${myRankBadge}</span>
           </div>
         </div>
         ${buildLeaderboardContentHtml()}
-        ${!auth.isAuthorized && auth.sdkAvailable ? `<button class="btn amber full" data-action="yandex-login">${L('Войти в аккаунт для участия в рейтинге', 'Sign In to Rank')}</button>` : ''}
+        ${!isLeague && !auth.isAuthorized && auth.sdkAvailable ? `<button class="btn amber full" data-action="yandex-login">${L('Войти в аккаунт для участия в рейтинге', 'Sign In to Rank')}</button>` : ''}
       </div>
     </div>
   `;
@@ -1982,10 +2013,12 @@ export function renderHudAll() {
       `);
     }
     if (parkSlot) {
+      const parkBgAlerts = getInactiveCitiesAlerts();
       setHtmlIfChanged(parkSlot, 'pod_park', `
         <button class="hud-park-btn" data-action="open-state-map" title="${escapeHtml(L(curCity.ru, curCity.en))}">
           <span>${curCity.emoji || '📍'} ${escapeHtml(curPark?.name || L(curCity.defaultNameRu, curCity.defaultNameEn))}</span>
           <small>${Object.keys(state.parks || {}).length}/${CONFIG.CITIES.length}</small>
+          ${parkBgAlerts.length > 0 ? '<span class="hub-alert-dot pulse"></span>' : ''}
         </button>
       `);
     }
@@ -2292,7 +2325,8 @@ export function renderHudAll() {
   const hasBroken = state.cars.some((c) => c.isBroken);
   const hasBadDrivers = (state.drivers || []).some((d) => isDriverAccidentProne(d));
   const finesCount = (state.fines || []).length;
-  const menuAlerts = finesCount + (hasBroken ? 1 : 0) + (hasBadDrivers ? 1 : 0) + (awaitingDeliveryCount > 0 ? 1 : 0);
+  const bgAlertsCount = getInactiveCitiesAlerts().length;
+  const menuAlerts = finesCount + (hasBroken ? 1 : 0) + (hasBadDrivers ? 1 : 0) + (awaitingDeliveryCount > 0 ? 1 : 0) + bgAlertsCount;
 
   const ordersCount = (state.orders || []).length;
   const readyOrdersCount = (state.orders || []).filter((o) => checkOrderAcceptability(o).ok).length;
@@ -2323,7 +2357,7 @@ export function renderHudAll() {
         </button>
         <button class="mobile-drawer-btn ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
           ${svgIcon('map', 18)} <span>${L('Карта', 'Map')}</span>
-          ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
+          ${bgAlertsCount > 0 ? `<span class="hub-count-badge">${bgAlertsCount}</span>` : opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
         </button>
       </div>
       <div class="mobile-drawer-gauges">
@@ -2395,7 +2429,7 @@ export function renderHudAll() {
       <button class="dock-hub-btn dock-desktop-item ${state.runtime.stateMapOpen ? 'active' : ''}" data-action="open-state-map">
         ${svgIcon('map', 19)}
         <span>${L('Карта', 'Map')}</span>
-        ${opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
+        ${bgAlertsCount > 0 ? `<span class="hub-count-badge">${bgAlertsCount}</span>` : opp.canUnlockCity ? '<span class="hub-ready-dot"></span>' : ''}
       </button>
     `);
   }
@@ -3710,6 +3744,7 @@ function buildDisplayLeaderboardEntries() {
     loading: Boolean(cachedLeaderboard.loading),
     loaded: Boolean(cachedLeaderboard.loaded),
     available: Boolean(cachedLeaderboard.available),
+    mode: cachedLeaderboard.mode || 'global',
     reason: cachedLeaderboard.reason || '',
     entries: Array.isArray(cachedLeaderboard.entries) ? cachedLeaderboard.entries : [],
     userRank: cachedLeaderboard.userRank || null
@@ -4426,6 +4461,7 @@ async function refreshLeaderboard() {
     loading: false,
     loaded: true,
     available: Boolean(data.available),
+    mode: data.mode || 'global',
     reason: data.reason || '',
     entries: data.entries || [],
     userRank: data.userRank || null
@@ -4602,7 +4638,7 @@ function setupUiEvents() {
     if (!activeScope && !st.runtime.activeMiniGame && !st.runtime.namingModalMode && !st.runtime.mainMenuOpen) {
       const camKeys = new Set([
         'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
-        'KeyA', 'KeyW', 'KeyS', 'KeyQ', 'KeyE',
+        'KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyQ', 'KeyE',
         'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'ChannelUp', 'ChannelDown'
       ]);
       if (camKeys.has(e.code)) {
@@ -4624,7 +4660,7 @@ function setupUiEvents() {
         e.preventDefault();
         st.runtime.luckySpinOpen = !st.runtime.luckySpinOpen;
         renderLuckySpinOverlay();
-      } else if (e.code === 'KeyD') {
+      } else if (e.code === 'KeyK') {
         e.preventDefault();
         st.runtime.dailyRewardsOpen = !st.runtime.dailyRewardsOpen;
         renderDailyRewardsOverlay();
@@ -5393,7 +5429,7 @@ function setupUiEvents() {
         else {
           playSfx('fanfare');
           notifyHappyTime();
-          emitEvent('juice_celebrate', { kind: 'city_unlock', count: 64, coins: 14 });
+          emitEvent('juice_celebrate', { kind: 'city_unlock', count: 64 });
           setStateMapOpen(false);
           showToast(`🎉 Opened: ${res.park.name}`, 'good');
           tryShowInterstitialAd({ trigger: 'city_unlock' });
@@ -5413,6 +5449,11 @@ function setupUiEvents() {
         const st = getState();
         st.runtime.tireWarnSnoozeUntilMs = Date.now() + (CONFIG.NOTIFICATIONS.TIRE_SNOOZE_REAL_SEC || 180) * 1000;
         st.runtime.lastPopupBannerAtMs = Date.now();
+        renderTopNotifications();
+        break;
+      }
+      case 'snooze-bg-city-alert': {
+        snoozeInactiveCityAlerts(45000);
         renderTopNotifications();
         break;
       }
@@ -5919,6 +5960,7 @@ export function initUi() {
   subscribe('active_city_changed', () => {
     consoleDirty = true;
     renderStateMapOverlay();
+    renderTopNotifications();
     renderHudAll();
   });
 
@@ -5961,6 +6003,12 @@ export function initUi() {
   subscribe('auth_changed', () => {
     renderLeaderboardOverlay();
     consoleDirty = true;
+  });
+
+  subscribe('bg_city_alert_changed', () => {
+    renderTopNotifications();
+    renderHudAll();
+    if (getState().runtime.stateMapOpen) renderStateMapOverlay();
   });
 
   subscribe('main_menu_changed', () => {
