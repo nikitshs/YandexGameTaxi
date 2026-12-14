@@ -1587,12 +1587,13 @@ export function showMidnightToastBanner(report) {
   const el = document.getElementById('daily-toast-banner');
   if (!el || !report) return;
   if (dailyToastTimerId) clearTimeout(dailyToastTimerId);
+  const dayNum = report.finishedDay ?? report.day ?? report.pnl?.day ?? 1;
   const profit = report.pnl?.operatingProfit ?? 0;
   const sign = profit >= 0 ? '+' : '';
   el.style.display = 'flex';
   el.innerHTML = `
     <div>
-      <strong style="font-family:Fredoka,sans-serif;color:#fde68a;">🌙 Day #${report.day} Wrapped!</strong>
+      <strong style="font-family:Fredoka,sans-serif;color:#fde68a;">🌙 Day #${dayNum} Wrapped!</strong>
       <div class="card-sub">${report.pnl?.ordersCompleted || 0} rides · Net ${sign}${formatRubles(profit)}</div>
     </div>
     <button class="eco-close-btn" data-action="close-daily-toast" aria-label="Close">×</button>
