@@ -159,6 +159,7 @@ const staffFigures = Object.create(null);
 let barrierArmPivot = null;
 let weatherPoints = null;
 let animClock = 0;
+let peopleAnimClock = 0;
 
 let lastHoverRayMs = 0;
 let lastHoveredPickKey = '';
@@ -469,51 +470,70 @@ const STAFF_SHIRT_COLORS = Object.freeze({
 
 function createArticulatedPersonMesh(shirtHex = '#38bdf8', pantsHex = '#1e293b', hatHex = null) {
   const g = new THREE.Group();
+  const bodyRoot = new THREE.Group();
+  g.add(bodyRoot);
 
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.09, 0.42, 0);
   addBox(leftLegPivot, 0.14, 0.42, 0.15, pantsHex, 0, -0.42, 0, { castShadow: false });
-  g.add(leftLegPivot);
+  bodyRoot.add(leftLegPivot);
 
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(0.09, 0.42, 0);
   addBox(rightLegPivot, 0.14, 0.42, 0.15, pantsHex, 0, -0.42, 0, { castShadow: false });
-  g.add(rightLegPivot);
+  bodyRoot.add(rightLegPivot);
 
-  addBox(g, 0.34, 0.48, 0.22, shirtHex, 0, 0.42, 0, { castShadow: false });
-  addBox(g, 0.24, 0.24, 0.24, '#f1c27d', 0, 0.92, 0, { castShadow: false });
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.42, 0);
+  bodyRoot.add(torsoPivot);
+
+  addBox(torsoPivot, 0.34, 0.48, 0.22, shirtHex, 0, 0, 0, { castShadow: false });
+
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 0.50, 0);
+  addBox(headPivot, 0.24, 0.24, 0.24, '#f1c27d', 0, 0, 0, { castShadow: false });
   if (hatHex) {
-    addBox(g, 0.27, 0.09, 0.28, hatHex, 0, 1.14, 0.02, { castShadow: false });
+    addBox(headPivot, 0.27, 0.09, 0.28, hatHex, 0, 0.22, 0.02, { castShadow: false });
   }
+  torsoPivot.add(headPivot);
 
   const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.22, 0.84, 0);
+  leftArmPivot.position.set(-0.22, 0.42, 0);
   addBox(leftArmPivot, 0.11, 0.40, 0.12, shirtHex, 0, -0.36, 0, { castShadow: false });
-  g.add(leftArmPivot);
+  torsoPivot.add(leftArmPivot);
 
   const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.22, 0.84, 0);
+  rightArmPivot.position.set(0.22, 0.42, 0);
   addBox(rightArmPivot, 0.11, 0.40, 0.12, shirtHex, 0, -0.36, 0, { castShadow: false });
-  g.add(rightArmPivot);
+  torsoPivot.add(rightArmPivot);
 
   // Съёмные 3D-инструменты и атрибуты
   const props = {};
 
-  // 1. Заправочный пистолет (fueler)
+  // 1. Заправочный пистолет + шланг + индикатор потока (fueler)
   const nozzle = new THREE.Group();
   addBox(nozzle, 0.07, 0.07, 0.36, '#0f172a', 0, -0.36, 0.18, { castShadow: false });
-  addBox(nozzle, 0.05, 0.05, 0.22, '#94a3b8', 0, -0.33, 0.38, { castShadow: false });
+  addBox(nozzle, 0.05, 0.05, 0.24, '#94a3b8', 0, -0.33, 0.38, { castShadow: false });
+  addBox(nozzle, 0.04, 0.22, 0.04, '#1e293b', 0, -0.48, 0.08, { castShadow: false });
+  const fuelFlowDot = addBox(nozzle, 0.06, 0.06, 0.06, '#10b981', 0, -0.31, 0.24, { castShadow: false });
   nozzle.visible = false;
   rightArmPivot.add(nozzle);
   props.nozzle = nozzle;
+  props.fuelFlowDot = fuelFlowDot;
 
   // 2. Пистолет Керхера и струя пены (washer)
   const karcher = new THREE.Group();
-  addBox(karcher, 0.08, 0.10, 0.44, '#facc15', 0, -0.36, 0.24, { castShadow: false });
-  addBox(karcher, 0.04, 0.04, 0.38, '#cbd5e1', 0, -0.34, 0.56, { castShadow: false });
+  addBox(karcher, 0.08, 0.10, 0.42, '#facc15', 0, -0.36, 0.22, { castShadow: false });
+  addBox(karcher, 0.04, 0.04, 0.42, '#cbd5e1', 0, -0.34, 0.56, { castShadow: false });
   const spray = new THREE.Group();
+  const mistMatA = getLambertMat('#bae6fd', { transparent: true, opacity: 0.65 });
+  const mistMatB = getLambertMat('#f8fafc', { transparent: true, opacity: 0.55 });
   for (let s = 0; s < 4; s += 1) {
-    addBox(spray, 0.14 + s * 0.05, 0.14 + s * 0.04, 0.16, s % 2 === 0 ? '#bae6fd' : '#f8fafc', 0, -0.32, 0.78 + s * 0.26, { castShadow: false });
+    const p = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, s % 2 === 0 ? mistMatA : mistMatB);
+    p.scale.set(0.14 + s * 0.05, 0.14 + s * 0.04, 0.18);
+    p.position.set(0, -0.32, 0.78 + s * 0.25);
+    p.castShadow = false;
+    spray.add(p);
   }
   karcher.add(spray);
   karcher.visible = false;
@@ -521,29 +541,47 @@ function createArticulatedPersonMesh(shirtHex = '#38bdf8', pantsHex = '#1e293b',
   props.karcher = karcher;
   props.karcherSpray = spray;
 
-  // 3. Гаечный ключ + искры (mechanic)
+  // 3. Гаечный ключ + мягкий импульс работы (mechanic)
   const wrench = new THREE.Group();
-  addBox(wrench, 0.06, 0.06, 0.38, '#e2e8f0', 0, -0.36, 0.2, { castShadow: false });
-  const spark = addBox(wrench, 0.18, 0.18, 0.18, '#fbbf24', 0, -0.34, 0.42, { castShadow: false });
+  addBox(wrench, 0.06, 0.06, 0.40, '#e2e8f0', 0, -0.36, 0.20, { castShadow: false });
+  addBox(wrench, 0.11, 0.05, 0.10, '#94a3b8', 0, -0.36, 0.41, { castShadow: false });
+  const spark = addBox(wrench, 0.14, 0.14, 0.14, '#fbbf24', 0, -0.34, 0.44, { castShadow: false });
+  spark.visible = false;
   wrench.visible = false;
   rightArmPivot.add(wrench);
   props.wrench = wrench;
   props.wrenchSpark = spark;
 
-  // 4. Запасное колесо в руках (tire_master)
+  // 4. Пневматический гайковёрт (tire_master — откручивание/затяжка гаек)
+  const impactGun = new THREE.Group();
+  addBox(impactGun, 0.11, 0.14, 0.26, '#f97316', 0, -0.34, 0.16, { castShadow: false });
+  addBox(impactGun, 0.06, 0.14, 0.07, '#0f172a', 0, -0.45, 0.08, { castShadow: false });
+  addBox(impactGun, 0.06, 0.06, 0.18, '#cbd5e1', 0, -0.34, 0.34, { castShadow: false });
+  impactGun.visible = false;
+  rightArmPivot.add(impactGun);
+  props.impactGun = impactGun;
+
+  // 5. Запасное колесо в двух руках (tire_master — установка колеса)
   const tireProp = new THREE.Mesh(SHARED_GEOS.UNIT_TORUS_TIRE, getLambertMat('#0b0d11'));
-  tireProp.scale.setScalar(0.75);
-  tireProp.position.set(0, 0.65, 0.34);
+  tireProp.scale.setScalar(0.72);
+  tireProp.position.set(0, 0.24, 0.36);
   tireProp.visible = false;
-  g.add(tireProp);
+  torsoPivot.add(tireProp);
   props.tire = tireProp;
 
-  // 5. Планшет / документы (dispatcher / lawyer)
-  const clipboard = addBox(rightArmPivot, 0.24, 0.04, 0.30, '#38bdf8', 0, -0.34, 0.18, { castShadow: false });
+  // 6. Планшет и ручка (dispatcher / lawyer)
+  const clipboard = new THREE.Group();
+  addBox(clipboard, 0.24, 0.04, 0.30, '#1e293b', 0, -0.34, 0.18, { castShadow: false });
+  addBox(clipboard, 0.18, 0.045, 0.24, '#f8fafc', 0, -0.335, 0.19, { castShadow: false });
   clipboard.visible = false;
+  leftArmPivot.add(clipboard);
   props.clipboard = clipboard;
 
-  // 6. Сигарета и клубы дыма (перекур)
+  const pen = addBox(rightArmPivot, 0.03, 0.03, 0.18, '#38bdf8', 0, -0.35, 0.14, { castShadow: false });
+  pen.visible = false;
+  props.pen = pen;
+
+  // 7. Сигарета и клубы дыма (перекур)
   const cigGrp = new THREE.Group();
   addBox(cigGrp, 0.04, 0.04, 0.16, '#f8fafc', 0, -0.36, 0.12, { castShadow: false });
   addBox(cigGrp, 0.045, 0.045, 0.04, '#ef4444', 0, -0.36, 0.21, { castShadow: false });
@@ -563,13 +601,16 @@ function createArticulatedPersonMesh(shirtHex = '#38bdf8', pantsHex = '#1e293b',
   props.cigarette = cigGrp;
   props.smokePuffs = smokePuffs;
 
-  // 7. Стаканчик кофе (обед)
+  // 8. Стаканчик кофе (обед)
   const coffee = addBox(rightArmPivot, 0.10, 0.16, 0.10, '#f59e0b', 0, -0.36, 0.12, { castShadow: false });
   coffee.visible = false;
   props.coffee = coffee;
 
   return {
     group: g,
+    bodyRoot,
+    torsoPivot,
+    headPivot,
     leftLegPivot,
     rightLegPivot,
     leftArmPivot,
@@ -579,10 +620,16 @@ function createArticulatedPersonMesh(shirtHex = '#38bdf8', pantsHex = '#1e293b',
 }
 
 function setPersonActiveProp(actor, activeName = '') {
-  for (const key of ['nozzle', 'karcher', 'wrench', 'tire', 'clipboard', 'cigarette', 'coffee']) {
+  for (const key of ['nozzle', 'karcher', 'wrench', 'impactGun', 'tire', 'clipboard', 'cigarette', 'coffee']) {
     if (actor.props[key]) {
       actor.props[key].visible = key === activeName;
     }
+  }
+  if (actor.props.pen) {
+    actor.props.pen.visible = activeName === 'clipboard';
+  }
+  if (actor.props.wrenchSpark && activeName !== 'wrench') {
+    actor.props.wrenchSpark.visible = false;
   }
 }
 
@@ -770,23 +817,24 @@ function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfi
   const wash = lay.core.car_wash;
   const shop = lay.core.workshop;
   const fuel = lay.core.fuel_station;
-  if (wash) list.push({ minX: wash.x - 3.6, maxX: wash.x + 3.6, minZ: wash.z - 2.6, maxZ: wash.z + 2.6 });
-  if (shop) list.push({ minX: shop.x - 4.0, maxX: shop.x + 4.0, minZ: shop.z - 2.8, maxZ: shop.z + 2.8 });
+  if (wash) list.push({ zoneId: 'car_wash', minX: wash.x - 3.6, maxX: wash.x + 3.6, minZ: wash.z - 2.6, maxZ: wash.z + 2.6 });
+  if (shop) list.push({ zoneId: 'workshop', minX: shop.x - 4.0, maxX: shop.x + 4.0, minZ: shop.z - 2.8, maxZ: shop.z + 2.8 });
   if (fuel) {
     // Операторская будка АЗС
     const boothX = fuel.x + (fuel.x > 0 ? 2.4 : -2.4);
-    list.push({ minX: boothX - 1.5, maxX: boothX + 1.5, minZ: fuel.z - 2.2, maxZ: fuel.z + 2.2 });
+    list.push({ zoneId: 'fuel_station', minX: boothX - 1.5, maxX: boothX + 1.5, minZ: fuel.z - 2.2, maxZ: fuel.z + 2.2 });
   }
   const brokenLot = getBrokenCarLotLayout(cityCfg);
   if (brokenLot) {
     list.push({
+      zoneId: 'broken_lot',
       minX: brokenLot.x - brokenLot.w * 0.5,
       maxX: brokenLot.x + brokenLot.w * 0.5,
       minZ: brokenLot.z - brokenLot.d * 0.5,
       maxZ: brokenLot.z + brokenLot.d * 0.5
     });
   }
-  list.push({ minX: WC_CABIN_CENTER.x - 1.05, maxX: WC_CABIN_CENTER.x + 1.05, minZ: WC_CABIN_CENTER.z - 1.0, maxZ: WC_CABIN_CENTER.z + 1.0 });
+  list.push({ zoneId: 'wc', minX: WC_CABIN_CENTER.x - 1.05, maxX: WC_CABIN_CENTER.x + 1.05, minZ: WC_CABIN_CENTER.z - 1.0, maxZ: WC_CABIN_CENTER.z + 1.0 });
 
   for (const sid of getCityLotIds(cityCfg)) {
     const sc = getSlotConfig(sid, cityCfg);
@@ -797,11 +845,16 @@ function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCityConfi
     const rotSide = Math.abs(Math.sin(sc.yaw || 0)) > 0.7;
     const hw = rotSide ? 2.15 : 2.75;
     const hd = rotSide ? 2.75 : 2.15;
-    list.push({ minX: sc.x - hw, maxX: sc.x + hw, minZ: sc.z - hd, maxZ: sc.z + hd });
+    list.push({ zoneId: zId, minX: sc.x - hw, maxX: sc.x + hw, minZ: sc.z - hd, maxZ: sc.z + hd });
   }
   cachedObstaclesKey = obsKey;
   cachedObstacles = list;
   return list;
+}
+
+function getObstaclesForStaff(obstacles, exemptZoneId = null) {
+  if (!exemptZoneId) return obstacles;
+  return obstacles.filter((o) => o.zoneId !== exemptZoneId);
 }
 
 function segmentCrossesObstacle(ax, az, bx, bz, obs, pad = 0.28) {
@@ -1128,7 +1181,32 @@ function checkYieldForApproachingVehicle(actor) {
   return threat;
 }
 
-function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed, faceYaw, state, cityCfg, obstacles, allPeople) {
+function dampWalkNeutralPosture(actor, dtSec, resetLimbs = true) {
+  const k = 1 - Math.exp(-10 * Math.max(0.016, dtSec));
+  const damp = (obj, prop) => { obj[prop] += (0 - obj[prop]) * k; };
+  if (actor.bodyRoot) damp(actor.bodyRoot.position, 'y');
+  if (actor.torsoPivot) {
+    damp(actor.torsoPivot.rotation, 'x');
+    damp(actor.torsoPivot.rotation, 'y');
+  }
+  if (actor.headPivot) {
+    damp(actor.headPivot.rotation, 'x');
+    damp(actor.headPivot.rotation, 'y');
+  }
+  damp(actor.leftArmPivot.rotation, 'y');
+  damp(actor.leftArmPivot.rotation, 'z');
+  damp(actor.rightArmPivot.rotation, 'y');
+  damp(actor.rightArmPivot.rotation, 'z');
+  if (resetLimbs) {
+    damp(actor.leftLegPivot.rotation, 'x');
+    damp(actor.rightLegPivot.rotation, 'x');
+    damp(actor.leftArmPivot.rotation, 'x');
+    damp(actor.rightArmPivot.rotation, 'x');
+  }
+}
+
+function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed, faceYaw, state, cityCfg, obstacles, allPeople, opts = {}) {
+  const { skipYield = false, arrivalRadius = 0.24 } = opts;
   const goal = clampInsideCompoundFence(targetX, targetZ, state, cityCfg, 0.72);
   if (
     !actor.waypoints ||
@@ -1152,12 +1230,10 @@ function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed
   const dist = Math.hypot(dx, dz);
 
   // 1. Пропуск приближающегося транспорта + шаг в сторону с полосы
-  const vehicleThreat = distToFinal > 0.16 ? checkYieldForApproachingVehicle(actor) : null;
+  const vehicleThreat = !skipYield && distToFinal > arrivalRadius ? checkYieldForApproachingVehicle(actor) : null;
   if (vehicleThreat) {
-    actor.leftLegPivot.rotation.x = 0;
-    actor.rightLegPivot.rotation.x = 0;
-    actor.leftArmPivot.rotation.x = 0;
-    actor.rightArmPivot.rotation.x = 0;
+    actor.wasArrived = false;
+    dampWalkNeutralPosture(actor, dtSec, true);
     const vAngle = Math.atan2(vehicleThreat.v.x - actor.x, vehicleThreat.v.z - actor.z);
     actor.yaw = lerpAngle(actor.yaw, vAngle, 1 - Math.exp(-8 * dtSec));
     if (Math.abs(vehicleThreat.lat) < 1.45) {
@@ -1177,17 +1253,16 @@ function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed
     return false;
   }
 
-  if (distToFinal <= 0.16) {
+  const arrivedThreshold = actor.wasArrived ? arrivalRadius + 0.14 : arrivalRadius;
+  if (distToFinal <= arrivedThreshold) {
+    actor.wasArrived = true;
     actor.waypoints = [];
-    actor.leftLegPivot.rotation.x = 0;
-    actor.rightLegPivot.rotation.x = 0;
-    actor.leftArmPivot.rotation.x = 0;
-    actor.rightArmPivot.rotation.x = 0;
     if (typeof faceYaw === 'number') {
       actor.yaw = lerpAngle(actor.yaw, faceYaw, 1 - Math.exp(-8 * dtSec));
     }
     return true;
   }
+  actor.wasArrived = false;
 
   // 2. Движение по маршруту + мягкое отталкивание от встречных людей
   let dirX = dist > 1e-4 ? dx / dist : 0;
@@ -1202,7 +1277,6 @@ function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed
     const d = Math.hypot(ox, oz);
     if (d < 1.05 && d > 1e-4) {
       const w = (1.05 - d) / 1.05;
-      // Добавим лёгкий правый обход, чтобы встречные прохожие не запирали друг друга лоб в лоб
       sepX += (ox / d) * w * 1.4 - (oz / d) * w * 0.45;
       sepZ += (oz / d) * w * 1.4 + (ox / d) * w * 0.45;
     } else if (d <= 1e-4) {
@@ -1210,6 +1284,8 @@ function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed
     }
   }
 
+  const prevX = actor.x;
+  const prevZ = actor.z;
   const moveX = dirX + sepX * 0.85;
   const moveZ = dirZ + sepZ * 0.85;
   const moveLen = Math.hypot(moveX, moveZ) || 1;
@@ -1222,11 +1298,17 @@ function stepPersonAlongPath(actor, actorKey, targetX, targetZ, dtSec, walkSpeed
   actor.z = clamped.z;
   actor.yaw = lerpAngle(actor.yaw, Math.atan2(dx, dz), 1 - Math.exp(-10 * dtSec));
 
-  const swing = Math.sin(animClock * 10.5 + actor.phase) * 0.55;
-  actor.leftLegPivot.rotation.x = swing;
-  actor.rightLegPivot.rotation.x = -swing;
-  actor.leftArmPivot.rotation.x = -swing * 0.7;
-  actor.rightArmPivot.rotation.x = swing * 0.5;
+  const actualMoved = Math.hypot(actor.x - prevX, actor.z - prevZ);
+  if (actualMoved < 0.002) {
+    dampWalkNeutralPosture(actor, dtSec, true);
+  } else {
+    dampWalkNeutralPosture(actor, dtSec, false);
+    const swing = Math.sin(peopleAnimClock * 7.2 + actor.phase) * 0.52;
+    actor.leftLegPivot.rotation.x = swing;
+    actor.rightLegPivot.rotation.x = -swing;
+    actor.leftArmPivot.rotation.x = -swing * 0.65;
+    actor.rightArmPivot.rotation.x = swing * 0.48;
+  }
   return false;
 }
 
@@ -1275,39 +1357,169 @@ function reserveBreakSlot(actorKey, breakKind, state, cityCfg) {
   return assigned;
 }
 
-function animatePersonActivity(actor, propName) {
+function animatePersonActivity(actor, propName = 'idle', dtSec = 0.016) {
+  const t = peopleAnimClock + (actor.phase || 0);
+  const k = 1 - Math.exp(-9.5 * Math.max(0.016, dtSec));
+  const pose = {
+    bodyY: 0,
+    torsoX: 0,
+    torsoY: 0,
+    headX: 0,
+    headY: 0,
+    lLegX: 0,
+    rLegX: 0,
+    lArmX: 0,
+    lArmY: 0,
+    lArmZ: 0,
+    rArmX: 0,
+    rArmY: 0,
+    rArmZ: 0
+  };
+
   if (propName === 'nozzle') {
-    actor.rightArmPivot.rotation.x = -0.85 + Math.sin(animClock * 3.5 + actor.phase) * 0.12;
+    // Заправщик: спокойно держит пистолет у лючка, вторая рука придерживает шланг, взгляд то на колонку, то на бак
+    const meterLook = Math.sin(t * 0.75);
+    pose.torsoX = 0.08;
+    pose.headY = meterLook * 0.28;
+    pose.headX = 0.08 - Math.max(0, meterLook) * 0.14;
+    pose.rArmX = -1.04 + Math.sin(t * 1.4) * 0.035;
+    pose.rArmY = 0.06;
+    pose.lArmX = -0.52;
+    pose.lArmY = 0.24;
+    pose.lArmZ = 0.10;
+    if (actor.props.fuelFlowDot) {
+      actor.props.fuelFlowDot.scale.setScalar(0.06 * (0.82 + Math.sin(t * 5.0) * 0.25));
+    }
   } else if (propName === 'karcher') {
-    actor.rightArmPivot.rotation.x = -0.95 + Math.sin(animClock * 5.0 + actor.phase) * 0.16;
+    // Мойщик: ведёт пистолет Керхера двумя руками по борту с плавной пульсацией струи
+    const sweep = Math.sin(t * 1.75);
+    const vert = Math.sin(t * 2.35) * 0.14;
+    pose.bodyY = -0.04;
+    pose.torsoX = 0.12;
+    pose.torsoY = sweep * 0.22;
+    pose.headY = sweep * 0.18;
+    pose.rArmX = -1.06 + vert;
+    pose.rArmY = sweep * 0.34;
+    pose.rArmZ = -0.06;
+    pose.lArmX = -0.94 + vert * 0.85;
+    pose.lArmY = 0.28 + sweep * 0.26;
+    pose.lArmZ = 0.16;
+    pose.lLegX = Math.sin(t * 2.2) * 0.14;
+    pose.rLegX = -pose.lLegX;
     if (actor.props.karcherSpray) {
-      const pulse = 0.75 + Math.abs(Math.sin(animClock * 12 + actor.phase)) * 0.5;
-      actor.props.karcherSpray.scale.set(1, 1, pulse);
+      actor.props.karcherSpray.scale.set(
+        0.95 + Math.sin(t * 6.0) * 0.12,
+        0.95 + Math.cos(t * 6.0) * 0.12,
+        0.82 + Math.abs(Math.sin(t * 7.5)) * 0.35
+      );
     }
   } else if (propName === 'wrench') {
-    actor.rightArmPivot.rotation.x = -0.75 + Math.sin(animClock * 9.0 + actor.phase) * 0.45;
+    // Механик: наклонился под капот, левая рука на крыле, правая ритмично тянет трещотку ключа
+    const cyc = (t * 0.72) % 1;
+    let pull = 0;
+    if (cyc < 0.45) pull = cyc / 0.45;
+    else if (cyc < 0.62) pull = 1;
+    else pull = 1 - (cyc - 0.62) / 0.38;
+    const smoothPull = pull * pull * (3 - 2 * pull);
+    pose.bodyY = -0.07;
+    pose.torsoX = 0.42;
+    pose.headX = 0.22;
+    pose.headY = Math.sin(t * 0.9) * 0.12;
+    pose.lArmX = -0.82;
+    pose.lArmY = 0.18;
+    pose.lArmZ = 0.10;
+    pose.rArmX = -0.78 - smoothPull * 0.48;
+    pose.rArmZ = (smoothPull - 0.5) * 0.28;
     if (actor.props.wrenchSpark) {
-      const flash = Math.sin(animClock * 26 + actor.phase) > 0.35;
+      const flash = cyc > 0.38 && cyc < 0.48;
       actor.props.wrenchSpark.visible = flash;
-      actor.props.wrenchSpark.scale.setScalar(flash ? 0.8 + Math.random() * 0.7 : 0.01);
+      if (flash) actor.props.wrenchSpark.scale.setScalar(0.14);
     }
+  } else if (propName === 'impactGun') {
+    // Шиномонтажник (фаза 1): присел у колеса с пневмогайковёртом и двумя короткими импульсами на цикл
+    const cyc = (t * 0.85) % 1;
+    const burstOn = (cyc > 0.15 && cyc < 0.34) || (cyc > 0.52 && cyc < 0.72);
+    const vib = burstOn ? Math.sin(t * 28.0) * 0.035 : 0;
+    pose.bodyY = -0.22;
+    pose.lLegX = -0.58;
+    pose.rLegX = 0.38;
+    pose.torsoX = 0.34;
+    pose.headX = 0.18;
+    pose.rArmX = -1.18 + vib;
+    pose.rArmY = -0.08;
+    pose.lArmX = -0.96;
+    pose.lArmY = 0.24;
+    pose.lArmZ = 0.12;
+  } else if (propName === 'tire') {
+    // Шиномонтажник (фаза 2): держит запасное колесо двумя руками и навешивает на ступицу
+    const lift = Math.sin(t * 2.2);
+    pose.bodyY = -0.10 + lift * 0.04;
+    pose.lLegX = -0.28;
+    pose.rLegX = -0.28;
+    pose.torsoX = 0.20;
+    pose.headX = 0.14;
+    pose.lArmX = -1.08 + lift * 0.05;
+    pose.lArmY = 0.22;
+    pose.lArmZ = 0.18;
+    pose.rArmX = -1.08 + lift * 0.05;
+    pose.rArmY = -0.22;
+    pose.rArmZ = -0.18;
+    if (actor.props.tire) {
+      actor.props.tire.position.z = 0.35 + Math.sin(t * 2.6) * 0.04;
+    }
+  } else if (propName === 'clipboard') {
+    // Диспетчер / Юрист: держит планшет левой рукой и делает пометки правой, осматривая парк
+    pose.torsoX = 0.06;
+    pose.headX = 0.12;
+    pose.headY = Math.sin(t * 0.75) * 0.30;
+    pose.lArmX = -0.82;
+    pose.lArmY = 0.28;
+    pose.lArmZ = 0.08;
+    pose.rArmX = -0.76 + Math.sin(t * 2.6) * 0.07;
+    pose.rArmY = -0.32 + Math.cos(t * 2.1) * 0.06;
+    pose.rArmZ = -0.06;
   } else if (propName === 'cigarette') {
-    const puffWave = Math.sin(animClock * 1.8 + actor.phase);
-    actor.rightArmPivot.rotation.x = puffWave > 0.25 ? -1.15 : -0.35;
+    const raw = clamp((Math.sin(t * 1.1) + 0.25) / 0.85, 0, 1);
+    const raise = raw * raw * (3 - 2 * raw);
+    pose.rArmX = -0.35 - raise * 0.80;
+    pose.rArmY = 0.12 * raise;
     if (actor.props.smokePuffs) {
       for (let i = 0; i < actor.props.smokePuffs.length; i += 1) {
         const pf = actor.props.smokePuffs[i];
-        const age = (animClock * 0.75 + i * 0.33 + actor.phase) % 1;
+        const age = (peopleAnimClock * 0.65 + i * 0.33 + (actor.phase || 0)) % 1;
         pf.position.y = -0.15 + age * 0.85;
         pf.position.x = Math.sin(age * 6 + i) * 0.06;
         pf.scale.setScalar(0.06 + age * 0.09);
       }
     }
   } else if (propName === 'coffee') {
-    actor.rightArmPivot.rotation.x = -0.75 + Math.sin(animClock * 1.4 + actor.phase) * 0.22;
-  } else if (propName === 'clipboard') {
-    actor.rightArmPivot.rotation.x = -0.65;
+    const raw = clamp((Math.sin(t * 1.0) + 0.2) / 0.85, 0, 1);
+    const sip = raw * raw * (3 - 2 * raw);
+    pose.rArmX = -0.52 - sip * 0.56;
+    pose.headX = -0.06 * sip;
+  } else {
+    // Спокойное ожидание на посту
+    pose.bodyY = Math.sin(t * 1.6) * 0.014;
+    pose.headY = Math.sin(t * 0.55) * 0.26;
   }
+
+  if (actor.bodyRoot) actor.bodyRoot.position.y += (pose.bodyY - actor.bodyRoot.position.y) * k;
+  if (actor.torsoPivot) {
+    actor.torsoPivot.rotation.x += (pose.torsoX - actor.torsoPivot.rotation.x) * k;
+    actor.torsoPivot.rotation.y += (pose.torsoY - actor.torsoPivot.rotation.y) * k;
+  }
+  if (actor.headPivot) {
+    actor.headPivot.rotation.x += (pose.headX - actor.headPivot.rotation.x) * k;
+    actor.headPivot.rotation.y += (pose.headY - actor.headPivot.rotation.y) * k;
+  }
+  actor.leftLegPivot.rotation.x += (pose.lLegX - actor.leftLegPivot.rotation.x) * k;
+  actor.rightLegPivot.rotation.x += (pose.rLegX - actor.rightLegPivot.rotation.x) * k;
+  actor.leftArmPivot.rotation.x += (pose.lArmX - actor.leftArmPivot.rotation.x) * k;
+  actor.leftArmPivot.rotation.y += (pose.lArmY - actor.leftArmPivot.rotation.y) * k;
+  actor.leftArmPivot.rotation.z += (pose.lArmZ - actor.leftArmPivot.rotation.z) * k;
+  actor.rightArmPivot.rotation.x += (pose.rArmX - actor.rightArmPivot.rotation.x) * k;
+  actor.rightArmPivot.rotation.y += (pose.rArmY - actor.rightArmPivot.rotation.y) * k;
+  actor.rightArmPivot.rotation.z += (pose.rArmZ - actor.rightArmPivot.rotation.z) * k;
 }
 
 function updateLivingPeopleActors(state, simDt) {
@@ -1386,6 +1598,7 @@ function updateLivingPeopleActors(state, simDt) {
     let activeProp = '';
 
     if (sh.isOnBreak && sh.breakKind !== 'handover') {
+      actor.servicingCarId = null;
       const bKind = sh.breakKind === 'smoke' || sh.breakKind === 'lunch' ? sh.breakKind : 'restroom';
       const slot = reserveBreakSlot(actorKey, bKind, state, cityCfg);
       targetX = slot.x;
@@ -1397,10 +1610,10 @@ function updateLivingPeopleActors(state, simDt) {
         if (!sh.breakArrived) {
           markStaffArrivedAtBreak(roleId, sh.shiftKey);
         }
-        activeProp = bKind === 'smoke' ? 'cigarette' : bKind === 'lunch' ? 'coffee' : '';
+        activeProp = bKind === 'smoke' ? 'cigarette' : bKind === 'lunch' ? 'coffee' : 'idle';
       }
-      setPersonActiveProp(actor, activeProp);
-      if (arrived && activeProp) animatePersonActivity(actor, activeProp);
+      setPersonActiveProp(actor, activeProp === 'idle' ? '' : activeProp);
+      if (arrived) animatePersonActivity(actor, activeProp, dt);
     } else {
       breakSlotAssignments.delete(actorKey);
       if (roleId === 'fueler' || roleId === 'washer' || roleId === 'mechanic' || roleId === 'tire_master') {
@@ -1414,32 +1627,84 @@ function updateLivingPeopleActors(state, simDt) {
         );
         const ca = svcCar ? taxiActors.get(svcCar.id) : null;
         if (ca && ca.group?.visible && isInsideCompoundFence(ca.x, ca.z, state, cityCfg, 0.3)) {
+          const frontX = -Math.sin(ca.yaw);
+          const frontZ = -Math.cos(ca.yaw);
+          const rightX = Math.cos(ca.yaw);
+          const rightZ = -Math.sin(ca.yaw);
+          const bayObstacles = getObstaclesForStaff(obstacles, rCfg.zoneId);
+          let lookX = ca.x;
+          let lookZ = ca.z;
+
           if (roleId === 'washer') {
-            targetX = ca.x + Math.sin(animClock * 1.45) * 1.05;
-            targetZ = ca.z + 1.25;
+            const anchorX = ca.x - rightX * 1.22;
+            const anchorZ = ca.z - rightZ * 1.22;
             activeProp = 'karcher';
-          } else if (roleId === 'fueler') {
-            targetX = ca.x + 1.15;
-            targetZ = ca.z + 0.1;
-            activeProp = 'nozzle';
-          } else if (roleId === 'mechanic') {
-            targetX = ca.x + 0.95;
-            targetZ = ca.z - 0.85;
-            activeProp = 'wrench';
+
+            if (actor.servicingCarId === svcCar.id || Math.hypot(actor.x - anchorX, actor.z - anchorZ) < 0.38) {
+              actor.servicingCarId = svcCar.id;
+              actor.waypoints = [];
+              const slide = Math.sin(peopleAnimClock * 0.65 + actor.phase) * 0.95;
+              const dest = clampInsideCompoundFence(anchorX + frontX * slide, anchorZ + frontZ * slide, state, cityCfg, 0.72);
+              const slideK = Math.min(1, 5.5 * dt);
+              actor.x += (dest.x - actor.x) * slideK;
+              actor.z += (dest.z - actor.z) * slideK;
+              const aimX = ca.x + frontX * slide;
+              const aimZ = ca.z + frontZ * slide;
+              actor.yaw = lerpAngle(actor.yaw, Math.atan2(aimX - actor.x, aimZ - actor.z), 1 - Math.exp(-9 * dt));
+              setPersonActiveProp(actor, 'karcher');
+              animatePersonActivity(actor, 'karcher', dt);
+            } else {
+              const arrived = stepPersonAlongPath(
+                actor, actorKey, anchorX, anchorZ, dt, 2.9,
+                Math.atan2(ca.x - anchorX, ca.z - anchorZ),
+                state, cityCfg, bayObstacles, allPeople,
+                { skipYield: true, arrivalRadius: 0.32 }
+              );
+              setPersonActiveProp(actor, arrived ? 'karcher' : '');
+              if (arrived) {
+                actor.servicingCarId = svcCar.id;
+                animatePersonActivity(actor, 'karcher', dt);
+              }
+            }
           } else {
-            targetX = ca.x - 1.18;
-            targetZ = ca.z + 0.45;
-            activeProp = 'tire';
+            actor.servicingCarId = svcCar.id;
+            if (roleId === 'fueler') {
+              targetX = ca.x + rightX * 1.04 - frontX * 0.65;
+              targetZ = ca.z + rightZ * 1.04 - frontZ * 0.65;
+              lookX = ca.x - frontX * 0.65;
+              lookZ = ca.z - frontZ * 0.65;
+              activeProp = 'nozzle';
+            } else if (roleId === 'mechanic') {
+              targetX = ca.x - rightX * 1.08 + frontX * 1.08;
+              targetZ = ca.z - rightZ * 1.08 + frontZ * 1.08;
+              lookX = ca.x + frontX * 1.15;
+              lookZ = ca.z + frontZ * 1.15;
+              activeProp = 'wrench';
+            } else {
+              targetX = ca.x + rightX * 1.15 + frontX * 0.55;
+              targetZ = ca.z + rightZ * 1.15 + frontZ * 0.55;
+              lookX = ca.x + rightX * 0.65 + frontX * 0.55;
+              lookZ = ca.z + rightZ * 0.65 + frontZ * 0.55;
+              const phaseCycle = (peopleAnimClock * 0.22 + actor.phase) % 1;
+              activeProp = phaseCycle < 0.58 ? 'impactGun' : 'tire';
+            }
+            faceYaw = Math.atan2(lookX - actor.x, lookZ - actor.z);
+            const arrived = stepPersonAlongPath(
+              actor, actorKey, targetX, targetZ, dt, 2.9, faceYaw,
+              state, cityCfg, bayObstacles, allPeople,
+              { skipYield: true, arrivalRadius: 0.28 }
+            );
+            setPersonActiveProp(actor, arrived ? activeProp : roleId === 'tire_master' ? 'tire' : '');
+            if (arrived) animatePersonActivity(actor, activeProp, dt);
           }
-          faceYaw = Math.atan2(ca.x - actor.x, ca.z - actor.z);
-          const arrived = stepPersonAlongPath(actor, actorKey, targetX, targetZ, dt, 2.9, faceYaw, state, cityCfg, obstacles, allPeople);
-          setPersonActiveProp(actor, arrived ? activeProp : roleId === 'tire_master' ? 'tire' : '');
-          if (arrived) animatePersonActivity(actor, activeProp);
         } else {
+          actor.servicingCarId = null;
           const arrived = stepPersonAlongPath(actor, actorKey, home.x, home.z, dt, 2.6, 0, state, cityCfg, obstacles, allPeople);
-          setPersonActiveProp(actor, arrived && roleId === 'mechanic' ? 'wrench' : '');
+          setPersonActiveProp(actor, '');
+          if (arrived) animatePersonActivity(actor, 'idle', dt);
         }
       } else {
+        actor.servicingCarId = null;
         // Диспетчер и Юрист с планшетом ходят по дорожкам между своим зданием и внутренней стороной КПП
         const patrolEnd = clampInsideCompoundFence(
           lay.kpp.x + (roleId === 'lawyer' ? 2.1 : -2.1),
@@ -1458,7 +1723,7 @@ function updateLivingPeopleActors(state, simDt) {
           }
         }
         setPersonActiveProp(actor, 'clipboard');
-        if (arrived) animatePersonActivity(actor, 'clipboard');
+        if (arrived) animatePersonActivity(actor, 'clipboard', dt);
       }
     }
 
@@ -1514,9 +1779,9 @@ function updateLivingPeopleActors(state, simDt) {
       if (!d.breakArrived) {
         markDriverArrivedAtBreak(d.id);
       }
-      const prop = bKind === 'smoke' ? 'cigarette' : bKind === 'lunch' ? 'coffee' : '';
-      setPersonActiveProp(actor, prop);
-      if (prop) animatePersonActivity(actor, prop);
+      const prop = bKind === 'smoke' ? 'cigarette' : bKind === 'lunch' ? 'coffee' : 'idle';
+      setPersonActiveProp(actor, prop === 'idle' ? '' : prop);
+      animatePersonActivity(actor, prop, dt);
     } else {
       setPersonActiveProp(actor, '');
     }
@@ -1645,7 +1910,12 @@ function addConstructionScaffolding(parent, zoneId, bounds) {
   const builderPivot = new THREE.Group();
   builderPivot.position.set(hw * 0.4, 1.72, hd - 0.18);
   addStaffWorkerFigure(builderPivot, 0, 0, '#ffb800', Math.PI);
-  const hammerArm = addBox(builderPivot, 0.12, 0.12, 0.46, '#e2e8f0', 0.25, 0.92, -0.18);
+  const hammerPivot = new THREE.Group();
+  hammerPivot.position.set(0.24, 0.96, -0.02);
+  addBox(hammerPivot, 0.10, 0.10, 0.32, '#ffb800', 0, -0.05, -0.14, { castShadow: false });
+  addBox(hammerPivot, 0.05, 0.05, 0.28, '#92400e', 0, -0.04, -0.34, { castShadow: false });
+  addBox(hammerPivot, 0.14, 0.10, 0.09, '#e2e8f0', 0, -0.04, -0.46, { castShadow: false });
+  builderPivot.add(hammerPivot);
   g.add(builderPivot);
 
   const dustMesh = new THREE.Mesh(
@@ -1663,7 +1933,7 @@ function addConstructionScaffolding(parent, zoneId, bounds) {
     hoistPivot,
     hoistLoad,
     warnBeacon,
-    hammerArm,
+    hammerArm: hammerPivot,
     dustMesh
   });
 }
@@ -6414,7 +6684,10 @@ export function renderTerritoryFrame(realDtSec) {
   const simSpeed = state.runtime.isPaused ? 0 : (state.runtime.simSpeed || 1);
   const simDt = Math.min(0.36, clampedRealDt * simSpeed);
 
-  if (simDt > 0) animClock += simDt;
+  if (simDt > 0) {
+    animClock += simDt;
+    peopleAnimClock += clampedRealDt * Math.min(1.65, Math.max(1.0, simSpeed * 0.55));
+  }
 
   if (zonesDirty) {
     zonesDirty = false;
@@ -6536,7 +6809,13 @@ export function renderTerritoryFrame(realDtSec) {
       ca.warnBeacon.rotation.y += simDt * 4.5;
       ca.hoistPivot.rotation.y = Math.sin(animClock * 0.8 + ca.phase) * 0.25;
       ca.hoistLoad.position.y = 0.12 + Math.sin(animClock * 1.9 + ca.phase) * 0.28;
-      ca.hammerArm.rotation.x = Math.sin(animClock * 9.0 + ca.phase) * 0.55;
+      const hCyc = (peopleAnimClock * 1.15 + ca.phase) % 1;
+      const hLift = hCyc < 0.55
+        ? (hCyc / 0.55)
+        : hCyc < 0.72
+          ? 1 - ((hCyc - 0.55) / 0.17)
+          : 0;
+      ca.hammerArm.rotation.x = -0.15 + hLift * 0.82;
       const dp = (animClock * 0.85 + ca.phase) % 1;
       ca.dustMesh.position.y = 0.6 + dp * 2.1;
       ca.dustMesh.scale.setScalar(0.65 + dp * 0.9);
