@@ -242,7 +242,6 @@ import {
   getProductPriceLabel,
   showRewardedVideoAd,
   tryShowInterstitialAd,
-  tryShowMenuStartFallbackAd,
   syncStickyBanner,
   notifyHappyTime,
   getDeviceProfile
@@ -4847,7 +4846,6 @@ function setupUiEvents() {
         if (getState().runtime.stateMapOpen) setStateMapOpen(false);
         if (getState().runtime.activeModal === hub && !sub) {
           setActiveModal(null);
-          tryShowInterstitialAd();
         } else {
           setActiveModal(hub, sub);
           if (hub === 'empire' && !isPaymentsCatalogAvailable()) {
@@ -4869,7 +4867,6 @@ function setupUiEvents() {
       case 'close-console':
         playSfx('click');
         setActiveModal(null);
-        tryShowInterstitialAd();
         break;
       case 'hub-subtab': {
         playSfx('click');
@@ -5627,8 +5624,6 @@ function setupUiEvents() {
           openParkNamingModal('starter', getState().activeCityId);
         } else if (!getState().tutorialCompleted) {
           startGuidedTutorial();
-        } else {
-          tryShowMenuStartFallbackAd();
         }
         break;
       }
@@ -5648,7 +5643,6 @@ function setupUiEvents() {
         }
         setMainMenuOpen(false, { hasSave: false });
         openParkNamingModal('starter', getState().activeCityId);
-        tryShowMenuStartFallbackAd();
         break;
       }
       case 'menu-open-news':

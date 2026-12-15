@@ -240,7 +240,6 @@ import {
   fetchParkLeaderboardEntries,
   submitParkValuationLeaderboard,
   isPaymentsCatalogAvailable,
-  getPaymentsDiagnostics,
   ensurePaymentsCatalogLoaded,
   getCatalogProductInfo,
   getProductPriceLabel,
@@ -4120,27 +4119,6 @@ function buildEmpireHubView() {
     : '';
 
   const auth = state.runtime.auth;
-  let iapDiagCardHtml = '';
-  if (!showIapShop) {
-    let showDiag = false;
-    try {
-      showDiag = new URLSearchParams(window.location.search).get('iapDiag') === '1';
-    } catch {}
-    if (showDiag) {
-      const diag = getPaymentsDiagnostics();
-      iapDiagCardHtml = `
-        <div class="game-card">
-          <div class="card-top">
-            <div>
-              <strong>IAP diag: ${escapeHtml(diag.status)}</strong>
-              <div class="card-sub">auth=${diag.isAuthorized ? '1' : '0'} · catalogIds=[${escapeHtml(diag.catalogIds.join(', '))}]${diag.error ? ` · ${escapeHtml(diag.error)}` : ''}</div>
-            </div>
-            <button class="btn ghost" data-action="retry-iap-catalog">${L('Повторить', 'Retry')}</button>
-          </div>
-        </div>
-      `;
-    }
-  }
   const displayAuthName = auth.isAuthorized
     ? auth.playerName
     : auth.sdkAvailable
@@ -4151,7 +4129,7 @@ function buildEmpireHubView() {
     ? `${drvName}: ${escapeHtml(displayAuthName)}`
     : `Profile: ${escapeHtml(displayAuthName)}`;
   const authDesc = auth.isAuthorized
-    ? 'Cloud saves & global leaderboard synced.'
+    ? 'Cloud saves synced.'
     : auth.sdkAvailable
       ? 'Sign in with your platform account to sync cloud saves.'
       : 'Progress is saved locally in this browser.';
@@ -4161,7 +4139,7 @@ function buildEmpireHubView() {
     title: showIapShop ? 'USD Store & System' : 'System & Profile',
     tabsHtml,
     bodyHtml: `
-      ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : iapDiagCardHtml}
+      ${iapCards ? `<div class="cards-stack iap-cards-stack">${iapCards}</div>` : ''}
 
       <div class="btn-row">
         <button class="btn emerald" style="flex:1" data-action="ad-boost-rev">${svgIcon('video', 14)} <span>2× Revenue (5m Ad)</span></button>

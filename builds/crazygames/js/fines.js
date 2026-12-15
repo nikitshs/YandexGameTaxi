@@ -169,7 +169,7 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
 
   const fine = {
     id: generateId('fine'),
-    protocolNo: `77 ${series} ${docNum}`,
+    protocolNo: `${series}-${docNum}`,
     uin: buildRandomUin(),
     day: state.gameTime.day,
     timeStr: formatClock(state.gameTime.minuteOfDay),

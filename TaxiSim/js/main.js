@@ -30,7 +30,7 @@ import { tickDrivers, ensureDriverCandidatesPopulated } from './drivers.js';
 import { initTasksAndProgression } from './tasks.js';
 import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
 import { tickMarket, tickPlotOps, tickRaiseDemands, tickDirectorControl, tickEconomyBanner } from './market.js';
-import { initYandexSdk, notifyLoadingReady, tryShowStartupAd, tryShowInterstitialAd, syncStickyBanner } from './sdk.js';
+import { initYandexSdk, notifyLoadingReady, syncStickyBanner } from './sdk.js';
 import { loadInitialGameSave, saveGame } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
 import { initMiniGames, tickMiniGames } from './minigames.js';
@@ -40,7 +40,6 @@ import { initUi, tickUi, showToast } from './ui.js';
 let lastFrameTimestamp = 0;
 let accumulatorMs = 0;
 let autosaveTimerSec = 0;
-let hiddenStartedAtMs = 0;
 
 function setupBrowserModerationGuards() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -76,20 +75,14 @@ function setupLifecycleAndVisibilityHandlers() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      hiddenStartedAtMs = Date.now();
       setPauseReason('hidden', true);
       syncAudioMuteState();
       saveGame({ flushCloud: true });
     } else {
-      const awayMs = hiddenStartedAtMs > 0 ? Date.now() - hiddenStartedAtMs : 0;
-      hiddenStartedAtMs = 0;
       lastFrameTimestamp = performance.now();
       accumulatorMs = 0;
       setPauseReason('hidden', false);
       syncAudioMuteState();
-      if (awayMs >= 2000) {
-        tryShowInterstitialAd({ trigger: 'resume_from_minimize' });
-      }
     }
   });
 
@@ -377,7 +370,6 @@ async function bootstrapGame() {
 
     hideBootLoader();
     notifyLoadingReady();
-    tryShowStartupAd();
     syncStickyBanner();
     lastFrameTimestamp = performance.now();
     window.requestAnimationFrame(gameLoop);

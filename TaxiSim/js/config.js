@@ -2034,9 +2034,9 @@ export const CONFIG = Object.freeze({
       badgeRu: '',
       badgeEn: '',
       ru: 'Кейс инвестора (+1 000 000 ₽)',
-      en: 'Investor Case (+1,000,000 ₽)',
+      en: 'Investor Case (+$1,000,000)',
       descRu: 'Мгновенное пополнение баланса на 1 000 000 ₽. Хватит на новый бизнес-седан, развитие автопарка или открытие нового города.',
-      descEn: 'Instant +1,000,000 ₽ balance boost. Great for buying a business-class taxi, expanding your base, or unlocking a new city.'
+      descEn: 'Instant +$1,000,000 balance boost. Great for buying a business-class taxi, expanding your base, or unlocking a new city.'
     },
     {
       id: 'cash_5m',
@@ -2048,9 +2048,9 @@ export const CONFIG = Object.freeze({
       badgeRu: '+42% выгоды',
       badgeEn: '+42% value',
       ru: 'Капитал магната (+5 000 000 ₽)',
-      en: 'Tycoon Capital (+5,000,000 ₽)',
+      en: 'Tycoon Capital (+$5,000,000)',
       descRu: 'Мгновенное пополнение баланса на 5 000 000 ₽ (+42% выгоды). Откройте приморский курорт, купите элитные EV или первый вертолёт.',
-      descEn: 'Instant +5,000,000 ₽ cash injection (+42% bonus value). Unlock the coastal resort, buy luxury EVs, or get your first helicopter.'
+      descEn: 'Instant +$5,000,000 cash injection (+42% bonus value). Unlock the coastal resort, buy luxury EVs, or get your first helicopter.'
     },
     {
       id: 'cash_10m',
@@ -2062,9 +2062,9 @@ export const CONFIG = Object.freeze({
       badgeRu: '+65% выгоды',
       badgeEn: '+65% value',
       ru: 'Фонд корпорации (+10 000 000 ₽)',
-      en: 'Corporate Fund (+10,000,000 ₽)',
+      en: 'Corporate Fund (+$10,000,000)',
       descRu: 'Мгновенное пополнение баланса на 10 000 000 ₽ (+65% выгоды). Идеально для открытия мегаполисов, сети филиалов и топ-автопарка.',
-      descEn: 'Instant +10,000,000 ₽ funding (+65% bonus value). Ideal for unlocking metropolises, corporate branches, and a top-tier fleet.'
+      descEn: 'Instant +$10,000,000 funding (+65% bonus value). Ideal for unlocking metropolises, corporate branches, and a top-tier fleet.'
     },
     {
       id: 'cash_100m',
@@ -2076,9 +2076,9 @@ export const CONFIG = Object.freeze({
       badgeRu: '×5 выгода',
       badgeEn: '5× value',
       ru: 'Империя такси (+100 000 000 ₽)',
-      en: 'Taxi Empire Pack (+100,000,000 ₽)',
+      en: 'Taxi Empire Pack (+$100,000,000)',
       descRu: 'Максимальный пакет: +100 000 000 ₽ на счёт (в 5× выгоднее!). Откройте все 8 городов, филиалы, VIP-вертолёты и полную застройку.',
-      descEn: 'Ultimate +100,000,000 ₽ vault (5x value!). Unlock all 8 cities, upgrade every branch, and build a full VIP & helicopter empire.'
+      descEn: 'Ultimate +$100,000,000 vault (5x value!). Unlock all 8 cities, upgrade every branch, and build a full VIP & helicopter empire.'
     }
   ]),
 
@@ -2156,10 +2156,10 @@ export const CONFIG = Object.freeze({
   }),
 
   DAILY_REWARDS: Object.freeze([
-    { day: 1, icon: '💵', cash: 15000, labelRu: '+15 000 ₽', labelEn: '+15,000 ₽', ru: 'Стартовый бонус', en: 'Welcome Cash' },
+    { day: 1, icon: '💵', cash: 15000, labelRu: '+15 000 ₽', labelEn: '+$15,000', ru: 'Стартовый бонус', en: 'Welcome Cash' },
     { day: 2, icon: '⚡', cash: 25000, boostMin: 10, labelRu: '2× 10м + 25К', labelEn: '2× 10m + 25K', ru: 'Доход ×2 на 10 мин', en: '2× Income Rush' },
     { day: 3, icon: '🛠️', freeUpgrade: 1, labelRu: 'Беспл. апгрейд', labelEn: 'Free Upgrade', ru: 'Бесплатный апгрейд', en: 'Free Base Upgrade' },
-    { day: 4, icon: '💰', cash: 75000, labelRu: '+75 000 ₽', labelEn: '+75,000 ₽', ru: 'Заначка магната', en: 'Tycoon Stash' },
+    { day: 4, icon: '💰', cash: 75000, labelRu: '+75 000 ₽', labelEn: '+$75,000', ru: 'Заначка магната', en: 'Tycoon Stash' },
     { day: 5, icon: '🚕', carKey: 'comf_octavia', fallbackCash: 180000, labelRu: 'Шкорда Октава', labelEn: 'Skorda Oktava', ru: 'Комфорт-такси', en: 'Free Comfort Cab' },
     { day: 6, icon: '🔥', cash: 180000, boostMin: 20, labelRu: '2× 20м + 180К', labelEn: '2× 20m + 180K', ru: 'Мега-буст 2×', en: 'Mega Surge' },
     { day: 7, icon: '👑', carKey: 'ev_zeekr', cash: 250000, fallbackCash: 500000, labelRu: 'Зикер EV + 250К', labelEn: 'Ziker EV + 250K', ru: 'Главный приз 7 дня!', en: 'VIP Day 7 Grand Prize' }
