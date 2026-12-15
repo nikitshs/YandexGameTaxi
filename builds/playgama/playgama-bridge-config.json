@@ -1,0 +1,51 @@
+{
+  "platforms": {
+    "playgama": {
+      "gameId": "taxi_empire_3d"
+    }
+  },
+  "advertisement": {
+    "interstitial": {
+      "placementFallback": {
+        "showOn": [
+          "city_unlock",
+          "day_report_close",
+          "lucky_spin_free"
+        ]
+      }
+    }
+  },
+  "payments": [
+    {
+      "id": "cash_1m",
+      "price": 0.99,
+      "currency": "USD",
+      "consumable": true
+    },
+    {
+      "id": "cash_5m",
+      "price": 2.99,
+      "currency": "USD",
+      "consumable": true
+    },
+    {
+      "id": "cash_10m",
+      "price": 4.99,
+      "currency": "USD",
+      "consumable": true
+    },
+    {
+      "id": "cash_100m",
+      "price": 14.99,
+      "currency": "USD",
+      "consumable": true
+    }
+  ],
+  "leaderboards": [
+    {
+      "id": "parkValuation",
+      "type": "numeric",
+      "sort": "desc"
+    }
+  ]
+}
