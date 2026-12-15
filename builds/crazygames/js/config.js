@@ -1666,65 +1666,8 @@ export const CONFIG = Object.freeze({
     DEMOLISH_REFUND_RATIO: 0.50
   }),
 
-  // USD Store Packs (Playgama Bridge)
-  IAP_PRODUCTS: Object.freeze([
-    {
-      id: 'cash_1m',
-      icon: '💼',
-      image: 'assets/iap/cash_1m.png',
-      priceUsd: 0.99,
-      consumable: true,
-      bonusCash: 15000,
-      badgeRu: '',
-      badgeEn: 'Starter Boost',
-      ru: 'Investor Cash Pack (+$15K)',
-      en: 'Investor Cash Pack (+$15K)',
-      descRu: 'Instant +$15,000 cash injection.',
-      descEn: 'Instant +$15,000 boost! Buy comfort cabs, upgrade your hub, or unlock Miami.'
-    },
-    {
-      id: 'cash_5m',
-      icon: '💰',
-      image: 'assets/iap/cash_5m.png',
-      priceUsd: 2.99,
-      consumable: true,
-      bonusCash: 85000,
-      badgeRu: '+40% Value',
-      badgeEn: '+40% Value',
-      ru: 'Tycoon Vault (+$85K)',
-      en: 'Tycoon Vault (+$85K)',
-      descRu: 'Instant +$85,000 cash boost.',
-      descEn: 'Instant +$85,000 cash injection (+40% bonus). Unlock New York & EV fleet!'
-    },
-    {
-      id: 'cash_10m',
-      icon: '🏦',
-      image: 'assets/iap/cash_10m.png',
-      priceUsd: 4.99,
-      consumable: true,
-      bonusCash: 300000,
-      badgeRu: '+75% Value',
-      badgeEn: '+75% Value',
-      ru: 'Corporate Fund (+$300K)',
-      en: 'Corporate Fund (+$300K)',
-      descRu: 'Instant +$300,000 cash injection.',
-      descEn: 'Instant +$300,000 funding (+75% value). Unlock London & Executive VIPs!'
-    },
-    {
-      id: 'cash_100m',
-      icon: '👑',
-      image: 'assets/iap/cash_100m.png',
-      priceUsd: 14.99,
-      consumable: true,
-      bonusCash: 2500000,
-      badgeRu: '5× Value',
-      badgeEn: '5× Value',
-      ru: 'Global Empire Pack (+$2.5M)',
-      en: 'Global Empire Pack (+$2.5M)',
-      descRu: 'Ultimate +$2,500,000 mega vault.',
-      descEn: 'Ultimate +$2.5M vault (5× value!). Conquer Tokyo, Dubai & AirTaxis.'
-    }
-  ]),
+  // In-app purchases are not used on CrazyGames (Ads-only)
+  IAP_PRODUCTS: Object.freeze([]),
 
   // 7-Day Daily Rewards Calendar (Cash, 2x Boost, Free Upgrade, Free Cars)
   DAILY_REWARDS: Object.freeze([

@@ -561,7 +561,7 @@ export function acceptCorporateTender(offerId) {
   playSfx('click');
   pushFloatingFeedback({
     text: L('Взят корпоративный контракт!', 'Corporate contract started!'),
-    subtext: `${L(offer.ru, offer.en)} (+${formatNumber(offer.reward)} ${getCurrencySymbol()})`,
+    subtext: `${L(offer.ru, offer.en)} (+${getCurrencySymbol()}${formatNumber(offer.reward)})`,
     color: '#38bdf8'
   });
   emitEvent('plot_ops_changed', state.plotOps);
@@ -587,7 +587,7 @@ export function recordTripForCorporateTender(orderClass) {
     adjustMoney(reward, 'bonus', { reason: 'corporate_tender', tenderId: active.id });
     playSfx('achievement');
     pushFloatingFeedback({
-      text: `+${formatNumber(reward)} ${getCurrencySymbol()}!`,
+      text: `+${getCurrencySymbol()}${formatNumber(reward)}!`,
       subtext: L('Корпоративный контракт выполнен', 'Corporate contract completed!'),
       color: '#4ade80'
     });
@@ -699,7 +699,7 @@ export function unfreezeAggregatorByDirector() {
   playSfx('service_done');
   pushFloatingFeedback({
     text: L('Доступ к агрегатору восстановлен!', 'Aggregator access restored!'),
-    subtext: fine > 0 ? `−${formatNumber(fine)} ${getCurrencySymbol()}` : '',
+    subtext: fine > 0 ? `−${getCurrencySymbol()}${formatNumber(fine)}` : '',
     color: '#4ade80'
   });
   emitEvent('director_changed', dir);

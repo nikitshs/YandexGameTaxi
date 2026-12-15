@@ -3581,6 +3581,11 @@ input:focus-visible {
 .zero-money-card {
   border-color: var(--amber-primary);
 }
+.zero-money-dismiss-btn {
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
 .demolish-card {
   border-color: rgba(239, 68, 68, 0.38);
   background: rgba(45, 16, 20, 0.45);
@@ -4923,7 +4928,7 @@ body.touch-device .hud-cash-plus-btn {
     top: var(--hud-pod-bottom, 44px);
     left: max(8px, var(--safe-left));
     right: auto;
-    bottom: calc(48px + var(--safe-bottom));
+    bottom: calc(56px + var(--safe-bottom));
     width: min(370px, calc(58vw - var(--safe-left)));
     max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
     height: auto;

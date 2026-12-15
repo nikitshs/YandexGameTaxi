@@ -6,6 +6,7 @@ import {
   getState,
   syncCurrentParkFromState,
   hydrateStateFromSave,
+  resetStateForNewGame,
   setLoginStreakState,
   setAuthRuntimeState,
   updateSettings,
@@ -14,11 +15,14 @@ import {
   emitEvent
 } from './state.js';
 import { reconcileOfflineZoneConstructions } from './buildings.js';
+import { ensureUsedMarketPopulated } from './cars.js';
+import { ensureDriverCandidatesPopulated } from './drivers.js';
+import { spawnSingleOrder } from './orders.js';
 import { L } from './i18n.js';
 import { calculateParkValuation } from './economy.js';
 import {
+  getPlatformDriver,
   isSdkAvailable,
-  isYandexAuthorized,
   getServerTimestamp,
   getSdkDetectedLang,
   readLocalRaw,
@@ -27,7 +31,8 @@ import {
   pushCloudSaveObject,
   submitParkValuationLeaderboard,
   reconcilePendingYandexPurchases,
-  registerOnAuthSuccess
+  registerOnAuthSuccess,
+  registerOnAuthChange
 } from './sdk.js';
 import { grantEntitlementFromProduct } from './tasks.js';
 
@@ -58,6 +63,14 @@ function serializeParkClean(park) {
   return copy;
 }
 
+function serializeMarketClean(market) {
+  if (!market || typeof market !== 'object') return {};
+  return {
+    ...market,
+    recentLog: Array.isArray(market.recentLog) ? market.recentLog.slice(-30) : []
+  };
+}
+
 function buildRawSaveObject(state = getState()) {
   syncCurrentParkFromState();
   const cleanParks = {};
@@ -67,13 +80,15 @@ function buildRawSaveObject(state = getState()) {
   const persistMoney = state.runtime?.infiniteMoney
     ? (state.runtime.savedBalanceBeforeCheat ?? 18000)
     : state.money;
+  const maxStatsDays = CONFIG.PROGRESSION?.MAX_STATS_HISTORY_DAYS || 60;
+  const maxRatings = CONFIG.INITIAL?.RATING_WINDOW_SIZE || 40;
 
   return {
     version: CONFIG.SAVE_VERSION,
     savedAtTimestamp: getServerTimestamp(),
     money: persistMoney,
     parkRating: state.parkRating,
-    lastRatings: state.lastRatings,
+    lastRatings: Array.isArray(state.lastRatings) ? state.lastRatings.slice(-maxRatings) : [],
     activeCityId: state.activeCityId,
     hasNamedStarterPark: Boolean(state.hasNamedStarterPark),
     tutorialCompleted: Boolean(state.tutorialCompleted),
@@ -83,11 +98,11 @@ function buildRawSaveObject(state = getState()) {
     marketing: state.marketing,
     bank: state.bank,
     branches: state.branches,
-    market: state.market,
+    market: serializeMarketClean(state.market),
     director: state.director,
     gameTime: state.gameTime,
     dailyStats: state.dailyStats,
-    statsHistory: state.statsHistory,
+    statsHistory: Array.isArray(state.statsHistory) ? state.statsHistory.slice(-maxStatsDays) : [],
     lifetimeStats: state.lifetimeStats,
     quest: state.quest,
     achievements: state.achievements,
@@ -232,56 +247,108 @@ export async function saveGame({ flushCloud = false } = {}) {
   const st = getState();
   const val = calculateParkValuation();
   st.personalBestValuation = Math.max(st.personalBestValuation || 0, val);
-  const jsonStr = JSON.stringify(buildRawSaveObject());
-  writeLocalRaw(CONFIG.STORAGE_KEY, jsonStr);
+  const saveObj = buildRawSaveObject();
 
-  const cloudSynced = isSdkAvailable();
-  if (cloudSynced) {
-    await pushCloudSaveObject(JSON.parse(jsonStr), flushCloud);
-    await submitParkValuationLeaderboard(val);
+  const onCrazyGames = getPlatformDriver() === 'crazygames';
+  if (onCrazyGames) {
+    // Write strictly once to CrazyGames Data Module (never touch window.localStorage)
+    await pushCloudSaveObject(saveObj, flushCloud);
   } else {
+    writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(saveObj));
     setAuthRuntimeState({ cloudSyncState: 'local', lastSavedAt: Date.now() });
   }
 
-  emitEvent('game_saved', { timestamp: Date.now(), cloud: cloudSynced });
+  emitEvent('game_saved', { timestamp: Date.now(), cloud: onCrazyGames });
   return true;
 }
 
-export async function syncProgressAfterYandexAuth() {
-  const currentSnapshot = buildRawSaveObject();
-  const cloudMigrated = migrateSaveData(await fetchCloudSaveObject());
-  const { chosen, source } = chooseBestSave(currentSnapshot, cloudMigrated);
+function populateEmptyParksDefaults() {
+  forEachUnlockedPark(() => {
+    ensureUsedMarketPopulated();
+    ensureDriverCandidatesPopulated();
+    if (getState().orders.length === 0) {
+      spawnSingleOrder({ silent: true });
+      getState().orderSpawnTimerSec = 1.8;
+    }
+  });
+}
 
-  if (source === 'cloud' && chosen) {
-    hydrateStateFromSave(chosen);
+export async function handlePlatformAuthChange({ prevAuth = { isAuthorized: false, uniqueId: '' }, nextAuth = { isAuthorized: false, uniqueId: '' } } = {}) {
+  const targetSave = migrateSaveData(await fetchCloudSaveObject());
+
+  if (targetSave) {
+    hydrateStateFromSave(targetSave);
     let finishedOffline = 0;
     forEachUnlockedPark(() => {
-      finishedOffline += reconcileOfflineZoneConstructions(getServerTimestamp(), chosen.savedAtTimestamp || 0);
+      finishedOffline += reconcileOfflineZoneConstructions(getServerTimestamp(), targetSave.savedAtTimestamp || 0);
     });
+    populateEmptyParksDefaults();
     evaluateCalendarLoginOnBoot();
-    writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
+    emitEvent('save_reloaded', { mode: 'loaded', auth: nextAuth });
     pushFloatingFeedback({
-      text: finishedOffline > 0 ? L('Стройка завершена!', 'Construction finished!') : L('Прогресс загружен', 'Progress loaded'),
+      text: finishedOffline > 0 ? L('Стройка завершена!', 'Construction finished!') : L('Прогресс загружен', 'Account progress loaded!'),
       color: '#4ade80'
     });
-  } else {
-    await saveGame({ flushCloud: true });
+    return;
   }
 
-  await reconcilePendingYandexPurchases(grantEntitlementFromProduct);
-  await submitParkValuationLeaderboard(calculateParkValuation(), { force: true });
+  // No save exists in Data Module for the new account / guest
+  if (!prevAuth?.isAuthorized && nextAuth?.isAuthorized) {
+    // Guest -> newly signed-in empty account: preserve current session and save once
+    evaluateCalendarLoginOnBoot();
+    await saveGame({ flushCloud: true });
+    emitEvent('save_reloaded', { mode: 'migrated_guest', auth: nextAuth });
+    pushFloatingFeedback({
+      text: L('Прогресс перенесён в аккаунт', 'Guest progress saved to account!'),
+      color: '#4ade80'
+    });
+    return;
+  }
+
+  // Account A -> Empty Account B or Account A -> Guest: reset cleanly without leaking Account A
+  resetStateForNewGame({ preserveMeta: false });
+  updateSettings({ lang: getSdkDetectedLang() });
+  const starterCfg = CONFIG.CITIES[0];
+  const st = getState();
+  if (st.parks?.[starterCfg.id]) {
+    st.parks[starterCfg.id].name = L(starterCfg.defaultNameRu, starterCfg.defaultNameEn);
+  }
+  populateEmptyParksDefaults();
+  evaluateCalendarLoginOnBoot();
+  emitEvent('save_reloaded', { mode: 'reset_clean', auth: nextAuth });
+  pushFloatingFeedback({
+    text: nextAuth?.isAuthorized ? L('Новый аккаунт: чистый старт', 'Fresh park started for this account!') : L('Гостевой режим', 'Switched to Guest mode'),
+    color: '#38bdf8'
+  });
+}
+
+export async function syncProgressAfterYandexAuth() {
+  return handlePlatformAuthChange({
+    prevAuth: { isAuthorized: false, uniqueId: '' },
+    nextAuth: {
+      isAuthorized: Boolean(getState().runtime?.auth?.isAuthorized),
+      uniqueId: getState().runtime?.auth?.uniqueId || ''
+    }
+  });
 }
 
 export async function loadInitialGameSave() {
+  registerOnAuthChange(handlePlatformAuthChange);
   registerOnAuthSuccess(syncProgressAfterYandexAuth);
 
-  const localSave = readAndMigrateLocalSave();
-  let cloudSave = null;
-  if (isSdkAvailable()) {
-    cloudSave = migrateSaveData(await fetchCloudSaveObject());
+  const onCrazyGames = getPlatformDriver() === 'crazygames';
+  let chosen = null;
+  let source = 'none';
+
+  if (onCrazyGames) {
+    // CrazyGames reads strictly from cgSdk.data (never window.localStorage)
+    chosen = migrateSaveData(await fetchCloudSaveObject());
+    source = chosen ? 'cloud' : 'none';
+  } else {
+    chosen = readAndMigrateLocalSave();
+    source = chosen ? 'local' : 'none';
   }
 
-  const { chosen, source } = chooseBestSave(localSave, cloudSave);
   if (chosen) {
     hydrateStateFromSave(chosen);
     let finishedOffline = 0;
@@ -309,17 +376,6 @@ export async function loadInitialGameSave() {
 
   await reconcilePendingYandexPurchases(grantEntitlementFromProduct);
   evaluateCalendarLoginOnBoot();
-
-  if (isSdkAvailable() && source === 'local') {
-    await saveGame({ flushCloud: true });
-  } else {
-    if (chosen) {
-      writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
-    }
-    if (isSdkAvailable()) {
-      submitParkValuationLeaderboard(calculateParkValuation(), { force: true }).catch(() => {});
-    }
-  }
 
   return { loaded: Boolean(chosen), source };
 }

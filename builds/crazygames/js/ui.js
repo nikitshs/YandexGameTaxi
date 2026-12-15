@@ -744,7 +744,7 @@ export function renderTopNotifications() {
             <strong>${svgIcon('alert', 16)} ${escapeHtml(demand.name)} (${escapeHtml(demand.roleTitle)}) ${L('требует прибавку!', 'demands a raise!')}</strong>
             <span class="pill bad">${Math.ceil(demand.remainingSec)}${L('с', 's')}</span>
           </div>
-          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${demand.currentWage} → <b>${demand.requestedWage} ${getCurrencySymbol()}/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
+          <div class="raise-alert-sub">${L('Ставка:', 'Wage:')} ${getCurrencySymbol()}${demand.currentWage} → <b>${getCurrencySymbol()}${demand.requestedWage}/${L('ч', 'h')}</b> (+${demand.raisePct}%).</div>
           <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
           <div class="btn-row">
             <button class="btn emerald" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить зарплату', 'Approve Raise')}</button>
@@ -847,8 +847,8 @@ export function renderZeroMoneyOverlay() {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('ЭКСТРЕННАЯ СУБСИДИЯ ИНВЕСТОРА · БАЛАНС 0 ₽', 'INVESTOR BAILOUT · ZERO BALANCE')}</div>
-          <h3 id="zm-title">${svgIcon('wallet', 18)} <span>${L('Касса таксопарка опустела (0 ₽)!', 'Out of Cash (0 $)!')}</span></h3>
+          <div class="mg-kicker">INVESTOR BAILOUT • ZERO BALANCE</div>
+          <h3 id="zm-title">${svgIcon('wallet', 18)} <span>Out of Cash ($0)!</span></h3>
         </div>
       </div>
       <div class="waybill-body">
@@ -865,7 +865,7 @@ export function renderZeroMoneyOverlay() {
         <button class="btn ad-hero-cta full" data-action="claim-zero-money-ad">
           ${svgIcon('video', 17)} <span>Watch Video & Claim +${formatRubles(grant)}</span>
         </button>
-        <button class="btn ghost full" data-action="dismiss-zero-money-ad">
+        <button class="btn ghost full zero-money-dismiss-btn" data-action="dismiss-zero-money-ad">
           ${L('Продолжить самостоятельно', 'Continue Without Bonus')}
         </button>
       </div>
@@ -1393,6 +1393,7 @@ export function renderGuidedTutorial() {
     ctaHtml = `
       <button class="btn emerald" data-action="open-hub" data-hub="garage" data-sub="market">🚕 ${L('Открыть Парк', 'Open Park')}</button>
       <button class="btn amber" data-action="tutorial-finish">${L('Забрать', 'Claim')} +${formatRubles(300)}!</button>
+      <button class="btn ghost" data-action="tutorial-finish">${L('Пропустить', 'Skip')}</button>
     `;
   }
 
@@ -1614,7 +1615,8 @@ export function renderSettingsOverlay() {
   }
 
   const lang = getLang();
-  const soundOn = state.settings.soundEnabled !== false;
+  const platformMuted = Boolean(state.runtime?.platformAudioMuted);
+  const soundOn = state.settings.soundEnabled !== false && !platformMuted;
   const lowGfx = Boolean(state.settings.lowGraphics);
   const inMainMenu = Boolean(state.runtime.mainMenuOpen);
 
@@ -1646,9 +1648,9 @@ export function renderSettingsOverlay() {
         <div class="settings-row">
           <div>
             <strong>Sound & Effects</strong>
-            <div class="card-sub">${soundOn ? 'All game sounds enabled' : 'All sounds muted'}</div>
+            <div class="card-sub">${platformMuted ? 'Muted by platform settings' : soundOn ? 'All game sounds enabled' : 'All sounds muted'}</div>
           </div>
-          <button class="btn ${soundOn ? 'emerald' : 'danger'}" data-action="toggle-mute">
+          <button class="btn ${soundOn ? 'emerald' : 'danger'}" data-action="toggle-mute" ${platformMuted ? 'disabled' : ''}>
             ${svgIcon(soundOn ? 'volume' : 'mute', 15)} <span>${soundOn ? 'ON' : 'OFF'}</span>
           </button>
         </div>
@@ -1788,7 +1790,7 @@ export function renderDaySummaryOverlay() {
       return `
         <div class="ds-eco-chip">
           <div class="ds-eco-top">${resourceSvg(r.id, 13)} <span>${escapeHtml(L(r.ru, r.en))}</span></div>
-          <div class="ds-eco-val"><b>${formatNumber(r.unitCost)} ${getCurrencySymbol()}/${L(r.unitRu, r.unitEn)}</b> <span class="pill ${cls}">${r.pct >= 0 ? `+${r.pct}%` : `${r.pct}%`} ${arrow}</span></div>
+          <div class="ds-eco-val"><b>${getCurrencySymbol()}${formatNumber(r.unitCost)}/${L(r.unitRu, r.unitEn)}</b> <span class="pill ${cls}">${r.pct >= 0 ? `+${r.pct}%` : `${r.pct}%`} ${arrow}</span></div>
         </div>
       `;
     })
@@ -2050,8 +2052,8 @@ export function renderHudAll() {
           <button class="gear-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4" aria-pressed="${!paused && spd === 4}">4×</button>
         </div>
         <div class="hud-utility-group" role="group" aria-label="Utility controls">
-          <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="Sound" title="Sound">
-            ${svgIcon(state.settings.soundEnabled ? 'volume' : 'mute', 15)}
+          <button class="icon-ctrl-btn" data-action="toggle-mute" aria-label="Sound" title="${state.runtime?.platformAudioMuted ? 'Muted by platform' : 'Sound'}">
+            ${svgIcon(state.settings.soundEnabled !== false && !state.runtime?.platformAudioMuted ? 'volume' : 'mute', 15)}
           </button>
           <button class="icon-ctrl-btn" data-action="open-leaderboard" aria-label="Top Players" title="Top Players">
             ${svgIcon('trophy', 15)}
@@ -2656,7 +2658,7 @@ function buildBuildingInspectorView() {
       specialHtml += `
         <div class="game-card accent">
           <div class="card-sub"><b>${escapeHtml(L(activeT.ru, activeT.en))}</b> · +${formatRubles(activeT.reward)}</div>
-          ${barHtml(tPct, 'good', `${activeT.progress}/${activeT.targetCount}`, `${Math.ceil(activeT.remainingHours)}ч`)}
+          ${barHtml(tPct, 'good', `${activeT.progress}/${activeT.targetCount}`, `${Math.ceil(activeT.remainingHours)}${L('ч', 'h')}`)}
         </div>
       `;
     } else {
@@ -3317,8 +3319,8 @@ function buildGarageHubView() {
       <div class="game-card accent loan-promo-card">
         <div class="card-top">
           <div>
-            <div class="card-title-row"><span>🏦 <b>${L('Стартовый автокредит 0 ₽', 'Starter Auto Loan 0 $')}</b></span></div>
-            <div class="card-sub">${L(`1 раз за игру: любое Б/У авто класса Эконом с первым взносом 0 ₽ (+${loanMarkupPct}% переплата, автоматическое списание ${loanTripPct}% с заказов).`, `One-time per game: any Used Economy car with 0 $ down (+${loanMarkupPct}% markup, ${loanTripPct}% auto-deducted from trips).`)}</div>
+            <div class="card-title-row"><span>🏦 <b>Starter Auto Loan ($0 Down)</b></span></div>
+            <div class="card-sub">One-time per game: any Used Economy car with $0 down (+${loanMarkupPct}% markup, ${loanTripPct}% auto-deducted from trips).</div>
           </div>
           <span class="pill good">${L('Доступен', 'Available')}</span>
         </div>
@@ -3346,7 +3348,7 @@ function buildGarageHubView() {
           ${
             loanCheck
               ? `<button class="btn emerald full" style="margin-top:5px;" ${loanCheck.ok ? '' : 'disabled'} data-action="buy-used-car-loan" data-offer-id="${o.id}">
-                  ${loanCheck.ok ? `🏦 ${L('В кредит (0 ₽)', 'Loan (0 $)')} · ${formatShortRubles(loanTotal)}` : escapeHtml(loanCheck.reason)}
+                  ${loanCheck.ok ? `🏦 Loan ($0) · ${formatShortRubles(loanTotal)}` : escapeHtml(loanCheck.reason)}
                 </button>`
               : ''
           }
@@ -3758,7 +3760,7 @@ function buildEmpireHubView() {
   const state = getState();
   const sub = state.runtime.modalSubTab.empire || 'pricing';
   const cashAdReady = getRewardedCashCooldownSec() === 0;
-  const showIapShop = getPlatformDriver() === 'playgama' && isPaymentsCatalogAvailable();
+  const showIapShop = false;
   const sysActive = sub === 'system' || sub === 'rank';
 
   const tabsHtml = `
@@ -3811,7 +3813,7 @@ function buildEmpireHubView() {
         return `
           <div class="game-card">
             <div class="card-top">
-              <strong><span class="pill ${clsId}">${L(cls.ru, cls.en)}</span> <span id="lbl-rate-${clsId}">${effRate} ${getCurrencySymbol()}/${L('км', 'km')}</span></strong>
+              <strong><span class="pill ${clsId}">${L(cls.ru, cls.en)}</span> <span id="lbl-rate-${clsId}">${getCurrencySymbol()}${effRate}/${L('км', 'km')}</span></strong>
               <div class="btn-row">${cmpBadge}<span id="lbl-off-${clsId}" class="pill ${offset > 20 ? 'warn' : 'good'}">${offset >= 0 ? `+${offset}%` : `${offset}%`}</span></div>
             </div>
             <label class="card-sub" for="rng-${clsId}">${L('Тариф (−30%..+60%) · Конкуренты:', 'Tariff (−30%..+60%) · Rivals:')} <b>${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</b></label>
@@ -3839,7 +3841,7 @@ function buildEmpireHubView() {
             <strong>${L('Рыночная ситуация', 'Live Market Benchmark')}</strong>
             <span class="pill ${compPct >= 15 ? 'bad' : compPct <= -10 ? 'good' : 'warn'}">${L('Конкуренты:', 'Rivals:')} ${compPct >= 0 ? `+${compPct}%` : `${compPct}%`}</span>
           </div>
-          <div class="card-sub">${L('АИ-95:', 'Fuel:')} <b>${fuelPrice} ${getCurrencySymbol()}</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`}) · ${L('Энергия EV:', 'EV Power:')} <b>${evPct >= 0 ? `+${evPct}%` : `${evPct}%`}</b></div>
+          <div class="card-sub">${L('АИ-95:', 'Fuel:')} <b>${getCurrencySymbol()}${fuelPrice}</b> (${fuelPct >= 0 ? `+${fuelPct}%` : `${fuelPct}%`}) · ${L('Энергия EV:', 'EV Power:')} <b>${evPct >= 0 ? `+${evPct}%` : `${evPct}%`}</b></div>
           ${mktEv ? `<div class="card-sub"><b>${escapeHtml(L(mktEv.ru, mktEv.en))}:</b> ${escapeHtml(L(mktEv.descRu, mktEv.descEn))}</div>` : ''}
           <div class="card-sub">${strategyHint}</div>
           <div class="btn-row" style="margin-top:8px;">
@@ -3917,8 +3919,8 @@ function buildEmpireHubView() {
         <div class="game-card accent">
           <div class="card-top">
             <div>
-              <strong>🏦 ${L('Стартовый автокредит 0 ₽', 'Starter Auto Loan 0 $')}</strong>
-              <div class="card-sub">${L(`Одноразовая программа: возьмите Б/У Эконом авто сейчас за 0 ₽ (+${loanMarkupPct}%, погашение ${loanTripPct}% от чека поездок).`, `One-time program: get a Used Economy car for 0 $ down (+${loanMarkupPct}%, ${loanTripPct}% auto-paid from trip payouts).`)}</div>
+              <strong>🏦 Starter Auto Loan ($0 Down)</strong>
+              <div class="card-sub">One-time program: get a Used Economy car for $0 down (+${loanMarkupPct}%, ${loanTripPct}% auto-paid from trip payouts).</div>
             </div>
             <span class="pill good">${L('Доступен', 'Available')}</span>
           </div>
@@ -4144,7 +4146,7 @@ function buildEmpireHubView() {
     : auth.sdkAvailable
       ? 'Guest'
       : 'Local Mode';
-  const drvName = getPlatformDriver() === 'crazygames' ? 'CrazyGames' : getPlatformDriver() === 'playgama' ? 'Playgama' : 'Profile';
+  const drvName = getPlatformDriver() === 'crazygames' ? 'CrazyGames' : 'Profile';
   const authTitle = auth.sdkAvailable
     ? `${drvName}: ${escapeHtml(displayAuthName)}`
     : `Profile: ${escapeHtml(displayAuthName)}`;
@@ -4163,7 +4165,7 @@ function buildEmpireHubView() {
 
       <div class="btn-row">
         <button class="btn emerald" style="flex:1" data-action="ad-boost-rev">${svgIcon('video', 14)} <span>2× Revenue (5m Ad)</span></button>
-        <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('wrench', 14)} <span>Instant Fix (Ad)</span></button>
+        <button class="btn" style="flex:1" data-action="ad-instant-repair">${svgIcon('video', 14)} <span>Instant Fix (Ad)</span></button>
       </div>
 
       <div class="game-card">
@@ -4521,51 +4523,56 @@ function setupUiEvents() {
     const activeEl = document.activeElement;
     const tag = activeEl?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     const st = getState();
-    const isBack = e.code === 'Escape' || e.code === 'GoBack' || (e.code === 'Backspace' && !st.runtime.namingModalMode);
+    const isEsc = e.code === 'Escape';
+    const isBack = isEsc || e.code === 'GoBack' || (e.code === 'Backspace' && !st.runtime.namingModalMode);
     if (isBack && !st.runtime.activeMiniGame && !isFineDocumentOpen()) {
+      const preventNonEsc = () => {
+        if (!isEsc) e.preventDefault();
+      };
       if (mobileDockMenuOpen) {
-        e.preventDefault();
+        preventNonEsc();
         playSfx('click');
         setMobileDockMenuOpen(false);
         return;
       }
       if (st.runtime.dailyRewardsOpen) {
-        e.preventDefault();
+        preventNonEsc();
         playSfx('click');
         st.runtime.dailyRewardsOpen = false;
         renderDailyRewardsOverlay();
         return;
       }
       if (st.runtime.luckySpinOpen && !st.runtime.luckySpinSpinning) {
-        e.preventDefault();
+        preventNonEsc();
         playSfx('click');
         st.runtime.luckySpinOpen = false;
         renderLuckySpinOverlay();
         return;
       }
       if (st.runtime.settingsOpen) {
-        e.preventDefault();
+        preventNonEsc();
         playSfx('click');
         setSettingsOpen(false);
         return;
       }
       if (st.runtime.tutorialOpen) {
-        e.preventDefault();
+        preventNonEsc();
         playSfx('click');
         completeTutorial();
         renderTutorialOverlay();
         return;
       }
       if (st.runtime.stateMapOpen) {
-        e.preventDefault();
+        preventNonEsc();
         playSfx('click');
         setStateMapOpen(false);
         return;
       }
       if (st.runtime.activeModal) {
-        e.preventDefault();
+        preventNonEsc();
         playSfx('click');
         setActiveModal(null);
         return;
@@ -5176,7 +5183,7 @@ function setupUiEvents() {
         if (!res.ok) showToast(res.reason, 'warn');
         else {
           const total = res.autoLoan?.totalToRepay || 0;
-          showToast(L(`Авто оформлено в кредит 0 ₽ (к выплате ${formatRubles(total)})`, `Car financed 0 $ down (${formatRubles(total)} total)`), 'good');
+          showToast(`Car financed $0 down (${formatRubles(total)} total)`, 'good');
         }
         consoleDirty = true;
         hudDirty = true;
@@ -5762,7 +5769,7 @@ function setupUiEvents() {
       const rateEl = document.getElementById(`lbl-rate-${clsId}`);
       if (rateEl) {
         const effRate = Math.round(CONFIG.ORDERS.CLASSES[clsId].baseFarePerKm * getCityFareScale() * (1 + val / 100));
-        rateEl.textContent = `${effRate} ${getCurrencySymbol()}/${L('км', 'km')}`;
+        rateEl.textContent = `${getCurrencySymbol()}${effRate}/${L('км', 'km')}`;
       }
       const offEl = document.getElementById(`lbl-off-${clsId}`);
       if (offEl) {
@@ -6022,14 +6029,40 @@ export function initUi() {
     renderHudAll();
   });
 
-  subscribe('state_hydrated', () => {
+  const refreshAllUiAfterSaveChange = () => {
+    consoleDirty = true;
+    hudDirty = true;
     renderMainMenuOverlay();
     renderSettingsOverlay();
     renderLeaderboardOverlay();
+    renderDaySummaryOverlay();
+    renderWaybillOverlay();
+    renderZeroMoneyOverlay();
+    renderDailyRewardsOverlay();
+    renderLuckySpinOverlay();
+    renderTutorialOverlay();
+    renderGuidedTutorial();
+    renderStateMapOverlay();
+    renderTopNotifications();
+    renderSideConsole();
     renderHudAll();
+  };
+
+  subscribe('state_hydrated', refreshAllUiAfterSaveChange);
+  subscribe('state_reset', refreshAllUiAfterSaveChange);
+  subscribe('save_reloaded', () => {
+    refreshAllUiAfterSaveChange();
+    const st = getState();
+    if (!st.runtime.mainMenuOpen && !st.tutorialCompleted) {
+      startGuidedTutorial();
+    }
   });
 
   subscribe('bank_changed', markDirty);
+  subscribe('settings_changed', () => {
+    renderHudAll();
+    if (getState().runtime.settingsOpen) renderSettingsOverlay();
+  });
   subscribe('payments_changed', () => {
     consoleDirty = true;
     renderHudAll();

@@ -518,6 +518,9 @@ export function initMiniGames() {
 
   window.addEventListener('keydown', (e) => {
     if (!session || session.finished) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (session.kind === 'ride') {
       if (e.code === 'Escape') {
         closeMiniGameModal();
@@ -1394,7 +1397,7 @@ function renderBuildingEventShell(subtitle, innerHtml) {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">${L('ИНТЕРАКТИВ ЗДАНИЯ • НАГРАДА +₽', 'BUILDING OPERATION • BONUS +$')}</div>
+          <div class="mg-kicker">BUILDING OPERATION • BONUS +$</div>
           <h3>${svgIcon('bolt', 18)} <span>${session.zoneTitle} — ${subtitle}</span></h3>
         </div>
         <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>

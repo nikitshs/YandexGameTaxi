@@ -14,8 +14,7 @@ import {
   withCityContext,
   adjustMoney,
   emitEvent,
-  getParkPassiveStatus,
-  toggleInfiniteMoneyCheat
+  getParkPassiveStatus
 } from './state.js';
 import { tickGameTime } from './time.js';
 import { initAudio, syncAudioMuteState } from './audio.js';
@@ -76,6 +75,7 @@ function setupLifecycleAndVisibilityHandlers() {
       setPauseReason('hidden', false);
       setPauseReason('blur', false);
       syncAudioMuteState();
+      syncGameplayApi();
     }
   };
   window.addEventListener('pointerdown', onActivity, { passive: true });
@@ -100,6 +100,7 @@ function setupLifecycleAndVisibilityHandlers() {
   window.addEventListener('blur', () => {
     setPauseReason('blur', true);
     syncAudioMuteState();
+    syncGameplayApi();
   });
 
   window.addEventListener('focus', () => {
@@ -109,12 +110,14 @@ function setupLifecycleAndVisibilityHandlers() {
       setPauseReason('hidden', false);
       setPauseReason('blur', false);
       syncAudioMuteState();
+      syncGameplayApi();
     }
   });
 
   window.addEventListener('pagehide', () => {
     setPauseReason('hidden', true);
     syncAudioMuteState();
+    syncGameplayApi();
     saveGame({ flushCloud: true });
   });
 
@@ -310,14 +313,6 @@ async function bootstrapGame() {
     setupBrowserModerationGuards();
     initAudio();
     initEconomy();
-
-    if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
-      window.cheatMoney = () => {
-        const enabled = toggleInfiniteMoneyCheat();
-        showToast(enabled ? 'DEV ∞ $ ON' : 'DEV ∞ $ OFF', enabled ? 'good' : 'warn');
-        return enabled;
-      };
-    }
 
     try {
       await initYandexSdk();

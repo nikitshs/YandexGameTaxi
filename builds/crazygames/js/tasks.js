@@ -442,10 +442,6 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
 
   saveGame({ flushCloud: false });
 
-  if (!useAd && prevTotalSpins >= 1) {
-    tryShowInterstitialAd({ trigger: 'lucky_spin_free' });
-  }
-
   return { ok: true, sliceIndex, slice, prizeText, cashWon, celebrate: triggerCelebration };
 }
 

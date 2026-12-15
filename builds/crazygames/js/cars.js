@@ -248,7 +248,7 @@ export function canBuyNewCar(catalogKey) {
   }
   const finalPrice = getEffectiveNewCarPrice(item.price);
   if (state.money < finalPrice) {
-    return { ok: false, price: finalPrice, reason: L(`Нужно ${formatNumber(finalPrice)} ₽`, `Need ${formatNumber(finalPrice)} $`) };
+    return { ok: false, price: finalPrice, reason: `Need ${getCurrencySymbol()}${formatNumber(finalPrice)}` };
   }
   return { ok: true, item, price: finalPrice, reason: '' };
 }
@@ -370,7 +370,7 @@ export function canBuyUsedCar(offerId) {
     return { ok: false, reason: L(`Нет мест в терминале (${gCount}/${cap})`, `Parking full (${gCount}/${cap})`) };
   }
   if (state.money < offer.price) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(offer.price)} ₽`, `Need ${formatNumber(offer.price)} $`) };
+    return { ok: false, reason: `Need ${getCurrencySymbol()}${formatNumber(offer.price)}` };
   }
   return { ok: true, offer, reason: '' };
 }
@@ -505,7 +505,7 @@ export function buyUsedCarOnLoan(offerId) {
   playSfx('achievement');
   pushFloatingFeedback({
     text: `💳 ${getCarDisplayName(car)}`,
-    subtext: L(`Оформлено в кредит (0 ₽ сейчас · ${formatNumber(totalToRepay)} ₽ к выплате)`, `Financed (0 $ down · ${formatNumber(totalToRepay)} $ total)`),
+    subtext: `Financed ($0 down · ${getCurrencySymbol()}${formatNumber(totalToRepay)} total)`,
     color: '#38bdf8'
   });
   emitEvent('bank_changed', state.bank);
@@ -531,7 +531,7 @@ export function sellCar(carId) {
   adjustMoney(check.price, 'bonus', { reason: 'sell_car', carId });
   playSfx('cash');
   pushFloatingFeedback({
-    text: `+${formatNumber(check.price)} ${getCurrencySymbol()}`,
+    text: `+${getCurrencySymbol()}${formatNumber(check.price)}`,
     subtext: getCarDisplayName(car),
     color: '#fbbf24'
   });
@@ -1038,7 +1038,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
     state.lifetimeStats.manualServicesDone = (state.lifetimeStats.manualServicesDone || 0) + 1;
     if (qualityGrade === 'perfect') {
       adjustMoney(450, 'bonus', { reason: 'perfect_manual' });
-      feedbackText += ` (+${formatNumber(450)} ${getCurrencySymbol()})`;
+      feedbackText += ` (+${getCurrencySymbol()}${formatNumber(450)})`;
     }
   }
 

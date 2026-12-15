@@ -157,7 +157,7 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
 
   const viol = pickWeightedViolation(driver.rating || 3.5);
   const scaledFineAmount = Math.round((viol.amount * getCityPriceScale()) / 100) * 100;
-  const seriesLetters = ['ФА', 'АВ', 'МС', 'ЕК', 'СК'];
+  const seriesLetters = ['NY', 'CA', 'TX', 'FL', 'NV'];
   const series = seriesLetters[Math.floor(Math.random() * seriesLetters.length)];
   const docNum = String(100000 + Math.floor(Math.random() * 899999));
 
@@ -181,7 +181,7 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
     carNameEn: car.nameEn || car.name,
     carPlate: car.plate || generateLicensePlate(),
     location: order.to || order.from,
-    cameraId: `КФ-${104 + Math.floor(Math.random() * 880)}`,
+    cameraId: `CAM-${104 + Math.floor(Math.random() * 880)}`,
     violationId: viol.id,
     severity: viol.severity,
     requiresDirectorSign,

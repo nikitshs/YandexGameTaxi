@@ -625,6 +625,7 @@ export function emitEvent(eventName, payload = null) {
 }
 
 export function resetStateForNewGame({ preserveMeta = false } = {}) {
+  const prevAuth = state?.runtime?.auth ? { ...state.runtime.auth } : null;
   const preserved = preserveMeta
     ? {
         achievements: state.achievements,
@@ -634,16 +635,18 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
         prestigePoints: state.prestigePoints,
         purchases: state.purchases,
         adBoosts: state.adBoosts,
-        settings: state.settings,
+        settings: { ...state.settings, lang: 'en' },
         tutorialCompleted: state.tutorialCompleted
       }
     : {
-        purchases: state.purchases,
-        settings: state.settings
+        settings: { ...(state?.settings || {}), lang: 'en' }
       };
 
   state = createInitialStateObject(preserved);
-  setLang(state.settings.lang || 'ru');
+  if (prevAuth) {
+    state.runtime.auth = prevAuth;
+  }
+  setLang(state.settings.lang || 'en');
   emitEvent('state_reset', state);
   emitEvent('state_changed', { reason: 'reset' });
 }
@@ -1036,7 +1039,7 @@ export function canUnlockCityPark(cityId) {
     return {
       ok: false,
       cost: cityCfg.unlockCost,
-      reason: L(`Нужно ${cityCfg.unlockCost.toLocaleString('ru-RU')} ₽`, `Need ${cityCfg.unlockCost.toLocaleString('en-US')} $`)
+      reason: `Need $${cityCfg.unlockCost.toLocaleString('en-US')}`
     };
   }
   return { ok: true, cost: cityCfg.unlockCost, reason: '' };
@@ -1338,7 +1341,8 @@ export function archiveAndResetDailyStats(newDay) {
     hourlyNet: [...state.dailyStats.hourlyNet]
   };
   state.statsHistory.push(finishedStats);
-  if (state.statsHistory.length > 7) {
+  const maxHistoryDays = CONFIG.PROGRESSION?.MAX_STATS_HISTORY_DAYS || 60;
+  while (state.statsHistory.length > maxHistoryDays) {
     state.statsHistory.shift();
   }
   state.dailyStats = createEmptyDailyStats(newDay);
