@@ -1,5 +1,5 @@
 // js/fx.js
-// Lightweight 2D Canvas Juice FX: flying USD coins into HUD balance + confetti bursts
+// Lightweight 2D Canvas Juice FX: flying currency coins into HUD balance + confetti bursts
 
 import { CONFIG } from './config.js';
 import { subscribe, isBackgroundSim, getCurrentCityConfig } from './state.js';
@@ -120,7 +120,7 @@ function tickFx(nowMs) {
     ctx.stroke();
 
     ctx.fillStyle = '#451a03';
-    ctx.font = 'bold 11px Fredoka, sans-serif';
+    ctx.font = 'bold 11px Rubik, Montserrat, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(getCurrencySymbol(), 0, 0.5);

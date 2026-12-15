@@ -17,7 +17,7 @@ function canPlaySound() {
   if (typeof document !== 'undefined' && document.hidden) return false;
   const state = getState();
   const pr = state.runtime?.pauseReasons || {};
-  const hardMuted = Boolean(pr.hidden || pr.ad || pr.sdkPause || pr.authDialog || state.runtime?.platformAudioMuted);
+  const hardMuted = Boolean(pr.hidden || pr.ad || pr.sdkPause || pr.authDialog);
   return Boolean(state.settings?.soundEnabled && !state.runtime?.isBackgroundSim && !hardMuted);
 }
 
@@ -211,27 +211,25 @@ export function playSfx(kind) {
     case 'coin':
     case 'cash':
       playToneSequence([
-        { freq: 880, duration: 0.055, type: 'sine', volume: 0.32, delay: 0 },
-        { freq: 1175, duration: 0.095, type: 'triangle', volume: 0.36, delay: 0.045 }
+        { freq: 660, duration: 0.07, type: 'sine', volume: 0.38, delay: 0 },
+        { freq: 880, duration: 0.11, type: 'sine', volume: 0.42, delay: 0.06 }
       ]);
       break;
     case 'nitro':
       playToneSequence([
-        { freq: 220, endFreq: 760, duration: 0.18, type: 'sawtooth', volume: 0.22, delay: 0 },
-        { freq: 520, endFreq: 1240, duration: 0.16, type: 'triangle', volume: 0.24, delay: 0.05 }
+        { freq: 340, endFreq: 760, duration: 0.12, type: 'sawtooth', volume: 0.24, delay: 0 },
+        { freq: 680, endFreq: 1120, duration: 0.14, type: 'triangle', volume: 0.26, delay: 0.07 }
       ]);
       break;
     case 'wheel_tick':
-      playToneSequence([
-        { freq: 920, endFreq: 540, duration: 0.025, type: 'triangle', volume: 0.18, delay: 0 }
-      ]);
+      playToneSequence([{ freq: 860, endFreq: 520, duration: 0.032, type: 'triangle', volume: 0.24 }]);
       break;
     case 'fanfare':
       playToneSequence([
-        { freq: 523, duration: 0.075, type: 'triangle', volume: 0.28, delay: 0 },
-        { freq: 659, duration: 0.075, type: 'triangle', volume: 0.28, delay: 0.07 },
-        { freq: 784, duration: 0.085, type: 'triangle', volume: 0.30, delay: 0.14 },
-        { freq: 1046, duration: 0.22, type: 'sine', volume: 0.34, delay: 0.22 }
+        { freq: 523, duration: 0.07, type: 'triangle', volume: 0.3, delay: 0 },
+        { freq: 659, duration: 0.07, type: 'triangle', volume: 0.3, delay: 0.07 },
+        { freq: 784, duration: 0.08, type: 'triangle', volume: 0.32, delay: 0.14 },
+        { freq: 1046, duration: 0.20, type: 'triangle', volume: 0.36, delay: 0.22 }
       ]);
       break;
     case 'order_new':

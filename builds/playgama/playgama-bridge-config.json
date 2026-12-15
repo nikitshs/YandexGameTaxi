@@ -1,0 +1,16 @@
+{
+  "platforms": {
+    "playgama": {
+      "gameId": "taxi_empire_3d"
+    }
+  },
+  "payments": [
+    { "id": "cash_1m" },
+    { "id": "cash_5m" },
+    { "id": "cash_10m" },
+    { "id": "cash_100m" }
+  ],
+  "leaderboards": [
+    { "id": "parkValuation", "isMain": true }
+  ]
+}

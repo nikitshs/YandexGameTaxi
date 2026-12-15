@@ -22,10 +22,12 @@ export function computeOverallCondition(engine, suspension, tireCondition) {
 }
 
 export function generateLicensePlate() {
-  const letters = ['A', 'B', 'C', 'E', 'F', 'G', 'H', 'J', 'K', 'M', 'N', 'P', 'R', 'S', 'T', 'X', 'Y', 'Z'];
+  const letters = ['А', 'В', 'Е', 'К', 'М', 'Н', 'О', 'Р', 'С', 'Т', 'У', 'Х'];
   const pick = () => letters[Math.floor(Math.random() * letters.length)];
   const num = String(100 + Math.floor(Math.random() * 900));
-  return `${pick()}${pick()}${pick()}-${num}`;
+  const regions = ['777', '799', '797', '977', '198'];
+  const reg = regions[Math.floor(Math.random() * regions.length)];
+  return `${pick()} ${num} ${pick()}${pick()} ${reg}`;
 }
 
 export function createEmptyDailyStats(day = 1) {
@@ -85,16 +87,15 @@ export function createStarterCar() {
       winter: false
     },
     mileage: initCar.mileage,
-    isUsed: false,
-    isAutonomous: false,
-    nitroUntilMs: 0,
-    nitroCombo: 0,
-    nitroLastTapMs: 0,
+    isUsed: true,
     hasHiddenDefect: false,
     defectRevealed: true,
     isBroken: false,
     tirePenaltyBreakdown: false,
     hardLockRealSec: 0,
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     status: 'idle', // idle | awaiting_manual | in_service | in_repair | on_trip
     inCity: false,
     parkedAtHomeBay: true,
@@ -135,15 +136,14 @@ function createCityStarterCar(cityCfg, seasonIndex = CONFIG.INITIAL.START_SEASON
     ownedTireSets: { summer: reqTire === 'summer', winter: reqTire === 'winter' },
     mileage: isUsed ? 48000 : 1200,
     isUsed,
-    isAutonomous: Boolean(tpl.isAutonomous),
-    nitroUntilMs: 0,
-    nitroCombo: 0,
-    nitroLastTapMs: 0,
     hasHiddenDefect: false,
     defectRevealed: true,
     isBroken: false,
     tirePenaltyBreakdown: false,
     hardLockRealSec: 0,
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
     status: 'idle',
     inCity: false,
     parkedAtHomeBay: true,
@@ -411,7 +411,6 @@ function createInitialStateObject(preserved = {}) {
     activeCityId: starterPark.id,
     hasNamedStarterPark: false,
     tutorialCompleted: preserved.tutorialCompleted ?? false,
-    personalBestValuation: 0,
     parks: {
       [starterPark.id]: starterPark
     },
@@ -475,10 +474,9 @@ function createInitialStateObject(preserved = {}) {
     loginStreak: preserved.loginStreak ?? 0,
     lastLoginDate: preserved.lastLoginDate ?? null,
     pendingLoginReward: preserved.pendingLoginReward ?? null,
-    freeUpgradeTokens: Math.max(0, Number(preserved.freeUpgradeTokens) || 0),
-    luckySpin: preserved.luckySpin
-      ? { ...preserved.luckySpin }
-      : { nextFreeAtMs: 0, totalSpins: 0, lastSliceId: null },
+    luckySpin: preserved.luckySpin ? { ...preserved.luckySpin } : { nextFreeAtMs: 0, totalSpins: 0, lastSliceId: null },
+    freeUpgradeTokens: preserved.freeUpgradeTokens ?? 0,
+    greenWaveUntilMs: 0,
     prestigePoints: preserved.prestigePoints ?? 0,
     purchases: preserved.purchases
       ? { ...preserved.purchases }
@@ -488,9 +486,9 @@ function createInitialStateObject(preserved = {}) {
       nextCashAdTimestamp: preserved.adBoosts?.nextCashAdTimestamp ?? 0
     },
     settings: preserved.settings
-      ? { ...preserved.settings, lang: 'en' }
+      ? { ...preserved.settings }
       : {
-          lang: 'en',
+          lang: 'ru',
           soundEnabled: true,
           lowGraphics: false,
           orderPopupsEnabled: true,
@@ -522,17 +520,11 @@ function createInitialStateObject(preserved = {}) {
       namingTargetCityId: null,
       tutorialOpen: false,
       tutorialStep: 0,
-      guidedTutorial: {
-        active: false,
-        step: 0,
-        targetCarId: null
-      },
+      guidedTutorial: { active: false, step: 0, targetCarId: null },
       dailyRewardsOpen: false,
       luckySpinOpen: false,
       luckySpinSpinning: false,
       greenWaveUntilMs: 0,
-      latestDayReport: null,
-      dailyToastVisibleUntilMs: 0,
       stateMapOpen: false,
       settingsOpen: false,
       leaderboardOpen: false,
@@ -544,7 +536,6 @@ function createInitialStateObject(preserved = {}) {
       pauseReasons: {
         manual: false,
         hidden: false,
-        blur: false,
         ad: false,
         modal: false,
         sdkPause: false,
@@ -567,7 +558,6 @@ function createInitialStateObject(preserved = {}) {
       activeMiniGame: null,
       lastRideMiniGameMode: '',
       floatingFeedbacks: [],
-      platformAudioMuted: false,
       snoozedBgCityAlertUntilMs: 0,
       lastInterstitialTimestamp: 0,
       auth: {
@@ -593,19 +583,19 @@ function syncVehicleModelNames(obj, isUsedSuffix = false) {
   if (!obj?.modelKey) return;
   const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === obj.modelKey);
   if (!tpl) return;
-  obj.name = isUsedSuffix ? `${tpl.en} (Used)` : tpl.en;
+  obj.name = isUsedSuffix ? `${tpl.ru} (б/у)` : tpl.ru;
   obj.nameEn = isUsedSuffix ? `${tpl.en} (Used)` : tpl.en;
-  obj.isAutonomous = Boolean(tpl.isAutonomous);
 }
 
 export function getCarDisplayName(car) {
   if (!car) return '';
   const tpl = car.modelKey ? CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey) : null;
   if (tpl) {
-    const base = tpl.en || tpl.ru;
-    return car.isUsed ? `${base} (Used)` : base;
+    const base = state.settings.lang === 'en' ? tpl.en : tpl.ru;
+    return car.isUsed ? `${base} ${L('(б/у)', '(Used)')}` : base;
   }
-  return car.nameEn || car.name || '';
+  if (state.settings.lang === 'en' && car.nameEn) return car.nameEn;
+  return car.name;
 }
 
 export function subscribe(eventName, callback) {
@@ -775,8 +765,8 @@ function normalizeParkState(rawPark = {}, cityId = CONFIG.CITIES[0].id, seasonIn
     if (!c.ownedTireSets) {
       c.ownedTireSets = { summer: c.tires?.type === 'summer', winter: c.tires?.type === 'winter' };
     }
-    c.tirePenaltyBreakdown = false;
-    c.hardLockRealSec = 0;
+    c.tirePenaltyBreakdown = Boolean(c.tirePenaltyBreakdown);
+    c.hardLockRealSec = Math.max(0, Number(c.hardLockRealSec) || 0);
     c.nitroUntilMs = Math.max(0, Number(c.nitroUntilMs) || 0);
     c.nitroCombo = Math.max(0, Number(c.nitroCombo) || 0);
     c.nitroLastTapMs = Math.max(0, Number(c.nitroLastTapMs) || 0);
@@ -1151,7 +1141,6 @@ export function hydrateStateFromSave(loadedData) {
     activeCityId,
     hasNamedStarterPark: typeof loadedData.hasNamedStarterPark === 'boolean' ? loadedData.hasNamedStarterPark : true,
     tutorialCompleted: tutDone,
-    personalBestValuation: Math.max(0, Number(loadedData.personalBestValuation) || 0),
     parks,
     bank: (() => {
       const rawLoan = loadedData.bank?.autoLoan;
@@ -1186,8 +1175,15 @@ export function hydrateStateFromSave(loadedData) {
     },
     lifetimeStats: { ...base.lifetimeStats, ...(loadedData.lifetimeStats || {}) },
     quest: { ...base.quest, ...(loadedData.quest || {}) },
+    luckySpin: loadedData.luckySpin && typeof loadedData.luckySpin === 'object'
+      ? {
+          nextFreeAtMs: Math.max(0, Number(loadedData.luckySpin.nextFreeAtMs) || 0),
+          totalSpins: Math.max(0, Number(loadedData.luckySpin.totalSpins) || 0),
+          lastSliceId: loadedData.luckySpin.lastSliceId || null
+        }
+      : { ...base.luckySpin },
     freeUpgradeTokens: Math.max(0, Number(loadedData.freeUpgradeTokens) || 0),
-    luckySpin: { ...base.luckySpin, ...(loadedData.luckySpin || {}) },
+    greenWaveUntilMs: 0,
     purchases: { ...base.purchases, ...(loadedData.purchases || {}) },
     adBoosts: {
       untilTimestamp: Number(loadedData.adBoosts?.untilTimestamp) || 0,
@@ -1216,7 +1212,7 @@ export function hydrateStateFromSave(loadedData) {
 
   bindParkToState(activePark);
 
-  setLang('en');
+  setLang(state.settings.lang || 'ru');
   emitEvent('state_hydrated', state);
   emitEvent('state_changed', { reason: 'hydrate' });
 }
@@ -1792,14 +1788,6 @@ export function setAuthRuntimeState(patch) {
   emitEvent('auth_changed', { ...state.runtime.auth });
 }
 
-export function setPlatformAudioMuted(muted) {
-  const next = Boolean(muted);
-  if (state.runtime.platformAudioMuted === next) return next;
-  state.runtime.platformAudioMuted = next;
-  emitEvent('settings_changed', state.settings);
-  return next;
-}
-
 export function snoozeInactiveCityAlerts(ms = 45000) {
   state.runtime.snoozedBgCityAlertUntilMs = Date.now() + Math.max(5000, ms);
   emitEvent('bg_city_alert_changed', getInactiveCitiesAlerts());
@@ -1835,7 +1823,7 @@ export function getParkPassiveStatus(cityId) {
   for (const c of cars) {
     if (c.isBroken) brokenCars += 1;
     else operationalCars += 1;
-    const tpl = CONFIG.CAR_CATALOG?.[c.modelKey];
+    const tpl = CONFIG.CARS?.CATALOG?.find((m) => m.key === c.modelKey) || CONFIG.CAR_CATALOG?.[c.modelKey];
     if (tpl?.isElectric) needsEv = true;
     else if (!tpl?.isHelicopter) needsFuel = true;
   }

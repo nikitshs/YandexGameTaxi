@@ -712,25 +712,44 @@ export function tickDirectorControl(realDtSec, dtGameHours) {
   const dir = state.director;
   if (!dir) return;
 
-  // Balanced Sim: disable punishing AFK discipline decay & aggregator freeze
-  if (dir.aggregatorFrozen) dir.aggregatorFrozen = false;
-  if (dir.discipline < 1.0) {
-    dir.discipline = 1.0;
-    emitEvent('director_changed', dir);
-  }
+  // 1. Падение дисциплины при бездействии > 2.5 реальных минут
   const dCfg = CONFIG.DIRECTOR;
-  dir.idleRealSec = 0;
+  dir.idleRealSec += realDtSec;
+  if (dir.idleRealSec > dCfg.IDLE_GRACE_REAL_SEC) {
+    const over = dir.idleRealSec - dCfg.IDLE_GRACE_REAL_SEC;
+    const t = clamp(over / dCfg.IDLE_FULL_DECAY_SEC, 0, 1);
+    const nextDisc = Math.round((1.0 - t * (1.0 - dCfg.MIN_DISCIPLINE)) * 100) / 100;
+    if (nextDisc !== dir.discipline) {
+      dir.discipline = nextDisc;
+      emitEvent('director_changed', dir);
+    }
+  }
 
+  // 2. Срочный инцидент директора с таймером реального времени
   if (dir.activeIncident) {
     if (state.runtime.activeTopNotification === 'incident') {
       dir.activeIncident.remainingSec -= realDtSec;
       if (dir.activeIncident.remainingSec <= 0) {
         dir.activeIncident = null;
+        dir.ignoredCount = (dir.ignoredCount || 0) + 1;
         markPopupBannerClosed(state);
+        applyDirectRatingPenalty(0.08);
+        playSfx('warning');
+        pushFloatingFeedback({
+          text: L(`Пропущен инцидент (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`, `Missed incident (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`),
+          color: '#ef4444'
+        });
+        if (dir.ignoredCount >= dCfg.MAX_IGNORED_BEFORE_FREEZE) {
+          dir.aggregatorFrozen = true;
+          pushFloatingFeedback({
+            text: L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОГУЛА ДИРЕКТОРА!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!'),
+            color: '#ef4444'
+          });
+        }
         emitEvent('director_changed', dir);
       }
     }
-  } else if (dtGameHours > 0 && (state.lifetimeStats.totalTripsCompleted || 0) >= 3) {
+  } else if (dtGameHours > 0 && (state.lifetimeStats.totalTripsCompleted || 0) >= 2) {
     dir.nextIncidentInHours -= dtGameHours;
     if (dir.nextIncidentInHours <= 0) {
       if (canSpawnPopupNotification('incident')) {

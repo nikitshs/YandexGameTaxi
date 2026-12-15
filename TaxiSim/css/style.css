@@ -1,20 +1,37 @@
 /* css/style.css */
-/* Taxi Empire 3D — Casual Western Design System (Local Fredoka + Montserrat fonts) */
+/* Авторская дизайн-система «Бортовой пульт и Таксометр» (Матовый асфальт #121316 + Таксометр #FFB800 + Сигнал Свободен #10B981) */
 
 @font-face {
-  font-family: 'Fredoka';
-  src: url('../assets/fonts/fredoka-latin.woff2') format('woff2');
-  font-weight: 400 700;
+  font-family: 'Rubik';
+  src: url('../assets/fonts/rubik-cyrillic.woff2') format('woff2');
+  font-weight: 400 900;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
-
+@font-face {
+  font-family: 'Rubik';
+  src: url('../assets/fonts/rubik-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/montserrat-cyrillic.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
 @font-face {
   font-family: 'Montserrat';
   src: url('../assets/fonts/montserrat-latin.woff2') format('woff2');
   font-weight: 400 800;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
 }
 
 :root {
@@ -67,7 +84,7 @@ body {
   overflow: hidden;
   background: var(--surface-solid);
   color: var(--text-primary);
-  font-family: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   user-select: none;
@@ -82,9 +99,8 @@ h1, h2, h3, h4,
 .boot-box h1,
 .menu-btn strong,
 .bonus-fab,
-.bonus-fab-tag,
-.play-pill-btn {
-  font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
+.bonus-fab-tag {
+  font-family: 'Rubik', 'Montserrat', system-ui, sans-serif;
 }
 
 input,
@@ -2924,7 +2940,7 @@ input:focus-visible {
 .main-menu-bg {
   position: absolute;
   inset: 0;
-  --menu-cover-url: url('../assets/banner_en.jpg');
+  --menu-cover-url: url('../assets/banner_ru.jpg');
   background-image:
     var(--menu-cover-url, none),
     radial-gradient(circle at 74% 38%, rgba(255, 184, 0, 0.24) 0%, rgba(255, 184, 0, 0.05) 38%, transparent 65%),
@@ -2934,10 +2950,16 @@ input:focus-visible {
   background-position: center;
   z-index: 0;
 }
+html[lang="en"] .main-menu-bg {
+  --menu-cover-url: url('../assets/banner_en.jpg');
+}
 @media (max-aspect-ratio: 3/4) {
   .main-menu-bg {
-    --menu-cover-url: url('../assets/icon_en.jpg');
+    --menu-cover-url: url('../assets/icon_ru.jpg');
     background-position: center top;
+  }
+  html[lang="en"] .main-menu-bg {
+    --menu-cover-url: url('../assets/icon_en.jpg');
   }
 }
 .main-menu-vignette {
@@ -5026,7 +5048,7 @@ body.device-tv [data-action]:focus-visible {
   }
 }
 
-/* --- WESTERN CASUAL JUICE, TUTORIAL, DAILY REWARDS, LUCKY SPIN & EVENTS --- */
+/* --- JUICE FX, ЛЕВАЯ ПАНЕЛЬ БОНУСОВ, ОБУЧЕНИЕ, НАГРАДЫ 7 ДНЕЙ И КОЛЕСО УДАЧИ --- */
 
 .juice-fx-canvas {
   position: fixed;
@@ -5061,7 +5083,7 @@ body.device-tv [data-action]:focus-visible {
   animation: moneyPopBounce 0.34s var(--ease-out-expo);
 }
 
-/* Left-Edge Bonus Action Rail (Daily Rewards & Lucky Spin glossy medallions) */
+/* Left-Edge Bonus Action Rail */
 .bonus-action-rail {
   position: absolute;
   top: calc(var(--hud-pod-bottom, 74px) + 10px);
@@ -5320,7 +5342,7 @@ body.device-tv [data-action]:focus-visible {
   border: 2px solid #fbbf24;
   background: rgba(15, 23, 42, 0.92);
   color: #fde68a;
-  font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
+  font-family: 'Rubik', 'Montserrat', system-ui, sans-serif;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -5361,68 +5383,12 @@ body.device-tv [data-action]:focus-visible {
   border-radius: 999px;
   background: #fbbf24;
   color: #111827;
-  font-family: 'Fredoka', sans-serif;
+  font-family: 'Rubik', 'Montserrat', sans-serif;
   font-size: 10.5px;
   font-weight: 700;
 }
 
-/* Compact PLAY Overlay over Live 3D City */
-#main-menu-overlay.compact-play-mode {
-  background: rgba(8, 10, 14, 0.35);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-  justify-content: center;
-}
-#main-menu-overlay.compact-play-mode .main-menu-bg {
-  opacity: 0.42;
-}
-.play-pill-card {
-  position: relative;
-  z-index: 2;
-  width: min(360px, calc(100vw - 24px));
-  background: rgba(17, 20, 27, 0.92);
-  border: 2px solid rgba(255, 184, 0, 0.72);
-  border-radius: 22px;
-  padding: 18px 20px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
-}
-.play-pill-banner {
-  width: 100%;
-  height: 112px;
-  object-fit: cover;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-.play-pill-btn {
-  width: 100%;
-  min-height: 52px;
-  border: none;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #ffb800, #f59e0b);
-  color: #111215;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(255, 184, 0, 0.4);
-  transition: transform 0.12s ease;
-}
-.play-pill-btn:hover {
-  transform: scale(1.02);
-}
-.play-pill-subrow {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  justify-content: center;
-}
-
-/* 4-Step Spotlight Guided Tutorial */
+/* Guided Spotlight Tutorial */
 .guided-tutorial-layer {
   position: fixed;
   inset: 0;
@@ -5464,7 +5430,7 @@ body.device-tv [data-action]:focus-visible {
   gap: 8px;
 }
 .gt-step-badge {
-  font-family: 'Fredoka', sans-serif;
+  font-family: 'Rubik', 'Montserrat', sans-serif;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -5472,7 +5438,7 @@ body.device-tv [data-action]:focus-visible {
   text-transform: uppercase;
 }
 .gt-tooltip-card strong {
-  font-family: 'Fredoka', sans-serif;
+  font-family: 'Rubik', 'Montserrat', sans-serif;
   font-size: 15px;
   color: #f8fafc;
 }
@@ -5496,7 +5462,7 @@ body.device-tv [data-action]:focus-visible {
   background: rgba(255, 184, 0, 0.14);
   border: 1px dashed rgba(255, 184, 0, 0.65);
   color: #fde68a;
-  font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
+  font-family: 'Rubik', 'Montserrat', system-ui, sans-serif;
   font-size: 12px;
   font-weight: 700;
 }
@@ -5553,7 +5519,7 @@ body.device-tv [data-action]:focus-visible {
   font-size: 24px;
 }
 .daily-day-label {
-  font-family: 'Fredoka', sans-serif;
+  font-family: 'Rubik', 'Montserrat', sans-serif;
   font-size: 12.5px;
   color: #f8fafc;
 }
@@ -5620,7 +5586,7 @@ body.device-tv [data-action]:focus-visible {
   background: #111827;
   border: 4px solid #ffb800;
   color: #ffb800;
-  font-family: 'Fredoka', sans-serif;
+  font-family: 'Rubik', 'Montserrat', sans-serif;
   font-size: 12px;
   font-weight: 700;
   display: flex;
@@ -5629,45 +5595,4 @@ body.device-tv [data-action]:focus-visible {
   z-index: 4;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
   pointer-events: none;
-}
-
-/* Non-blocking Midnight Toast Banner */
-.daily-toast-banner {
-  position: fixed;
-  top: max(66px, calc(var(--safe-top) + 60px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 75;
-  width: min(420px, calc(100vw - 20px));
-  background: rgba(16, 20, 28, 0.96);
-  border: 1.5px solid #10b981;
-  border-radius: 14px;
-  padding: 10px 14px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-/* Ad Lock Overlay */
-.ad-loading-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 20000;
-  background: rgba(7, 9, 13, 0.88);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: auto;
-}
-.ad-loading-card {
-  background: #14171f;
-  border: 1.5px solid #ffb800;
-  border-radius: 14px;
-  padding: 18px 26px;
-  font-family: 'Fredoka', sans-serif;
-  font-size: 16px;
-  color: #f8fafc;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.75);
 }

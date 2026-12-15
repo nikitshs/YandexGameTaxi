@@ -37,7 +37,7 @@ import {
   getTimeFareMultiplier,
   isNightPeriod
 } from './time.js';
-import { getTotalRevenueMultiplier, formatRubles } from './economy.js';
+import { getTotalRevenueMultiplier, formatRubles, isGreenWaveActive } from './economy.js';
 import {
   checkCarReadyForTrip,
   isElectricCar,
@@ -216,12 +216,10 @@ export function findEligibleCrewForOrder(order, { allowPlayer = true } = {}) {
     if (!checkCarReadyForTrip(car).ready) continue;
     if (!canCarTakeOrderClass(car, order).allowed) continue;
 
-    const driver = car.isAutonomous
-      ? { id: 'ai_pilot', name: 'WayBot AI', isPlayer: false, skill: 5, politeness: 5, speed: 5, isAutonomous: true }
-      : getDriverAssignedToCar(car.id, allowPlayer);
+    const driver = getDriverAssignedToCar(car.id, allowPlayer);
     if (!driver) continue;
-    if (!driver.isPlayer && !driver.isAutonomous && !isDriverAvailableForDispatch(driver)) continue;
-    if (!driver.isPlayer && !driver.isAutonomous && isDriverSuspendedByFines(driver.id)) continue;
+    if (!driver.isPlayer && !isDriverAvailableForDispatch(driver)) continue;
+    if (!driver.isPlayer && isDriverSuspendedByFines(driver.id)) continue;
 
     candidates.push({ car, driver });
   }
@@ -259,9 +257,7 @@ export function checkOrderAcceptability(order) {
   for (const car of matchingCars) {
     const ready = checkCarReadyForTrip(car);
     if (!ready.ready) return { ok: false, reason: `${getCarDisplayName(car)}: ${ready.reason}` };
-    const drv = car.isAutonomous
-      ? { id: 'ai_pilot', name: 'WayBot AI', isPlayer: false, skill: 5, politeness: 5, speed: 5 }
-      : getDriverAssignedToCar(car.id, true);
+    const drv = getDriverAssignedToCar(car.id, true);
     if (!drv) return { ok: false, reason: L('Нет водителя на смене (выйдите на линию)', 'No driver on shift (go online)') };
     if (!drv.isPlayer && !isDriverAvailableForDispatch(drv)) {
       const brLbl = getDriverBreakLabel(drv) || L('отдыхает', 'is resting');
@@ -369,7 +365,7 @@ export function spawnSingleOrder({ silent = false, isFlash = false } = {}) {
   const timeMult = getTimeFareMultiplier();
   const ratingMult = getParkRatingFareMultiplier();
   const vipMult = isFlash
-    ? (CONFIG.ORDERS.FLASH_FARE_MULTIPLIER || 2.2)
+    ? (CONFIG.FLASH_ORDERS?.FARE_MULT || 2.2)
     : (isVip && !isHeliOrder ? CONFIG.ORDERS.RATING.VIP_FARE_MULTIPLIER : 1.0);
 
   const rawFare = ((clsCfg.boardingFare || 0) + clsCfg.baseFarePerKm * distanceKm) * getCityFareScale();
@@ -387,7 +383,7 @@ export function spawnSingleOrder({ silent = false, isFlash = false } = {}) {
     isNightPeriod() && Math.random() < CONFIG.ORDERS.BASE_UNPLEASANT_CHANCE * period.unpleasantChanceMultiplier;
 
   const ttlSec = isFlash
-    ? (CONFIG.ORDERS.FLASH_ORDER_TTL_SEC || 15)
+    ? (CONFIG.FLASH_ORDERS?.TTL_SEC || 15)
     : (
       CONFIG.ORDERS.ORDER_TTL_SEC +
       (CONFIG.STAFF_ROLES.dispatcher.ttlBonusSec?.[dispLvl] || 0) +
@@ -436,15 +432,18 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   removeOrder(orderId);
 
   const speedFactor = getDriverSpeedFactor(driver) * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
-  const isManualRide = false; // Western 3D cruise: cab drives visibly on street so player can tap for Nitro!
-  const isFounderShift = Boolean(driver.isPlayer);
-  const durationSec = estimateOrderDurationSec(order.distanceKm, speedFactor, Boolean(order.isHeli || isHelicopter(car)));
-  const startedAlreadyOut = Boolean(car.inCity);
-  const rideMode = null;
+  const isManualRide = Boolean(driver.isPlayer && !state.runtime.guidedTutorial?.active);
+  const durationSec = isManualRide ? 10.0 : estimateOrderDurationSec(order.distanceKm, speedFactor, Boolean(order.isHeli || isHelicopter(car)));
+  const startedAlreadyOut = Boolean(!isManualRide && car.inCity);
+  const rideMode = isManualRide ? pickNextRideMiniGameMode(state.runtime.lastRideMiniGameMode) : null;
+  if (isManualRide && rideMode) {
+    state.runtime.lastRideMiniGameMode = rideMode;
+  }
 
   updateCar(car.id, (c) => {
     c.status = 'on_trip';
     c.parkedAtHomeBay = false;
+    if (isManualRide) c.inCity = false;
   });
 
   const trip = {
@@ -455,7 +454,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
     driverSnapshot: {
       id: driver.id,
       name: driver.name,
-      isPlayer: isFounderShift,
+      isPlayer: Boolean(driver.isPlayer),
       skill: driver.skill,
       politeness: driver.politeness,
       speed: driver.speed,
@@ -465,7 +464,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
     rideMode,
     departedView: startedAlreadyOut,
     manualMistakes: 0,
-    manualBonusMult: isFounderShift ? 1.5 : 1.0,
+    manualBonusMult: isManualRide ? 1.5 : 1.0,
     elapsedSec: 0,
     durationSec,
     kmDrivenSoFar: 0,
@@ -859,20 +858,13 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
   if (state.aggregatorBlockRemainingSec <= 0 && !state.director?.aggregatorFrozen) {
     const nextSpawn = state.orderSpawnTimerSec - dtSec;
     if (nextSpawn <= 0) {
-      spawnSingleOrder({ silent: isBg });
+      const flashRoll = !isBg && (state.lifetimeStats.totalTripsCompleted || 0) >= 1
+        && !state.orders.some((o) => o.isFlash)
+        && Math.random() < (CONFIG.FLASH_ORDERS?.CHANCE || 0.24);
+      spawnSingleOrder({ silent: isBg, isFlash: flashRoll });
       setOrderSpawnTimer(computeNextOrderSpawnDelaySec());
     } else {
       state.orderSpawnTimerSec = nextSpawn;
-    }
-
-    if (!isBg && (state.lifetimeStats.totalTripsCompleted || 0) >= 1) {
-      rt.nextFlashOrderSec = (rt.nextFlashOrderSec ?? (CONFIG.ORDERS.FLASH_ORDER_INTERVAL_SEC || 38)) - dtSec;
-      if (rt.nextFlashOrderSec <= 0) {
-        rt.nextFlashOrderSec = CONFIG.ORDERS.FLASH_ORDER_INTERVAL_SEC || 38;
-        if (!state.orders.some((o) => o.isFlash)) {
-          spawnSingleOrder({ silent: false, isFlash: true });
-        }
-      }
     }
   }
 
@@ -909,7 +901,7 @@ export function tickOrdersAndTrips(dtSec, dtGameHours) {
 
     const nowMs = Date.now();
     const nitroActive = (car.nitroUntilMs || 0) > nowMs;
-    const waveActive = Math.max(state.runtime?.greenWaveUntilMs || 0, state.greenWaveUntilMs || 0) > nowMs;
+    const waveActive = isGreenWaveActive(nowMs);
     const tripSpeedMult = (nitroActive ? (CONFIG.NITRO?.SPEED_MULT || 2.15) : 1.0) * (waveActive ? 1.45 : 1.0);
     const effectiveDtSec = dtSec * tripSpeedMult;
     const stepSec = Math.min(effectiveDtSec, Math.max(0, trip.durationSec - trip.elapsedSec));

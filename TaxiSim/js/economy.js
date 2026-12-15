@@ -1,5 +1,6 @@
 // js/economy.js
-// Economic calculations: USD compact/exact formatting, fleet valuation, daily P&L, and non-blocking midnight summary toast
+// Экономические расчёты v3: раздельный учёт всех доходов и расходов (ЗП водителей, ЗП базы,
+// топливо, расходники, штрафы, пени, земля, стройка), отчёт в 00:00 с паузой и мировой экономикой
 
 import { CONFIG } from './config.js';
 import {
@@ -8,13 +9,14 @@ import {
   archiveAndResetDailyStats,
   setUnpaidUpkeepState,
   applyDirectRatingPenalty,
+  setPauseReason,
+  setDaySummaryReport,
   pushFloatingFeedback,
   forEachUnlockedPark,
   getCityPriceScale,
-  subscribe,
-  emitEvent
+  subscribe
 } from './state.js';
-import { L, formatExactUsd, formatCompactUsd } from './i18n.js';
+import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { calculateCarValuation, countCarsWithWrongSeasonTires, getRequiredTireTypeForSeason } from './cars.js';
 import { calculateZonesValuation, getParkHqBonuses } from './buildings.js';
 import { calculateWarehouseValuation } from './warehouse.js';
@@ -23,12 +25,10 @@ import { processMidnightFinePenalties } from './fines.js';
 import { rollMidnightMarketHeadline } from './market.js';
 import { getCurrentSeasonConfig } from './time.js';
 
-export function formatRubles(amount, { exact = false } = {}) {
-  const num = Number(amount) || 0;
-  if (exact || Math.abs(num) < 10000) {
-    return formatExactUsd(num);
-  }
-  return formatCompactUsd(num);
+export function formatRubles(amount) {
+  const num = Math.round(Number(amount) || 0);
+  const sign = num < 0 ? '−' : '';
+  return `${sign}${formatNumber(Math.abs(num))} ${getCurrencySymbol()}`;
 }
 
 export function isAdRevenueBoostActive(nowTimestamp = Date.now()) {
@@ -40,8 +40,9 @@ export function getAdBoostRemainingSec(nowTimestamp = Date.now()) {
   return remMs > 0 ? Math.ceil(remMs / 1000) : 0;
 }
 
-export function isGreenWaveActive(nowTimestamp = Date.now()) {
-  return (getState().runtime?.greenWaveUntilMs || 0) > nowTimestamp;
+export function isGreenWaveActive(nowMs = Date.now()) {
+  const st = getState();
+  return Math.max(Number(st.runtime?.greenWaveUntilMs) || 0, Number(st.greenWaveUntilMs) || 0) > nowMs;
 }
 
 export function getPrestigeRevenueMultiplier() {
@@ -133,10 +134,10 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
     fines,
     finePenalties,
     loanRepayments,
-    operatingExpenses,
     construction: stats.construction,
     landPurchases,
     carPurchases: stats.carPurchases,
+    operatingExpenses,
     capexExpenses,
     totalExpenses,
     operatingProfit: totalIncome - operatingExpenses,
@@ -160,7 +161,7 @@ export function processMidnightUpkeepAndRollover(newDay) {
       setUnpaidUpkeepState(state.unpaidUpkeepDays + 1, true);
       applyDirectRatingPenalty(CONFIG.ECONOMY.UNPAID_UPKEEP_RATING_PENALTY);
       pushFloatingFeedback({
-        text: L('Unpaid daily fleet upkeep!', 'Unpaid daily fleet upkeep!'),
+        text: L('Долг по содержанию автопарка!', 'Unpaid daily fleet upkeep!'),
         color: '#ef4444',
         critical: true
       });
@@ -190,12 +191,14 @@ export function processMidnightUpkeepAndRollover(newDay) {
   });
   processMidnightBankRollover();
 
+  // Собираем финальный P&L завершённого дня до архивации
   const finishedPnL = getDailyPnLSummary(state.dailyStats);
   const prevHistory = state.statsHistory[state.statsHistory.length - 1];
   const prevProfit = prevHistory ? getDailyPnLSummary(prevHistory).operatingProfit : null;
 
   archiveAndResetDailyStats(newDay);
 
+  // Обновляем мировую экономику и прогноз для нового дня
   const worldEconomy = rollMidnightMarketHeadline(newDay);
   const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
   const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
@@ -221,10 +224,8 @@ export function processMidnightUpkeepAndRollover(newDay) {
     roadsideClientsToday
   };
 
-  // Balanced Sim: DO NOT pause gameplay at midnight; store report and show non-blocking HUD toast
-  state.runtime.latestDayReport = report;
-  state.runtime.dailyToastVisibleUntilMs = Date.now() + 8000;
-  emitEvent('day_summary_toast', report);
+  setPauseReason('dayReport', true);
+  setDaySummaryReport(report);
 }
 
 export function initEconomy() {
