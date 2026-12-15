@@ -14,8 +14,7 @@ import {
   withCityContext,
   adjustMoney,
   emitEvent,
-  getParkPassiveStatus,
-  toggleInfiniteMoneyCheat
+  getParkPassiveStatus
 } from './state.js';
 import { tickGameTime } from './time.js';
 import { initAudio, syncAudioMuteState } from './audio.js';
@@ -30,22 +29,21 @@ import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
 import { tickMarket, tickPlotOps, tickRaiseDemands, tickDirectorControl, tickEconomyBanner } from './market.js';
 import {
   initYandexSdk,
-  notifyLoadingStart,
+  setGameLoadingProgress,
   notifyLoadingReady,
   syncGameplayApi,
   syncStickyBanner
 } from './sdk.js';
 import { initJuiceFx } from './fx.js';
 import { tickStreetEvents } from './events3d.js';
-import { loadInitialGameSave, saveGame } from './save.js';
+import { loadInitialGameSave, saveGame, maybeAutosaveOnTick } from './save.js';
 import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
 import { initMiniGames, tickMiniGames } from './minigames.js';
 import { initFinesOverlay, tickLawyerAutoPay } from './fines.js';
-import { initUi, tickUi, showToast } from './ui.js';
+import { initUi, tickUi } from './ui.js';
 
 let lastFrameTimestamp = 0;
 let accumulatorMs = 0;
-let autosaveTimerSec = 0;
 
 function setupBrowserModerationGuards() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -57,6 +55,7 @@ function setupBrowserModerationGuards() {
     }
   });
   window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.code === 'Space' && tag === 'BUTTON') return;
@@ -76,6 +75,7 @@ function setupLifecycleAndVisibilityHandlers() {
       setPauseReason('hidden', false);
       setPauseReason('blur', false);
       syncAudioMuteState();
+      syncGameplayApi();
     }
   };
   window.addEventListener('pointerdown', onActivity, { passive: true });
@@ -100,6 +100,7 @@ function setupLifecycleAndVisibilityHandlers() {
   window.addEventListener('blur', () => {
     setPauseReason('blur', true);
     syncAudioMuteState();
+    syncGameplayApi();
   });
 
   window.addEventListener('focus', () => {
@@ -109,12 +110,14 @@ function setupLifecycleAndVisibilityHandlers() {
       setPauseReason('hidden', false);
       setPauseReason('blur', false);
       syncAudioMuteState();
+      syncGameplayApi();
     }
   });
 
   window.addEventListener('pagehide', () => {
     setPauseReason('hidden', true);
     syncAudioMuteState();
+    syncGameplayApi();
     saveGame({ flushCloud: true });
   });
 
@@ -282,11 +285,7 @@ function gameLoop(nowMs) {
       tickEconomyBanner(realDtSec);
       tickStreetEvents(realDtSec);
       tickFloatingFeedbacks(realDtSec * speedMult);
-      autosaveTimerSec += realDtSec;
-      if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
-        autosaveTimerSec = 0;
-        saveGame({ flushCloud: false });
-      }
+      maybeAutosaveOnTick(realDtSec);
     } else {
       accumulatorMs = 0;
     }
@@ -306,30 +305,24 @@ async function bootstrapGame() {
   let saveRes = { loaded: false, source: 'none' };
 
   try {
-    notifyLoadingStart();
-    setupBrowserModerationGuards();
-    initAudio();
-    initEconomy();
-
-    if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
-      window.cheatMoney = () => {
-        const enabled = toggleInfiniteMoneyCheat();
-        showToast(enabled ? 'DEV ∞ $ ON' : 'DEV ∞ $ OFF', enabled ? 'good' : 'warn');
-        return enabled;
-      };
-    }
-
+    // Playgama Bridge v2 Plain JS order: 1) initialize Bridge BEFORE any game/SDK methods
     try {
       await initYandexSdk();
     } catch (err) {
       console.error('SDK init failed, falling back to local mode:', err);
     }
 
+    setGameLoadingProgress(10);
+    setupBrowserModerationGuards();
+    initAudio();
+    initEconomy();
+
     try {
       saveRes = await loadInitialGameSave();
     } catch (err) {
       console.error('Save load failed, starting fresh park:', err);
     }
+    setGameLoadingProgress(40);
 
     forEachUnlockedPark(() => {
       ensureUsedMarketPopulated();
@@ -346,6 +339,7 @@ async function bootstrapGame() {
     } catch (err) {
       console.error('3D renderer init failed:', err);
     }
+    setGameLoadingProgress(75);
 
     const bootSt = getState();
     const hasSave = Boolean(
@@ -371,6 +365,7 @@ async function bootstrapGame() {
     } catch (err) {
       console.error('Initial 3D frame render failed:', err);
     }
+    setGameLoadingProgress(100);
 
     const hideBootLoader = () => {
       const bootLoader = document.getElementById('boot-loader');
@@ -394,9 +389,9 @@ async function bootstrapGame() {
       const box = bootLoader.querySelector('.boot-box');
       if (box) {
         const msg = String(err?.message || err || 'Unknown error');
-        const title = L('Taxi Empire 3D', 'Taxi Empire 3D');
-        const errLbl = L('Startup error:', 'Startup error:');
-        const reloadLbl = L('Reload', 'Reload');
+        const title = L('Таксопарк 3D: Империя', 'Taxi Empire 3D');
+        const errLbl = L('Ошибка запуска:', 'Startup error:');
+        const reloadLbl = L('Перезагрузить', 'Reload');
         box.innerHTML = `
           <h1>${title}</h1>
           <p style="color:#f87171;">${errLbl} ${msg.replace(/[<>&]/g, '')}</p>

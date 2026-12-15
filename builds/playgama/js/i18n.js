@@ -1,11 +1,12 @@
 // js/i18n.js
-// English-first localization and Western compact currency formatting ($1.5K, $2.4M, $10B, $1.2T)
+// Bilingual localization (EN / RU) and compact currency formatting ($1.5K, $2.4M, $10B, $1.2T)
 
 let currentLang = 'en';
 const langListeners = new Set();
 
-export function normalizeLangCode() {
-  return 'en';
+export function normalizeLangCode(code) {
+  const s = String(code || '').trim().toLowerCase();
+  return s.startsWith('ru') ? 'ru' : 'en';
 }
 
 export function getLang() {
@@ -14,8 +15,8 @@ export function getLang() {
 
 export function syncDocumentLangMeta() {
   if (typeof document !== 'undefined') {
-    document.documentElement.lang = 'en';
-    document.title = 'Taxi Empire 3D';
+    document.documentElement.lang = currentLang === 'ru' ? 'ru' : 'en';
+    document.title = currentLang === 'ru' ? 'Таксопарк 3D: Империя' : 'Taxi Empire 3D';
     const fav = document.getElementById('app-favicon');
     if (fav) fav.setAttribute('href', './assets/favicon_en.png');
     const apple = document.getElementById('app-apple-icon');
@@ -23,9 +24,16 @@ export function syncDocumentLangMeta() {
   }
 }
 
-export function setLang() {
-  currentLang = 'en';
+export function setLang(langCode) {
+  const next = normalizeLangCode(langCode);
+  const changed = next !== currentLang;
+  currentLang = next;
   syncDocumentLangMeta();
+  if (changed) {
+    for (const cb of langListeners) {
+      try { cb(currentLang); } catch { /* ignore */ }
+    }
+  }
   return currentLang;
 }
 
@@ -34,9 +42,11 @@ export function onLangChange(cb) {
   return () => langListeners.delete(cb);
 }
 
-// Western build is English-first: always return the English string cleanly
-export function L(_ru, en) {
-  return en !== undefined && en !== null ? en : _ru;
+export function L(ru, en) {
+  if (currentLang === 'ru') {
+    return ru !== undefined && ru !== null ? ru : en;
+  }
+  return en !== undefined && en !== null ? en : ru;
 }
 
 export function getCurrencySymbol() {
@@ -44,9 +54,14 @@ export function getCurrencySymbol() {
 }
 
 const NF_EN = new Intl.NumberFormat('en-US');
+const NF_RU = new Intl.NumberFormat('ru-RU');
+
+function getNf() {
+  return currentLang === 'ru' ? NF_RU : NF_EN;
+}
 
 export function formatNumber(num) {
-  return NF_EN.format(Math.round(Number(num) || 0));
+  return getNf().format(Math.round(Number(num) || 0));
 }
 
 export function formatCompactNumber(num) {
@@ -62,20 +77,20 @@ export function formatCompactNumber(num) {
   if (abs >= 1e9) return fmt(abs / 1e9, 'B');
   if (abs >= 1e6) return fmt(abs / 1e6, 'M');
   if (abs >= 1e3) return fmt(abs / 1e3, 'K');
-  return `${sign}${NF_EN.format(Math.round(abs))}`;
+  return `${sign}${getNf().format(Math.round(abs))}`;
 }
 
 export function formatExactUsd(num) {
   const n = Math.round(Number(num) || 0);
   const sign = n < 0 ? '-' : '';
-  return `${sign}$${NF_EN.format(Math.abs(n))}`;
+  return `${sign}$${getNf().format(Math.abs(n))}`;
 }
 
 export function formatCompactUsd(num) {
   const n = Number(num) || 0;
   const abs = Math.abs(n);
   const sign = n < 0 ? '-' : '';
-  if (abs < 1000) return `${sign}$${NF_EN.format(Math.round(abs))}`;
+  if (abs < 1000) return `${sign}$${getNf().format(Math.round(abs))}`;
   return `${sign}$${formatCompactNumber(abs)}`;
 }
 

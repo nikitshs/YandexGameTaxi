@@ -160,7 +160,7 @@ export function processMidnightUpkeepAndRollover(newDay) {
       setUnpaidUpkeepState(state.unpaidUpkeepDays + 1, true);
       applyDirectRatingPenalty(CONFIG.ECONOMY.UNPAID_UPKEEP_RATING_PENALTY);
       pushFloatingFeedback({
-        text: L('Unpaid daily fleet upkeep!', 'Unpaid daily fleet upkeep!'),
+        text: L('Неоплачено содержание автопарка!', 'Unpaid daily fleet upkeep!'),
         color: '#ef4444',
         critical: true
       });

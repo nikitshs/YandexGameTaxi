@@ -17,7 +17,7 @@ function canPlaySound() {
   if (typeof document !== 'undefined' && document.hidden) return false;
   const state = getState();
   const pr = state.runtime?.pauseReasons || {};
-  const hardMuted = Boolean(pr.hidden || pr.ad || pr.sdkPause || pr.authDialog || state.runtime?.platformAudioMuted);
+  const hardMuted = Boolean(pr.hidden || pr.blur || pr.ad || pr.sdkPause || pr.sdkVisibility || pr.authDialog || state.runtime?.platformAudioMuted);
   return Boolean(state.settings?.soundEnabled && !state.runtime?.isBackgroundSim && !hardMuted);
 }
 

@@ -77,6 +77,24 @@ body {
   touch-action: manipulation;
 }
 
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/montserrat-cyrillic.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Rubik';
+  src: url('../assets/fonts/rubik-cyrillic.woff2') format('woff2');
+  font-weight: 500 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
 h1, h2, h3, h4,
 .meter-money,
 .boot-box h1,
@@ -84,7 +102,7 @@ h1, h2, h3, h4,
 .bonus-fab,
 .bonus-fab-tag,
 .play-pill-btn {
-  font-family: 'Fredoka', 'Montserrat', system-ui, sans-serif;
+  font-family: 'Fredoka', 'Rubik', 'Montserrat', system-ui, sans-serif;
 }
 
 input,
@@ -869,7 +887,7 @@ input:focus-visible {
   position: absolute;
   top: 72px;
   left: 14px;
-  bottom: 122px;
+  bottom: 144px;
   width: min(520px, calc(100vw - 28px));
   max-width: calc(100vw - 28px);
   background: rgba(18, 19, 22, 0.96);
@@ -3581,6 +3599,9 @@ input:focus-visible {
 .zero-money-card {
   border-color: var(--amber-primary);
 }
+.zero-money-dismiss-btn {
+  min-height: 44px;
+}
 .demolish-card {
   border-color: rgba(239, 68, 68, 0.38);
   background: rgba(45, 16, 20, 0.45);
@@ -4345,7 +4366,7 @@ input:focus-visible {
 @media (min-width: 861px) and (max-width: 1180px) {
   .side-console {
     width: min(430px, 47vw);
-    bottom: 114px;
+    bottom: 136px;
   }
   .dispatch-feed {
     width: 244px;
@@ -4374,7 +4395,7 @@ input:focus-visible {
     top: 58px;
   }
   .side-console {
-    bottom: 98px;
+    bottom: 132px;
   }
   .dispatch-feed {
     max-height: calc(100vh - 165px);
@@ -4923,7 +4944,7 @@ body.touch-device .hud-cash-plus-btn {
     top: var(--hud-pod-bottom, 44px);
     left: max(8px, var(--safe-left));
     right: auto;
-    bottom: calc(48px + var(--safe-bottom));
+    bottom: calc(56px + var(--safe-bottom));
     width: min(370px, calc(58vw - var(--safe-left)));
     max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
     height: auto;
@@ -5073,7 +5094,8 @@ body.device-tv [data-action]:focus-visible {
   transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.side-console.open ~ .bonus-action-rail {
+.side-console.open ~ .bonus-action-rail,
+.bonus-action-rail.is-tutorial-hidden {
   opacity: 0;
   transform: translateX(-32px);
   pointer-events: none;
