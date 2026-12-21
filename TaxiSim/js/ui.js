@@ -321,7 +321,15 @@ let cheatKeyBuf = '';
 let lastEcoBannerKey = '';
 let lastEcoBannerSec = -1;
 let lastEcoBannerPct = -1;
+let lastIncidentKey = '';
+let lastIncidentSec = -1;
+let lastIncidentPct = -1;
+let lastRaiseKey = '';
+let lastRaiseSec = -1;
+let lastRaisePct = -1;
 let driverFilter = 'all';
+let fleetClassFilter = 'all';
+let marketClassFilter = 'all';
 let openPostDetailRoleId = null;
 const hudHtmlCache = Object.create(null);
 
@@ -344,6 +352,87 @@ function getCarPreviewPath(carOrKey, forceUsed = false) {
     return `cars/${key}_used.webp`;
   }
   return `cars/${key}.webp`;
+}
+
+function getCityPreviewSrc(cityId) {
+  return `./assets/previews/cities/${cityId}.webp`;
+}
+
+function getCarSeatsAndBodyLabel(carOrCat) {
+  const key = typeof carOrCat === 'string' ? carOrCat : carOrCat?.modelKey || carOrCat?.key;
+  const cat = CONFIG.CARS.CATALOG.find((m) => m.key === key) || (typeof carOrCat === 'object' ? carOrCat : null);
+  const style = cat?.bodyStyle || '';
+  if (style === 'helicopter_vip') return L('6 мест', '6 seats');
+  if (style === 'helicopter') return L('3 места', '3 seats');
+  if (style === 'minivan_vip') return L('7 мест', '7 seats');
+  if (style === 'luxury_suv' || style === 'crossover' || style === 'crossover_ev' || style === 'crossover_ev_lux') return L('5 мест · SUV', '5 seats · SUV');
+  if (style === 'wagon') return L('5 мест · Унив.', '5 seats · Wagon');
+  if (cat?.isAutonomous) return L('4 мест · AI', '4 seats · AI');
+  return L('4 места', '4 seats');
+}
+
+function getCarClassBonusBadge(carClass) {
+  const econRate = Math.max(1, CONFIG.ORDERS.CLASSES?.economy?.baseFarePerKm || 24);
+  const ordCls = CONFIG.ORDERS.CLASSES?.[carClass];
+  if (!ordCls) return null;
+  const ratio = ordCls.baseFarePerKm / econRate;
+  if (ratio <= 1.05) return { text: L('Тариф ×1.0', 'Fare ×1.0') };
+  const bonusPct = Math.round((ratio - 1) * 100);
+  return { cls: 'good', text: L(`Тариф ×${ratio.toFixed(1)} (+${bonusPct}%)`, `Fare ×${ratio.toFixed(1)} (+${bonusPct}%)`) };
+}
+
+function carMatchesClassFilter(carOrClass, filterId, carObj = null) {
+  if (filterId === 'all') return true;
+  if (filterId === 'needs_service') {
+    if (!carObj) return true;
+    const reqTire = getRequiredTireTypeForSeason(getState().gameTime.seasonIndex);
+    const wrongTire = !isHelicopter(carObj) && carObj.tires?.type !== reqTire;
+    return Boolean(carObj.isBroken || wrongTire || carObj.fuel < 45 || carObj.cleanliness < 62 || carObj.condition < 64);
+  }
+  return carOrClass === filterId;
+}
+
+function buildClassFilterBarHtml(active, items, actionName, { showNeedsService = false, needsCount = 0 } = {}) {
+  const req = [
+    { id: 'all', label: L('Все', 'All'), count: items.length },
+    { id: 'economy', label: L('Эконом', 'Economy'), count: items.filter((c) => c === 'economy').length },
+    { id: 'comfort', label: L('Комфорт', 'Comfort'), count: items.filter((c) => c === 'comfort').length },
+    { id: 'business', label: L('Бизнес', 'Business'), count: items.filter((c) => c === 'business').length },
+    { id: 'electro', label: L('Электро EV', 'Electro EV'), count: items.filter((c) => c === 'electro').length },
+    { id: 'heli', label: L('Вертолёты', 'Choppers'), count: items.filter((c) => c === 'heli').length }
+  ];
+  if (showNeedsService) {
+    req.push({ id: 'needs_service', label: L('Нужно ТО', 'Needs Care'), count: needsCount });
+  }
+  const chips = req
+    .map((r) => `<button class="drv-filter-chip class-filter-chip ${active === r.id ? 'active' : ''} ${r.id === 'needs_service' && r.count > 0 ? 'warn' : ''}" data-action="${actionName}" data-filter="${r.id}">${r.label} (${r.count})</button>`)
+    .join('');
+  return `<div class="class-filter-bar" role="tablist" aria-label="${L('Фильтр по классам', 'Filter by class')}">${chips}</div>`;
+}
+
+function syncModalBodyClass() {
+  if (typeof document === 'undefined') return false;
+  const st = getState();
+  const rt = st.runtime || {};
+  const hasModal = Boolean(
+    rt.activeModal ||
+    rt.mainMenuOpen ||
+    rt.daySummaryReport ||
+    rt.pendingWaybillId ||
+    rt.activeMiniGame ||
+    rt.namingModalMode ||
+    rt.pendingZeroMoneyOffer ||
+    rt.tutorialOpen ||
+    rt.stateMapOpen ||
+    rt.settingsOpen ||
+    rt.leaderboardOpen ||
+    rt.dailyRewardsOpen ||
+    rt.luckySpinOpen ||
+    rt.pendingOfflineOffer ||
+    isFineDocumentOpen()
+  );
+  document.body.classList.toggle('has-open-modal', hasModal);
+  return hasModal;
 }
 
 function getEquipmentPreviewPath(zoneId) {
@@ -389,8 +478,10 @@ export function renderOfflineEarningsOverlay() {
       el.style.display = 'none';
       el.innerHTML = '';
     }
+    syncModalBodyClass();
     return;
   }
+  syncModalBodyClass();
   if (!el) {
     el = document.createElement('div');
     el.id = 'offline-earnings-overlay';
@@ -614,7 +705,7 @@ export function resolveActiveTopNotificationSlot(
     nowMs = Date.now()
   } = {}
 ) {
-  if (state.runtime?.activeMiniGame || hasBlockingOverlay) return null;
+  if (state.runtime?.activeMiniGame || state.runtime?.guidedTutorial?.active || hasBlockingOverlay) return null;
   if (isToast) return 'toast';
   if (state.director?.aggregatorFrozen) return 'aggregator_frozen';
   if (state.director?.activeIncident) return 'incident';
@@ -672,20 +763,8 @@ export function showToast(message, kind = 'good', { position = 'top', durationMs
 }
 
 export function renderTopNotifications() {
-  syncHudBannerTopOffset();
   const state = getState();
-  const hasBlockingOverlay = Boolean(
-    state.runtime.mainMenuOpen ||
-    state.runtime.daySummaryReport ||
-    state.runtime.pendingWaybillId ||
-    state.runtime.activeMiniGame ||
-    state.runtime.namingModalMode ||
-    state.runtime.pendingZeroMoneyOffer ||
-    state.runtime.tutorialOpen ||
-    state.runtime.stateMapOpen ||
-    state.runtime.settingsOpen ||
-    isFineDocumentOpen()
-  );
+  const hasBlockingOverlay = syncModalBodyClass();
   const wrongCount = countCarsWithWrongSeasonTires();
   const hrsLeft = getHoursUntilNextTireSeasonChange(state.gameTime);
   const slot = resolveActiveTopNotificationSlot(state, {
@@ -695,13 +774,17 @@ export function renderTopNotifications() {
     hrsLeft,
     nowMs: Date.now()
   });
+  const slotChanged = state.runtime.activeTopNotification !== slot;
   state.runtime.activeTopNotification = slot;
+  if (slotChanged || lastHudBannerTopPx < 0) {
+    syncHudBannerTopOffset();
+  }
   if (hasBlockingOverlay && toastActive) {
     toastActive = false;
     document.getElementById('toast-banner')?.classList.remove('visible');
   }
 
-  // 1. Экономический баннер
+  // 1. Экономический баннер (компактная 2-строчная карточка, на тике обновляется только таймер)
   const ecoEl = document.getElementById('economy-event-banner');
   if (ecoEl) {
     const banner = slot === 'economy' ? state.runtime.eventBanner : null;
@@ -735,14 +818,17 @@ export function renderTopNotifications() {
 
         ecoEl.className = `economy-event-banner visible scope-${banner.scope} kind-${banner.kind}`;
         ecoEl.innerHTML = `
-          <div class="eco-banner-pill">
-            <span class="eco-pill-title">${banner.icon} <strong>${escapeHtml(L(banner.ru, banner.en))}</strong></span>
-            <span class="eco-chips-inline">${chipsHtml}</span>
-            <span class="eco-timer-sec">${remSec}${L('с', 's')}</span>
-            ${banner.actionTab !== 'warehouse'
-              ? `<button class="btn amber eco-pill-btn" data-action="auto-adjust-prices">${L('Авто-цены', 'Auto')}</button>`
-              : `<button class="btn amber eco-pill-btn" data-action="open-hub" data-hub="${goSub}" data-sub="${goSubTab}">${L('Склад', 'Depot')}</button>`}
-            <button class="eco-close-btn" data-action="dismiss-economy-banner" aria-label="${L('Закрыть', 'Close')}">×</button>
+          <div class="eco-banner-pill eco-banner-card-v2">
+            <div class="eco-banner-row-top">
+              <span class="eco-pill-title">${banner.icon} <strong>${escapeHtml(L(banner.ru, banner.en))}</strong> <span class="eco-sep">·</span> <span class="eco-timer-sec">${remSec}${L('с', 's')}</span></span>
+              <button type="button" class="eco-close-btn" data-action="dismiss-economy-banner" aria-label="${L('Закрыть', 'Close')}">×</button>
+            </div>
+            <div class="eco-banner-row-bot">
+              <div class="eco-chips-inline">${chipsHtml}</div>
+              ${banner.actionTab !== 'warehouse'
+                ? `<button type="button" class="btn amber eco-pill-btn" data-action="auto-adjust-prices">${L('Авто-цены', 'Auto Prices')}</button>`
+                : `<button type="button" class="btn amber eco-pill-btn" data-action="open-hub" data-hub="${goSub}" data-sub="${goSubTab}">${L('Склад', 'Depot')}</button>`}
+            </div>
             <div class="eco-timer-track"><div class="eco-timer-bar" style="width:${pct}%"></div></div>
           </div>
         `;
@@ -750,34 +836,42 @@ export function renderTopNotifications() {
     }
   }
 
-  // 2. Предупреждение по шинам или заморозка агрегатора
+  // 2. Предупреждение по шинам, заморозка агрегатора или алерт другого города
   const tireWarnEl = document.getElementById('tire-warning-banner');
   if (tireWarnEl) {
     let tireHtml = '';
     if (slot === 'aggregator_frozen') {
       tireHtml = `
         <div class="tire-alert-pill bad">
-          <span>${svgIcon('alert', 13)} <strong>${L('Агрегатор на паузе', 'Aggregator Frozen')}</strong></span>
-          <button class="btn amber eco-pill-btn" data-action="unfreeze-aggregator">−${formatShortRubles(CONFIG.DIRECTOR.UNFREEZE_FINE)}</button>
+          <span class="eco-pill-title">${svgIcon('alert', 14)} <strong>${L('Агрегатор на паузе', 'Aggregator Frozen')}</strong></span>
+          <div class="tire-alert-actions">
+            <button type="button" class="btn amber eco-pill-btn" data-action="unfreeze-aggregator">−${formatShortRubles(CONFIG.DIRECTOR.UNFREEZE_FINE)}</button>
+          </div>
         </div>
       `;
     } else if (slot === 'tire_wrong') {
       const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
-      const reqLabel = reqTire === 'winter' ? L('Зимн.', 'Winter') : L('Летн.', 'Summer');
+      const currentDesc = reqTire === 'winter'
+        ? L(`${wrongCount} авто на летней резине`, `${wrongCount} cars need winter tires`)
+        : L(`${wrongCount} авто на зимней резине`, `${wrongCount} cars need summer tires`);
       tireHtml = `
         <div class="tire-alert-pill warn">
-          <span>${svgIcon('tire', 13)} <strong>${L(`${wrongCount} авто · ${reqLabel}`, `${wrongCount} · ${reqLabel}`)}</strong></span>
-          <button class="btn emerald eco-pill-btn" data-action="swap-all-tires">${L('Переобуть', 'Swap')}</button>
-          <button class="eco-close-btn" data-action="snooze-tire-warning" aria-label="${L('Отложить', 'Snooze')}">×</button>
+          <span class="eco-pill-title">${svgIcon('tire', 14)} <strong>${currentDesc}</strong></span>
+          <div class="tire-alert-actions">
+            <button type="button" class="btn emerald eco-pill-btn" data-action="swap-all-tires">${L('Переобуть', 'Swap')}</button>
+            <button type="button" class="eco-close-btn" data-action="snooze-tire-warning" aria-label="${L('Отложить', 'Snooze')}">×</button>
+          </div>
         </div>
       `;
     } else if (slot === 'tire_soon') {
       const nextS = getCurrentSeasonConfig((state.gameTime.seasonIndex + 1) % 4);
       tireHtml = `
         <div class="tire-alert-pill info">
-          <span>${svgIcon('tire', 13)} <strong>${L(`${nextS.ru} · ${Math.ceil(hrsLeft)}ч`, `${nextS.en} · ${Math.ceil(hrsLeft)}h`)}</strong></span>
-          <button class="btn ghost eco-pill-btn" data-action="open-hub" data-hub="supply" data-sub="warehouse">${L('Склад', 'Depot')}</button>
-          <button class="eco-close-btn" data-action="dismiss-tire-soon" aria-label="${L('Закрыть', 'Close')}">×</button>
+          <span class="eco-pill-title">${svgIcon('tire', 14)} <strong>${L(`${nextS.ru} через ${Math.ceil(hrsLeft)} ч`, `${nextS.en} in ${Math.ceil(hrsLeft)}h`)}</strong></span>
+          <div class="tire-alert-actions">
+            <button type="button" class="btn ghost eco-pill-btn" data-action="open-hub" data-hub="supply" data-sub="warehouse">${L('Склад', 'Depot')}</button>
+            <button type="button" class="eco-close-btn" data-action="dismiss-tire-soon" aria-label="${L('Закрыть', 'Close')}">×</button>
+          </div>
         </div>
       `;
     } else if (slot === 'bg_city_alert') {
@@ -787,9 +881,11 @@ export function renderTopNotifications() {
         const shortName = cityCfg ? L(cityCfg.shortRu || cityCfg.ru, cityCfg.shortEn || cityCfg.en) : topAlert.name;
         tireHtml = `
           <div class="tire-alert-pill warn">
-            <span>${topAlert.emoji} <strong>${escapeHtml(shortName)} · ${topAlert.efficiencyPct}%</strong></span>
-            <button class="btn amber eco-pill-btn" data-action="switch-city" data-city-id="${topAlert.cityId}">${L('Перейти', 'Open')}</button>
-            <button class="eco-close-btn" data-action="snooze-bg-city-alert" aria-label="${L('Отложить', 'Snooze')}">×</button>
+            <span class="eco-pill-title">${svgIcon('alert', 14)} <strong>${escapeHtml(shortName)} · ${topAlert.efficiencyPct}% ${L('загрузки', 'load')}</strong></span>
+            <div class="tire-alert-actions">
+              <button type="button" class="btn amber eco-pill-btn" data-action="switch-city" data-city-id="${topAlert.cityId}">${L('Перейти', 'Open')}</button>
+              <button type="button" class="eco-close-btn" data-action="snooze-bg-city-alert" aria-label="${L('Отложить', 'Snooze')}">×</button>
+            </div>
           </div>
         `;
       }
@@ -797,52 +893,98 @@ export function renderTopNotifications() {
     setHtmlIfChanged(tireWarnEl, 'tireWarn', tireHtml);
   }
 
-  // 3. Срочный инцидент директора
+  // 3. Срочный инцидент директора (обновляем только таймер и полоску, не пересоздаём кнопки)
   const incEl = document.getElementById('incident-alert-banner');
   if (incEl) {
     const inc = slot === 'incident' ? state.director?.activeIncident : null;
-    let incHtml = '';
-    if (inc) {
+    if (!inc) {
+      if (lastIncidentKey !== '') {
+        lastIncidentKey = '';
+        lastIncidentSec = -1;
+        lastIncidentPct = -1;
+        incEl.innerHTML = '';
+      }
+    } else {
       const pct = Math.max(0, Math.min(100, Math.round((inc.remainingSec / Math.max(1, inc.totalSec)) * 100)));
-      const btns = (Array.isArray(inc.choices) ? inc.choices : [])
-        .map((c, idx) => `<button class="btn ${idx === 0 ? 'amber' : 'ghost'}" style="flex:1" data-action="resolve-incident" data-idx="${idx}">${escapeHtml(L(c.ru, c.en))}</button>`)
-        .join('');
-      incHtml = `
-        <div class="raise-alert-card incident">
-          <div class="raise-alert-top">
-            <strong>${svgIcon('alert', 14)} ${escapeHtml(L(inc.ru, inc.en))} · ${state.director.ignoredCount}/${CONFIG.DIRECTOR.MAX_IGNORED_BEFORE_FREEZE}</strong>
-            <span class="pill bad">${Math.ceil(inc.remainingSec)}${L('с', 's')}</span>
+      const remSec = Math.max(0, Math.ceil(inc.remainingSec));
+      const key = `${inc.id || inc.ru}_${state.director.ignoredCount}_${getLang()}`;
+      if (key === lastIncidentKey) {
+        if (remSec !== lastIncidentSec) {
+          lastIncidentSec = remSec;
+          const secEl = incEl.querySelector('.eco-timer-sec');
+          if (secEl) secEl.textContent = `${remSec}${L('с', 's')}`;
+        }
+        if (pct !== lastIncidentPct) {
+          lastIncidentPct = pct;
+          const barEl = incEl.querySelector('.stat-bar-fill');
+          if (barEl) barEl.style.width = `${pct}%`;
+        }
+      } else {
+        lastIncidentKey = key;
+        lastIncidentSec = remSec;
+        lastIncidentPct = pct;
+        const btns = (Array.isArray(inc.choices) ? inc.choices : [])
+          .map((c, idx) => `<button type="button" class="btn ${idx === 0 ? 'amber' : 'ghost'} eco-pill-btn" style="flex:1" data-action="resolve-incident" data-idx="${idx}">${escapeHtml(L(c.ru, c.en))}</button>`)
+          .join('');
+        incEl.innerHTML = `
+          <div class="raise-alert-card incident">
+            <div class="raise-alert-top">
+              <strong>${svgIcon('alert', 14)} ${escapeHtml(L(inc.ru, inc.en))} · ${state.director.ignoredCount}/${CONFIG.DIRECTOR.MAX_IGNORED_BEFORE_FREEZE}</strong>
+              <span class="pill bad eco-timer-sec">${remSec}${L('с', 's')}</span>
+            </div>
+            <div class="stat-bar-track"><div class="stat-bar-fill warn" style="width:${pct}%"></div></div>
+            <div class="btn-row">${btns}</div>
           </div>
-          <div class="stat-bar-track"><div class="stat-bar-fill warn" style="width:${pct}%"></div></div>
-          <div class="btn-row">${btns}</div>
-        </div>
-      `;
+        `;
+      }
     }
-    setHtmlIfChanged(incEl, 'incident', incHtml);
   }
 
-  // 4. Требование повышения зарплаты
+  // 4. Требование повышения зарплаты (обновляем только таймер и полоску)
   const raiseEl = document.getElementById('raise-alert-banner');
   if (raiseEl) {
     const demand = slot === 'raise' ? (state.raiseDemands || [])[0] : null;
-    let raiseHtml = '';
-    if (demand) {
+    if (!demand) {
+      if (lastRaiseKey !== '') {
+        lastRaiseKey = '';
+        lastRaiseSec = -1;
+        lastRaisePct = -1;
+        raiseEl.innerHTML = '';
+      }
+    } else {
       const pct = Math.max(0, Math.min(100, Math.round((demand.remainingSec / Math.max(1, demand.totalSec)) * 100)));
-      raiseHtml = `
-        <div class="raise-alert-card">
-          <div class="raise-alert-top">
-            <strong>${svgIcon('alert', 14)} ${escapeHtml(demand.name)} · +${demand.raisePct}%</strong>
-            <span class="pill bad">${Math.ceil(demand.remainingSec)}${L('с', 's')}</span>
+      const remSec = Math.max(0, Math.ceil(demand.remainingSec));
+      const key = `${demand.id}_${getLang()}`;
+      if (key === lastRaiseKey) {
+        if (remSec !== lastRaiseSec) {
+          lastRaiseSec = remSec;
+          const secEl = raiseEl.querySelector('.eco-timer-sec');
+          if (secEl) secEl.textContent = `${remSec}${L('с', 's')}`;
+        }
+        if (pct !== lastRaisePct) {
+          lastRaisePct = pct;
+          const barEl = raiseEl.querySelector('.stat-bar-fill');
+          if (barEl) barEl.style.width = `${pct}%`;
+        }
+      } else {
+        lastRaiseKey = key;
+        lastRaiseSec = remSec;
+        lastRaisePct = pct;
+        raiseEl.innerHTML = `
+          <div class="raise-alert-card">
+            <div class="raise-alert-top">
+              <strong>${svgIcon('alert', 14)} ${escapeHtml(demand.name)} · +${demand.raisePct}%</strong>
+              <span class="pill bad eco-timer-sec">${remSec}${L('с', 's')}</span>
+            </div>
+            <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
+            <div class="btn-row">
+              <button type="button" class="btn emerald eco-pill-btn" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить', 'Approve')}</button>
+              <button type="button" class="btn danger eco-pill-btn" data-action="reject-raise" data-id="${demand.id}">${L('Отказать', 'Decline')}</button>
+            </div>
           </div>
-          <div class="stat-bar-track"><div class="stat-bar-fill bad" style="width:${pct}%"></div></div>
-          <div class="btn-row">
-            <button class="btn emerald" style="flex:1" data-action="accept-raise" data-id="${demand.id}">${L('Повысить', 'Approve')}</button>
-            <button class="btn danger" data-action="reject-raise" data-id="${demand.id}">${L('Отказать', 'Decline')}</button>
-          </div>
-        </div>
-      `;
+        `;
+      }
     }
-    setHtmlIfChanged(raiseEl, 'raise', raiseHtml);
   }
 }
 
@@ -1563,8 +1705,10 @@ export function renderDailyRewardsOverlay() {
   if (!st.runtime.dailyRewardsOpen) {
     el.style.display = 'none';
     el.innerHTML = '';
+    syncModalBodyClass();
     return;
   }
+  syncModalBodyClass();
   const dr = getDailyRewardsStatus();
   const cardsHtml = dr.days.map((d) => {
     const cls = [
@@ -1646,8 +1790,10 @@ export function renderLuckySpinOverlay() {
   if (!st.runtime.luckySpinOpen) {
     el.style.display = 'none';
     el.innerHTML = '';
+    syncModalBodyClass();
     return;
   }
+  syncModalBodyClass();
   const ls = getLuckySpinStatus();
   const isSpinning = Boolean(st.runtime.luckySpinSpinning);
   if (isSpinning && document.getElementById('lucky-wheel-rotator')) {
@@ -2135,9 +2281,9 @@ export function renderHudAll() {
     }
     if (clockSlot) {
       setHtmlIfChanged(clockSlot, 'pod_clock', `
-        <span class="meter-clock-top">
-          ${seasonSvg(season.id, 13)}
-          <span>${L('Д.', 'D.')}${state.gameTime.day} ${formatClock(state.gameTime.minuteOfDay)}</span>
+        <span class="meter-clock-top" title="${L('День', 'Day')} ${state.gameTime.day} · ${L(season.ru, season.en)}">
+          ${seasonSvg(season.id, 14)}
+          <span>${formatClock(state.gameTime.minuteOfDay)}</span>
         </span>
       `);
     }
@@ -2168,6 +2314,7 @@ export function renderHudAll() {
           </button>
           ${menuOpen ? `
             <div class="hud-menu-popover" role="menu">
+              <div class="hud-pop-day-row">${seasonSvg(season.id, 13)} <span>${L(`День ${state.gameTime.day}`, `Day ${state.gameTime.day}`)} · ${L(season.ru, season.en)} ${formatClock(state.gameTime.minuteOfDay)}</span></div>
               <div class="hud-pop-rating-row">${svgIcon('star', 13)} <span>${L('Рейтинг парка:', 'Park Rating:')}</span> <b>${state.parkRating.toFixed(2)}</b></div>
               <button class="hud-pop-item" data-action="pause-sim">${svgIcon(paused ? 'play' : 'pause', 14)} <span>${paused ? L('Продолжить', 'Resume') : L('Пауза', 'Pause')}</span></button>
               <button class="hud-pop-item" data-action="toggle-mute">${svgIcon(soundOn ? 'volume' : 'mute', 14)} <span>${soundOn ? L('Звук: ВКЛ', 'Sound: ON') : L('Звук: ВЫКЛ', 'Sound: OFF')}</span></button>
@@ -2276,8 +2423,8 @@ export function renderHudAll() {
       popoverHtml = `
         <div class="orders-popover shift-tasks-popover" role="region" aria-label="${L('Задачи смены', 'Shift Tasks')}">
           <div class="card-top">
-            <strong>⚡ ${L('Задачи смены', 'Shift Tasks')} (${sTasks.doneCount}/${sTasks.totalCount})</strong>
-            <button class="eco-close-btn" data-action="toggle-session-tasks" aria-label="${L('Закрыть', 'Close')}">×</button>
+            <strong>⚡ ${L(`Задачи смены (День ${state.gameTime.day})`, `Shift Tasks (Day ${state.gameTime.day})`)} · ${sTasks.doneCount}/${sTasks.totalCount}</strong>
+            <button type="button" class="eco-close-btn" data-action="toggle-session-tasks" aria-label="${L('Закрыть', 'Close')}">×</button>
           </div>
           ${taskRows}
           ${sTasks.allDone && !sTasks.claimed ? `<button class="btn amber full" data-action="claim-session-tasks">🎁 ${L('Забрать: 2× (2м) + Спин', 'Claim: 2× (2m) + Spin')}</button>` : ''}
@@ -3095,54 +3242,69 @@ function buildGarageHubView() {
       `
       : '';
 
-    const cards = state.cars
-      .map((car) => {
-        const cls = getCarClassConfig(car.class);
-        const drv = getDriverAssignedToCar(car.id, true);
-        const ev = isElectricCar(car);
-        const heli = isHelicopter(car);
-        const sell = canSellCar(car.id);
-        const wrongTire = !heli && car.tires?.type !== reqTire;
-        const statusHtml = getCarStatusBadgeHtml(car);
-        return `
-          <div class="game-card ${car.isBroken || wrongTire ? 'broken' : ''}">
-            ${previewImg(getCarPreviewPath(car), getCarDisplayName(car))}
-            <div class="card-top" style="margin-top:6px;">
-              <div>
-                <div class="card-title-row">
-                  <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
-                  <span>${escapeHtml(getCarDisplayName(car))}</span>
+    const needsServiceCount = state.cars.filter((c) => carMatchesClassFilter(c.class, 'needs_service', c)).length;
+    const fleetFilterBarHtml = buildClassFilterBarHtml(
+      fleetClassFilter,
+      state.cars.map((c) => c.class),
+      'fleet-class-filter',
+      { showNeedsService: true, needsCount: needsServiceCount }
+    );
+    const filteredCars = state.cars.filter((c) => carMatchesClassFilter(c.class, fleetClassFilter, c));
+    const cards = filteredCars.length
+      ? filteredCars
+          .map((car) => {
+            const cls = getCarClassConfig(car.class);
+            const drv = getDriverAssignedToCar(car.id, true);
+            const ev = isElectricCar(car);
+            const heli = isHelicopter(car);
+            const sell = canSellCar(car.id);
+            const wrongTire = !heli && car.tires?.type !== reqTire;
+            const statusHtml = getCarStatusBadgeHtml(car);
+            const bonusBadge = getCarClassBonusBadge(car.class);
+            return `
+              <div class="game-card car-compact-card ${car.isBroken || wrongTire ? 'broken' : ''}">
+                <div class="car-compact-head">
+                  ${previewImg(getCarPreviewPath(car), getCarDisplayName(car), 'preview-thumb--car-compact')}
+                  <div class="car-compact-meta">
+                    <div class="card-top" style="gap:6px;align-items:flex-start;">
+                      <div class="card-title-row" style="min-width:0;">
+                        <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
+                        <span class="car-compact-name">${escapeHtml(getCarDisplayName(car))}</span>
+                      </div>
+                      ${statusHtml}
+                    </div>
+                    ${chipsHtml([
+                      { text: getCarSeatsAndBodyLabel(car) },
+                      bonusBadge,
+                      { text: `👤 ${drv ? drv.name : (heli ? L('Без пилота', 'No pilot') : L('Без вод.', 'Empty'))}` },
+                      { text: `🛣️ ${formatNumber(car.mileage)} ${L('км', 'km')}` },
+                      heli ? { cls: 'good', text: `🛫 ${L('Площадка H', 'Helipad')}` } : { cls: wrongTire ? 'bad' : 'good', text: `🛞 ${getTireName(car.tires.type)} ${Math.round(car.tires.condition)}%` }
+                    ])}
+                  </div>
                 </div>
-                ${chipsHtml([
-                  { text: `👤 ${drv ? drv.name : (heli ? L('Без пилота', 'No pilot') : L('Без вод.', 'Empty'))}` },
-                  { text: `🛣️ ${formatNumber(car.mileage)} ${L('км', 'km')}` },
-                  heli ? { cls: 'good', text: `🛫 ${L('Площадка H', 'Helipad')}` } : { cls: wrongTire ? 'bad' : 'good', text: `🛞 ${getTireName(car.tires.type)} ${Math.round(car.tires.condition)}%` }
-                ])}
+                ${barHtml(car.fuel, condClass(car.fuel), ev ? L('Батарея EV', 'EV Battery') : heli ? L('Авиатопливо', 'Aviation Fuel') : L('Топливо', 'Fuel Tank'), `${Math.round(car.fuel)}%`)}
+                ${barHtml(car.cleanliness, condClass(car.cleanliness), heli ? L('Фюзеляж', 'Airframe') : L('Чистота кузова', 'Cleanliness'), `${Math.round(car.cleanliness)}%`)}
+                ${barHtml(car.condition, condClass(car.condition), L('Ресурс узлов', 'Condition'), `${car.condition}%`)}
+                ${
+                  isCarNeedsOrInWorkshop(car) && isRewardedAdSupported()
+                    ? `<button class="btn ad-hero-cta full" data-action="ad-instant-repair" data-car-id="${car.id}">${svgIcon('video', 14)} <span>${L('Пропустить СТО (Видео)', 'Skip Workshop (Ad)')}</span></button>`
+                    : ''
+                }
+                <div class="btn-row">
+                  <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="refuel">${svgIcon(ev ? 'bolt' : 'fuel', 14)} <span>${L('ТРК', 'Fuel')}</span></button>
+                  <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="wash">${svgIcon('droplet', 14)} <span>${L('Мойка', 'Wash')}</span></button>
+                  <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="maintenance">${svgIcon('wrench', 14)} <span>${car.isBroken ? L('Ремонт', 'Repair') : L('ТО', 'Service')}</span></button>
+                  ${heli ? '' : `<button class="btn amber" data-action="drive-this-car" data-car-id="${car.id}">${svgIcon('beacon', 14)} <span>${L('За руль', 'Drive')}</span></button>`}
+                </div>
+                <div class="btn-row">
+                  ${buildCarTireSwapButtonHtml(car, reqTire, tireStock)}
+                  <button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>
+                </div>
               </div>
-              ${statusHtml}
-            </div>
-            ${barHtml(car.fuel, condClass(car.fuel), ev ? L('Батарея EV', 'EV Battery') : heli ? L('Авиатопливо', 'Aviation Fuel') : L('Топливо', 'Fuel Tank'), `${Math.round(car.fuel)}%`)}
-            ${barHtml(car.cleanliness, condClass(car.cleanliness), heli ? L('Фюзеляж', 'Airframe') : L('Чистота кузова', 'Cleanliness'), `${Math.round(car.cleanliness)}%`)}
-            ${barHtml(car.condition, condClass(car.condition), L('Ресурс узлов', 'Condition'), `${car.condition}%`)}
-            ${
-              isCarNeedsOrInWorkshop(car) && isRewardedAdSupported()
-                ? `<button class="btn ad-hero-cta full" data-action="ad-instant-repair" data-car-id="${car.id}">${svgIcon('video', 14)} <span>${L('Пропустить СТО (Видео)', 'Skip Workshop (Ad)')}</span></button>`
-                : ''
-            }
-            <div class="btn-row">
-              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="refuel">${svgIcon(ev ? 'bolt' : 'fuel', 14)} <span>${L('ТРК', 'Fuel')}</span></button>
-              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="wash">${svgIcon('droplet', 14)} <span>${L('Мойка', 'Wash')}</span></button>
-              <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="maintenance">${svgIcon('wrench', 14)} <span>${car.isBroken ? L('Ремонт', 'Repair') : L('ТО', 'Service')}</span></button>
-              ${heli ? '' : `<button class="btn amber" data-action="drive-this-car" data-car-id="${car.id}">${svgIcon('beacon', 14)} <span>${L('За руль', 'Drive')}</span></button>`}
-            </div>
-            <div class="btn-row">
-              ${buildCarTireSwapButtonHtml(car, reqTire, tireStock)}
-              <button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
+            `;
+          })
+          .join('')
+      : `<div class="game-card"><div class="card-sub">${L('В этой категории пока нет машин.', 'No vehicles in this category yet.')}</div></div>`;
 
     const tuneAllCost = Math.round(state.cars.length * ((CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 4500 : 120));
     const tuneAllBannerHtml = state.cars.length >= 2
@@ -3150,7 +3312,7 @@ function buildGarageHubView() {
         <div class="game-card accent">
           <div class="card-top">
             <strong>🛠️ ${L('Обслужить весь парк', 'Tune All Fleet')} (${state.cars.length})</strong>
-            <div class="btn-row">
+            <div class="btn-row" style="flex-wrap:nowrap;flex-shrink:0;">
               <button class="btn amber" ${state.money >= tuneAllCost ? '' : 'disabled'} data-action="tune-all-cash" data-cost="${tuneAllCost}">${formatShortRubles(tuneAllCost)}</button>
               ${isRewardedAdSupported() ? `<button class="btn emerald" data-action="ad-tune-all">${svgIcon('video', 13)} <span>${L('Видео', 'Ad')}</span></button>` : ''}
             </div>
@@ -3159,7 +3321,7 @@ function buildGarageHubView() {
       `
       : '';
 
-    return { icon: 'taxi', title: L('Парк и Территория', 'Park & Fleet'), tabsHtml, bodyHtml: `<div class="cards-stack">${tuneAllBannerHtml}${tireBannerHtml}${cards}</div>` };
+    return { icon: 'taxi', title: L('Парк и Территория', 'Park & Fleet'), tabsHtml, bodyHtml: `<div class="cards-stack">${tuneAllBannerHtml}${fleetFilterBarHtml}${tireBannerHtml}${cards}</div>` };
   }
 
   if (sub === 'zones') {
@@ -3345,72 +3507,100 @@ function buildGarageHubView() {
     `
     : '';
 
-  const usedCards = state.usedCarMarket.offers
-    .map((o) => {
-      const check = canBuyUsedCar(o.id);
-      const loanCheck = o.class === 'economy' && loanAvailable ? canTakeStarterAutoLoan(o.id) : null;
-      const loanTotal = Math.round(o.price * (1 + (loanCfg.MARKUP_RATE ?? 0.15)));
-      const cls = getCarClassConfig(o.class);
-      const name = getLang() === 'en' ? o.nameEn : o.name;
-      const actionBtn = check.reasonCode === 'parking_full'
-        ? `<button class="btn ghost full" style="margin-top:6px;" data-action="open-hub" data-hub="garage" data-sub="zones">${escapeHtml(check.reason)}</button>`
-        : `<button class="btn full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-used-car" data-offer-id="${o.id}">${check.ok ? `🚕 ${formatRubles(o.price)}` : escapeHtml(check.reason)}</button>`;
-      return `
-        <div class="game-card ${o.class === 'economy' && loanAvailable ? 'accent' : ''}">
-          ${previewImg(getCarPreviewPath(o.modelKey, true), name)}
-          <div class="card-top" style="margin-top:6px;">
-            <div class="card-title-row"><span class="pill ${o.class}">${L(cls.ru, cls.en)}</span> <span>${escapeHtml(name)}</span></div>
-            <span class="price-tag">${formatShortRubles(o.price)}</span>
-          </div>
-          ${chipsHtml([{ text: `🔧 ${o.condition}%` }, { cls: 'good', text: `🏷️ −${o.discountPercent}%` }])}
-          ${actionBtn}
-          ${!check.ok && check.reasonCode !== 'parking_full' ? buildShortfallAdBtnHtml(o.price) : ''}
-          ${
-            loanCheck
-              ? `<button class="btn emerald full" style="margin-top:5px;" ${loanCheck.ok ? '' : 'disabled'} data-action="buy-used-car-loan" data-offer-id="${o.id}">
-                  ${loanCheck.ok ? `🏦 ${L('В кредит ($0)', 'Loan ($0)')} · ${formatShortRubles(loanTotal)}` : escapeHtml(loanCheck.reason)}
-                </button>`
-              : ''
-          }
-        </div>
-      `;
-    })
-    .join('');
+  const marketAllClasses = [
+    ...state.usedCarMarket.offers.map((o) => o.class),
+    ...CONFIG.CARS.CATALOG.map((item) => item.carClass)
+  ];
+  const marketFilterBarHtml = buildClassFilterBarHtml(marketClassFilter, marketAllClasses, 'market-class-filter');
+  const filteredUsed = state.usedCarMarket.offers.filter((o) => carMatchesClassFilter(o.class, marketClassFilter));
+  const usedCards = filteredUsed.length
+    ? filteredUsed
+        .map((o) => {
+          const check = canBuyUsedCar(o.id);
+          const loanCheck = o.class === 'economy' && loanAvailable ? canTakeStarterAutoLoan(o.id) : null;
+          const loanTotal = Math.round(o.price * (1 + (loanCfg.MARKUP_RATE ?? 0.15)));
+          const cls = getCarClassConfig(o.class);
+          const name = getLang() === 'en' ? o.nameEn : o.name;
+          const bonusBadge = getCarClassBonusBadge(o.class);
+          const actionBtn = check.reasonCode === 'parking_full'
+            ? `<button class="btn ghost full" style="margin-top:6px;" data-action="open-hub" data-hub="garage" data-sub="zones">${escapeHtml(check.reason)}</button>`
+            : `<button class="btn full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-used-car" data-offer-id="${o.id}">${check.ok ? `🚕 ${formatRubles(o.price)}` : escapeHtml(check.reason)}</button>`;
+          return `
+            <div class="game-card car-compact-card ${o.class === 'economy' && loanAvailable ? 'accent' : ''}">
+              <div class="car-compact-head">
+                ${previewImg(getCarPreviewPath(o.modelKey, true), name, 'preview-thumb--car-compact')}
+                <div class="car-compact-meta">
+                  <div class="card-top" style="gap:6px;align-items:flex-start;">
+                    <div class="card-title-row"><span class="pill ${o.class}">${L(cls.ru, cls.en)}</span> <span class="car-compact-name">${escapeHtml(name)}</span></div>
+                    <span class="price-tag">${formatShortRubles(o.price)}</span>
+                  </div>
+                  ${chipsHtml([{ text: getCarSeatsAndBodyLabel(o.modelKey) }, bonusBadge, { text: `🔧 ${o.condition}%` }, { cls: 'good', text: `🏷️ −${o.discountPercent}%` }])}
+                </div>
+              </div>
+              <div class="card-bottom-actions">
+                ${actionBtn}
+                ${!check.ok && check.reasonCode !== 'parking_full' ? buildShortfallAdBtnHtml(o.price) : ''}
+                ${
+                  loanCheck
+                    ? `<button class="btn emerald full" style="margin-top:5px;" ${loanCheck.ok ? '' : 'disabled'} data-action="buy-used-car-loan" data-offer-id="${o.id}">
+                        ${loanCheck.ok ? `🏦 ${L('В кредит ($0)', 'Loan ($0)')} · ${formatShortRubles(loanTotal)}` : escapeHtml(loanCheck.reason)}
+                      </button>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join('')
+    : `<div class="game-card"><div class="card-sub">${L('Нет предложений этого класса на вторичном рынке.', 'No used listings in this class.')}</div></div>`;
 
-  const newCards = CONFIG.CARS.CATALOG.map((item) => {
-    const check = canBuyNewCar(item.key);
-    const cls = getCarClassConfig(item.carClass);
-    const effPrice = getEffectiveNewCarPrice(item.price);
-    const upkeepScaled = Math.round(cls.dailyUpkeep * getCityPriceScale());
-    const actionBtn = check.reasonCode === 'parking_full'
-      ? `<button class="btn ghost full" style="margin-top:6px;" data-action="open-hub" data-hub="garage" data-sub="zones">${escapeHtml(check.reason)}</button>`
-      : `<button class="btn amber full ${check.ok ? 'affordable-pulse' : ''}" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-new-car" data-key="${item.key}">${check.ok ? `🛒 ${formatRubles(effPrice)}` : escapeHtml(check.reason)}</button>`;
-    return `
-      <div class="game-card accent">
-        ${previewImg(getCarPreviewPath(item.key, false), L(item.ru, item.en))}
-        <div class="card-top" style="margin-top:6px;">
-          <div class="card-title-row"><span class="pill ${item.carClass}">${L(cls.ru, cls.en)}</span> <span>${escapeHtml(L(item.ru, item.en))}</span></div>
-          <span class="price-tag">${formatShortRubles(effPrice)}</span>
-        </div>
-        ${chipsHtml([
-          { text: `🔧 ${formatShortRubles(upkeepScaled)}/${L('дн', 'd')}` }
-        ])}
-        ${actionBtn}
-        ${!check.ok && check.reasonCode !== 'parking_full' ? buildShortfallAdBtnHtml(effPrice) : ''}
-      </div>
-    `;
-  }).join('');
+  const filteredNew = CONFIG.CARS.CATALOG.filter((item) => carMatchesClassFilter(item.carClass, marketClassFilter));
+  const newCards = filteredNew.length
+    ? filteredNew.map((item) => {
+        const check = canBuyNewCar(item.key);
+        const cls = getCarClassConfig(item.carClass);
+        const effPrice = getEffectiveNewCarPrice(item.price);
+        const upkeepScaled = Math.round(cls.dailyUpkeep * getCityPriceScale());
+        const bonusBadge = getCarClassBonusBadge(item.carClass);
+        const actionBtn = check.reasonCode === 'parking_full'
+          ? `<button class="btn ghost full" style="margin-top:6px;" data-action="open-hub" data-hub="garage" data-sub="zones">${escapeHtml(check.reason)}</button>`
+          : `<button class="btn amber full ${check.ok ? 'affordable-pulse' : ''}" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-new-car" data-key="${item.key}">${check.ok ? `🛒 ${formatRubles(effPrice)}` : escapeHtml(check.reason)}</button>`;
+        return `
+          <div class="game-card car-compact-card accent">
+            <div class="car-compact-head">
+              ${previewImg(getCarPreviewPath(item.key, false), L(item.ru, item.en), 'preview-thumb--car-compact')}
+              <div class="car-compact-meta">
+                <div class="card-top" style="gap:6px;align-items:flex-start;">
+                  <div class="card-title-row"><span class="pill ${item.carClass}">${L(cls.ru, cls.en)}</span> <span class="car-compact-name">${escapeHtml(L(item.ru, item.en))}</span></div>
+                  <span class="price-tag">${formatShortRubles(effPrice)}</span>
+                </div>
+                ${chipsHtml([
+                  { text: getCarSeatsAndBodyLabel(item) },
+                  bonusBadge,
+                  { text: `🔧 ${formatShortRubles(upkeepScaled)}/${L('дн', 'd')}` }
+                ])}
+              </div>
+            </div>
+            <div class="card-bottom-actions">
+              ${actionBtn}
+              ${!check.ok && check.reasonCode !== 'parking_full' ? buildShortfallAdBtnHtml(effPrice) : ''}
+            </div>
+          </div>
+        `;
+      }).join('')
+    : `<div class="game-card"><div class="card-sub">${L('В салоне нет моделей этого класса.', 'No dealership models in this class.')}</div></div>`;
 
   return {
     icon: 'taxi',
     title: L('Автосалон', 'Dealership'),
     tabsHtml,
     bodyHtml: `
+      ${marketFilterBarHtml}
       ${loanPromoHtml}
       <strong>🚕 ${L('С пробегом', 'Used Market')}</strong>
-      <div class="cards-grid-2">${usedCards}</div>
+      <div class="cards-stack">${usedCards}</div>
       <strong>✨ ${L('Новые авто и EV', 'New Cars & EVs')}</strong>
-      <div class="cards-grid-2">${newCards}</div>
+      <div class="cards-stack">${newCards}</div>
     `
   };
 }
@@ -4096,26 +4286,38 @@ function buildEmpireHubView() {
     const netCars = getTotalNetworkCarsCount();
     const nextCfg = CONFIG.CITIES.find((c) => !state.parks?.[c.id]) || null;
 
-    const unlockedCards = CONFIG.CITIES
-      .filter((c) => Boolean(state.parks?.[c.id]))
+    const allCitiesCards = CONFIG.CITIES
       .map((c) => {
-        const p = state.parks[c.id];
+        const p = state.parks?.[c.id] || null;
         const isActive = c.id === state.activeCityId;
-        const ownLots = Object.entries(p.buildSlots || {}).filter(([id, s]) => getCityLotIds(c).includes(id) && s?.owned).length;
+        const isUnlocked = Boolean(p);
+        const lotIds = getCityLotIds(c);
+        const ownLots = p ? Object.entries(p.buildSlots || {}).filter(([id, s]) => lotIds.includes(id) && s?.owned).length : 0;
+        const title = p ? p.name : L(c.ru, c.en);
+        const badgeText = isActive ? L('ЗДЕСЬ', 'ACTIVE') : isUnlocked ? L('ОТКРЫТ', 'OPEN') : L('ЗАКРЫТ', 'LOCKED');
+        const badgeCls = isActive ? 'good' : isUnlocked ? 'comfort' : 'warn';
+        const btnHtml = isUnlocked
+          ? `<button class="btn ${isActive ? 'ghost' : 'amber'} full network-city-btn" ${isActive ? 'disabled' : ''} data-action="switch-city" data-city-id="${c.id}">
+              ${isActive ? L('Вы здесь', 'Viewing') : L('В 3D-вид', 'Switch')}
+            </button>`
+          : `<button class="btn amber full network-city-btn" data-action="select-network-city" data-city-id="${c.id}">
+              ${L(`Открыть (${formatShortRubles(c.unlockCost)})`, `Unlock (${formatShortRubles(c.unlockCost)})`)}
+            </button>`;
         return `
-          <div class="game-card ${isActive ? 'accent' : ''}">
-            <div class="card-top">
-              <div class="card-title-row"><span>${c.emoji || '📍'} <b>${escapeHtml(p.name)}</b></span></div>
-              <span class="pill ${isActive ? 'good' : 'comfort'}">${isActive ? L('3D-ВИД', 'ACTIVE') : L('АКТИВЕН', 'LIVE')}</span>
+          <div class="game-card network-city-card ${isActive ? 'accent' : isUnlocked ? '' : 'locked-city-card'}">
+            <div class="preview-thumb preview-thumb--network-city">
+              <img src="${getCityPreviewSrc(c.id)}" alt="${escapeHtml(title)}" decoding="async" />
+            </div>
+            <div class="card-top network-city-head">
+              <div class="card-title-row network-city-title"><b>${escapeHtml(title)}</b></div>
+              <span class="pill ${badgeCls}">${badgeText}</span>
             </div>
             ${chipsHtml([
-              { cls: 'good', text: `💰 ×${c.fareScale.toFixed(1)}` },
-              { text: `🚕 ${(p.cars || []).length}` },
-              { text: `🏗️ ${ownLots}/${getCityLotIds(c).length}` }
+              { cls: 'good', text: `×${c.fareScale.toFixed(1)}` },
+              isUnlocked ? { text: `${L('Авто', 'Cars')}: ${(p.cars || []).length}` } : { text: L('Не открыт', 'Locked') },
+              isUnlocked ? { text: `${L('Уч.', 'Lots')}: ${ownLots}/${lotIds.length}` } : null
             ])}
-            <button class="btn ${isActive ? 'ghost' : 'amber'} full" style="margin-top:6px;" ${isActive ? 'disabled' : ''} data-action="switch-city" data-city-id="${c.id}">
-              ${isActive ? L('📍 Вы здесь', '📍 Viewing') : L('🚀 В 3D-вид', '🚀 Switch')}
-            </button>
+            ${btnHtml}
           </div>
         `;
       }).join('');
@@ -4127,28 +4329,28 @@ function buildEmpireHubView() {
       bodyHtml: `
         <div class="game-card accent">
           <div class="card-top">
-            <strong>🗺️ ${L('Карта штата', 'State Map')}</strong>
+            <strong>${svgIcon('map', 14)} ${L('Карта штата', 'State Map')}</strong>
             <span class="pill good">${net.unlockedCount}/${net.totalCities}</span>
           </div>
           ${chipsHtml([
-            { cls: 'good', text: `📈 +${Math.round(net.revenueBonus * 100)}% ${L('синергия', 'synergy')}` },
-            { text: `🚕 ${netCars} ${L('в сети', 'in net')}` },
-            nextCfg ? { cls: 'amber', text: `${L('Далее:', 'Next:')} ${nextCfg.emoji} ${L(nextCfg.shortRu, nextCfg.shortEn)} (${formatShortRubles(nextCfg.unlockCost)})` } : { cls: 'good', text: `🏆 ${L('Все 6 городов открыты!', 'All 6 Cities Open!')}` }
+            { cls: 'good', text: `+${Math.round(net.revenueBonus * 100)}% ${L('синергия', 'synergy')}` },
+            { text: `${netCars} ${L('в сети', 'in net')}` },
+            nextCfg ? { cls: 'amber', text: `${L('Далее:', 'Next:')} ${L(nextCfg.shortRu, nextCfg.shortEn)} (${formatShortRubles(nextCfg.unlockCost)})` } : { cls: 'good', text: L('Все 6 городов открыты', 'All 6 Cities Open') }
           ])}
           <button class="btn amber full" style="margin-top:8px;" data-action="open-state-map">
             ${svgIcon('map', 15)} <span>${L('Открыть большую карту штата', 'Open State Map')}</span>
           </button>
         </div>
 
-        <div class="cards-grid-2">${unlockedCards}</div>
+        <div class="cards-grid-2 network-cities-grid">${allCitiesCards}</div>
 
         <div class="game-card">
           <div class="card-top">
-            <strong>👑 ${L('Престиж франшизы', 'Prestige')}</strong>
+            <strong>${svgIcon('trophy', 14)} ${L('Престиж франшизы', 'Prestige')}</strong>
             <span class="pill warn">+${prestige.currentBonusPercent}%</span>
           </div>
           <div class="card-sub">${formatRubles(prestige.valuation)} / ${formatRubles(prestige.minValuation)}</div>
-          <button class="btn amber full" style="margin-top:6px;" ${prestige.canPrestige ? '' : 'disabled'} data-action="do-prestige">${L('🔄 Совершить Престиж', '🔄 Execute Prestige')}</button>
+          <button class="btn amber full" style="margin-top:6px;" ${prestige.canPrestige ? '' : 'disabled'} data-action="do-prestige">${L('Совершить Престиж', 'Execute Prestige')}</button>
         </div>
       `
     };
@@ -4464,6 +4666,7 @@ export function renderSideConsole() {
     lastConsoleBodyHtml = '';
     unmountDriverCarPreview();
     panel.classList.remove('open');
+    syncModalBodyClass();
     return;
   }
 
@@ -4483,13 +4686,18 @@ export function renderSideConsole() {
   }
 
   const sub = runtime.modalSubTab[hubId] || runtime.selectedCarId || runtime.selectedBuildingId || runtime.selectedSlotId || runtime.selectedSectorId || '';
-  const extraKey = hubId === 'staff' ? `:${runtime.driverDetailId || ''}:${driverFilter}:${openPostDetailRoleId || ''}` : '';
+  const extraKey = hubId === 'staff'
+    ? `:${runtime.driverDetailId || ''}:${driverFilter}:${openPostDetailRoleId || ''}`
+    : hubId === 'garage'
+      ? `:${sub === 'fleet' ? fleetClassFilter : marketClassFilter}`
+      : '';
   const nextKey = `${hubId}:${sub}${extraKey}`;
   const headHtml = `<h2>${svgIcon(view.icon, 18)} <span>${escapeHtml(view.title)}</span></h2><button class="icon-ctrl-btn" data-action="close-console" aria-label="${L('Свернуть консоль', 'Close Console')}">${svgIcon('close', 16)}</button>`;
   const tabsHtml = view.tabsHtml || '';
   const bodyHtml = view.bodyHtml || '';
 
   panel.classList.add('open');
+  syncModalBodyClass();
 
   let headEl = panel.querySelector('.console-head');
   let tabsSlot = panel.querySelector('.console-tabs-slot');
@@ -4823,6 +5031,9 @@ function setupUiEvents() {
     }
     const el = e.target.closest('[data-action]');
     if (!el) return;
+    if (el.closest('#economy-event-banner, #tire-warning-banner, #incident-alert-banner, #raise-alert-banner')) {
+      e.stopPropagation();
+    }
     const action = el.getAttribute('data-action');
 
     switch (action) {
@@ -5114,6 +5325,18 @@ function setupUiEvents() {
       case 'driver-filter': {
         playSfx('click');
         driverFilter = el.getAttribute('data-filter') || 'all';
+        consoleDirty = true;
+        break;
+      }
+      case 'fleet-class-filter': {
+        playSfx('click');
+        fleetClassFilter = el.getAttribute('data-filter') || 'all';
+        consoleDirty = true;
+        break;
+      }
+      case 'market-class-filter': {
+        playSfx('click');
+        marketClassFilter = el.getAttribute('data-filter') || 'all';
         consoleDirty = true;
         break;
       }
@@ -5724,6 +5947,9 @@ function setupUiEvents() {
       }
       case 'select-network-city': {
         getState().runtime.selectedNetworkCityId = el.getAttribute('data-city-id');
+        if (!getState().runtime.stateMapOpen) {
+          setStateMapOpen(true);
+        }
         playSfx('click');
         renderStateMapOverlay();
         consoleDirty = true;

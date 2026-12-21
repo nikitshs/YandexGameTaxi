@@ -290,18 +290,18 @@ window.__BAKE_ALL_PREVIEWS = () => {
     const builtNew = item.carClass === 'heli'
       ? createDetailedHelicopterMesh(carNew, paint)
       : createDetailedCarMesh(carNew, paint, true);
-    out[`cars/${item.key}.webp`] = fitAndRender(builtNew.group, 256, 160, 2.48, 0.34, 1.12, collectCarExcludes(builtNew));
+    out[`cars/${item.key}.webp`] = fitAndRender(builtNew.group, 256, 160, 2.48, 0.34, 0.96, collectCarExcludes(builtNew));
 
     if (item.carClass !== 'heli') {
       const carUsed = { modelKey: item.key, class: item.carClass, condition: 42, cleanliness: 36, isUsed: true, isBroken: false, mileage: 145000 };
       const builtUsed = createDetailedCarMesh(carUsed, paint, true);
-      out[`cars/${item.key}_used.webp`] = fitAndRender(builtUsed.group, 256, 160, 2.48, 0.34, 1.12, collectCarExcludes(builtUsed));
+      out[`cars/${item.key}_used.webp`] = fitAndRender(builtUsed.group, 256, 160, 2.48, 0.34, 0.96, collectCarExcludes(builtUsed));
     }
   }
 
   // Trophy CyberCab highlight
   const builtCyber = createDetailedCarMesh({ modelKey: 'ev_cybercab', class: 'electro', condition: 100, cleanliness: 100, isUsed: false }, '#10b981', true);
-  out['misc/cybercab_trophy.webp'] = fitAndRender(builtCyber.group, 256, 160, 2.52, 0.30, 1.08, collectCarExcludes(builtCyber));
+  out['misc/cybercab_trophy.webp'] = fitAndRender(builtCyber.group, 256, 160, 2.52, 0.30, 0.94, collectCarExcludes(builtCyber));
 
   // Order class thumbnails (128x128)
   for (const [cls, modelKey] of [['economy', 'econ_crown_cab'], ['comfort', 'comf_camry'], ['business', 'biz_merc_e'], ['electro', 'ev_tesla_3'], ['heli', 'heli_skybell']]) {
@@ -377,7 +377,7 @@ window.__BAKE_ALL_PREVIEWS = () => {
     }
   }
   for (const city of cityMap.values()) {
-    out[`cities/${city.id}.webp`] = fitAndRender(makeCityDiorama(city), 256, 160, 0.62, 0.52, 1.22);
+    out[`cities/${city.id}.webp`] = fitAndRender(makeCityDiorama(city), 256, 160, 0.62, 0.52, 1.04);
   }
 
   return out;

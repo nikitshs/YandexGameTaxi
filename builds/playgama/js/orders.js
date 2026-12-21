@@ -817,11 +817,16 @@ function finalizeTrip(trip) {
     distanceKm: trip.order.distanceKm,
     winterOnWinterTires: season.id === 'winter' && !isHelicopter(car) && car.tires.type === 'winter'
   });
-  if (!isBackgroundSim() && state.runtime?.sessionTasks) {
-    state.runtime.sessionTasks.trips = (state.runtime.sessionTasks.trips || 0) + 1;
-    if (car.cleanliness >= 60) {
-      state.runtime.sessionTasks.cleanRides = (state.runtime.sessionTasks.cleanRides || 0) + 1;
+  if (!isBackgroundSim() && state.runtime) {
+    if (!state.runtime.sessionTasks || typeof state.runtime.sessionTasks !== 'object') {
+      state.runtime.sessionTasks = { trips: 0, events: 0, cleanRides: 0, greenWave: false, claimed: false };
     }
+    state.runtime.sessionTasks.trips = (Number(state.runtime.sessionTasks.trips) || 0) + 1;
+    // Count clean ride if trip finished with no breakdown/accident and acceptable cleanliness (>= 60%)
+    if (!trip.brokeDown && car.cleanliness >= 60) {
+      state.runtime.sessionTasks.cleanRides = (Number(state.runtime.sessionTasks.cleanRides) || 0) + 1;
+    }
+    emitEvent('session_tasks_changed', state.runtime.sessionTasks);
   }
 
   checkAllAchievements();

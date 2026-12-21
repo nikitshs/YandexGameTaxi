@@ -155,6 +155,17 @@ export function tickStreetEvents(dtSec) {
   }
 }
 
+function recordSessionTaskEvent(isGreenWave = false) {
+  const st = getState();
+  if (!st.runtime) return;
+  if (!st.runtime.sessionTasks || typeof st.runtime.sessionTasks !== 'object') {
+    st.runtime.sessionTasks = { trips: 0, events: 0, cleanRides: 0, greenWave: false, claimed: false };
+  }
+  st.runtime.sessionTasks.events = (Number(st.runtime.sessionTasks.events) || 0) + 1;
+  if (isGreenWave) st.runtime.sessionTasks.greenWave = true;
+  emitEvent('session_tasks_changed', st.runtime.sessionTasks);
+}
+
 export async function claimCashVanReward() {
   if (!activeCashVan) return { ok: false, reason: L('Инкассатор уже уехал!', 'Cash Van already left!') };
   if (!isRewardedAdSupported()) return { ok: false, reason: L('Реклама недоступна', 'Ads unavailable') };
@@ -165,8 +176,7 @@ export async function claimCashVanReward() {
   activeCashVan = null;
   adjustMoney(amount, 'bonus', { reason: 'armored_cash_van' });
   bumpRushCombo();
-  const st = getState();
-  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
+  recordSessionTaskEvent(false);
   playSfx('cash');
   notifyHappyTime();
   pushFloatingFeedback({
@@ -189,8 +199,7 @@ export async function claimSkyBlimpReward() {
   const baseTime = Math.max(now, getState().adBoosts.untilTimestamp || 0);
   setAdRevenueBoost(baseTime + (CONFIG.PROGRESSION.REWARDED_AD.REVENUE_BOOST_DURATION_MS || 300000));
   bumpRushCombo();
-  const st = getState();
-  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
+  recordSessionTaskEvent(false);
   playSfx('fanfare');
   notifyHappyTime();
   pushFloatingFeedback({
@@ -211,10 +220,7 @@ export function claimStreetMicroSpot(screenPos = null) {
     const st = getState();
     st.runtime.greenWaveUntilMs = Date.now() + 20000;
     bumpRushCombo();
-    if (st.runtime?.sessionTasks) {
-      st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
-      st.runtime.sessionTasks.greenWave = true;
-    }
+    recordSessionTaskEvent(true);
     playSfx('nitro');
     pushFloatingFeedback({
       text: L('ЗЕЛЁНАЯ ВОЛНА! +45% к скорости (20 с)!', 'GREEN WAVE! +45% Fleet Speed (20s)!'),
@@ -231,8 +237,7 @@ export function claimStreetMicroSpot(screenPos = null) {
   );
   adjustMoney(liveReward, 'bonus', { reason: `micro_${ev.kind}` });
   bumpRushCombo();
-  const st = getState();
-  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
+  recordSessionTaskEvent(false);
   playSfx('cash');
   pushFloatingFeedback({
     text: `${ev.kind === 'vip_hail' ? L('VIP-заказ', 'VIP Hail Bonus') : L('Найден кейс', 'Found Cash Case')}: +${formatRubles(liveReward)}!`,

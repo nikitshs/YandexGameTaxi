@@ -1717,9 +1717,9 @@ export const CONFIG = Object.freeze({
     OFFLINE_EFFICIENCY: 0.5,
     SHORTFALL_AD_MAX_RATIO: 0.45,
     SESSION_TASKS: Object.freeze([
-      { id: 'st_rides5', metric: 'session_trips', target: 5, ru: 'Dispatch 5 rides', en: 'Dispatch 5 rides' },
-      { id: 'st_wave', metric: 'session_events', target: 1, ru: 'Catch a street event', en: 'Catch a street event' },
-      { id: 'st_clean3', metric: 'session_clean_rides', target: 3, ru: '3 clean rides', en: '3 clean rides' }
+      { id: 'st_rides5', metric: 'trips', target: 5, ru: 'Dispatch 5 rides', en: 'Dispatch 5 rides' },
+      { id: 'st_wave', metric: 'events', target: 1, ru: 'Catch a street event', en: 'Catch a street event' },
+      { id: 'st_clean3', metric: 'cleanRides', target: 3, ru: '3 clean rides', en: '3 clean rides' }
     ]),
     REWARDED_AD: Object.freeze({
       REVENUE_MULTIPLIER: 2.0,

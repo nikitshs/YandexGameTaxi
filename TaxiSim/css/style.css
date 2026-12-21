@@ -6580,3 +6580,454 @@ body.device-tv [data-action]:focus-visible {
 .cockpit-bottom {
   bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
 }
+
+/* === 2026-12 v2: Z-INDEX TOKENS, VERTICAL RAIL, CLICKABLE READABLE NOTIFICATIONS, NETWORK & COMPACT FLEET === */
+:root {
+  --z-canvas: 1;
+  --z-world-badges: 10;
+  --z-hud: 40;
+  --z-notifications: 50;
+  --z-modal-backdrop: 100;
+  --z-modal: 110;
+  --z-modal-top: 130;
+}
+
+.viewport-3d { z-index: var(--z-canvas) !important; }
+#scene-markers-layer { z-index: var(--z-world-badges) !important; }
+#juice-fx-canvas { z-index: 8 !important; }
+.cockpit-ui { display: contents !important; }
+#telemetry-pod.telemetry-pod { z-index: var(--z-hud) !important; pointer-events: auto !important; }
+#telemetry-pod.telemetry-pod:has(.hud-menu-popover) { z-index: var(--z-modal) !important; }
+.cockpit-bottom { position: fixed !important; z-index: var(--z-hud) !important; }
+#dispatch-feed.dispatch-feed { position: fixed !important; z-index: var(--z-hud) !important; }
+#economy-event-banner,
+#tire-warning-banner,
+#incident-alert-banner,
+#raise-alert-banner,
+#toast-banner { z-index: var(--z-notifications) !important; }
+#side-console.side-console { position: fixed !important; z-index: var(--z-modal) !important; }
+.day-summary-overlay,
+.waybill-overlay,
+.minigame-overlay,
+.fine-doc-overlay,
+.park-name-overlay,
+.state-map-overlay,
+.main-menu-overlay { z-index: var(--z-modal) !important; }
+.hud-menu-popover { z-index: calc(var(--z-modal) + 10) !important; }
+#ad-loading-overlay,
+.guided-tutorial-layer { z-index: var(--z-modal-top) !important; }
+
+body.has-open-modal #dispatch-feed,
+body.has-open-modal #economy-event-banner,
+body.has-open-modal #tire-warning-banner,
+body.has-open-modal #incident-alert-banner,
+body.has-open-modal #raise-alert-banner,
+body.has-open-modal #bay-alert-pill,
+body.has-open-modal #scene-markers-layer {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Fix dead clicks: restore pointer-events on all alert banners and pills */
+.economy-event-banner.visible,
+.tire-warning-banner:not(:empty),
+.incident-alert-banner:not(:empty),
+.raise-alert-banner:not(:empty),
+.eco-banner-pill,
+.tire-alert-pill,
+.raise-alert-card,
+.eco-pill-btn,
+.eco-close-btn {
+  pointer-events: auto !important;
+}
+
+/* Comfortable medium-sized notifications */
+.economy-event-banner,
+.tire-warning-banner,
+.incident-alert-banner,
+.raise-alert-banner {
+  position: fixed !important;
+  top: calc(var(--hud-pod-bottom, 58px) + 10px) !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  width: fit-content !important;
+  max-width: min(520px, calc(100vw - 24px)) !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+@media (max-width: 900px), (max-height: 520px) {
+  .economy-event-banner,
+  .tire-warning-banner,
+  .incident-alert-banner,
+  .raise-alert-banner {
+    left: calc(50% + 22px) !important;
+    max-width: calc(100vw - 68px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+  }
+}
+.eco-banner-pill,
+.tire-alert-pill {
+  position: relative;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  width: max-content !important;
+  max-width: min(520px, calc(100vw - 24px)) !important;
+  min-height: 46px !important;
+  max-height: none !important;
+  padding: 8px 12px !important;
+  border-radius: 14px !important;
+  border: 1.5px solid rgba(251, 191, 36, 0.62);
+  background: rgba(16, 20, 29, 0.96);
+  color: #f8fafc;
+  font: 700 12.5px/1.25 Montserrat, Rubik, sans-serif !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+@media (max-width: 900px), (max-height: 520px) {
+  .eco-banner-pill,
+  .tire-alert-pill {
+    max-width: calc(100vw - 68px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+  }
+}
+@media (max-width: 560px) {
+  .tire-alert-pill {
+    flex-wrap: wrap !important;
+    white-space: normal !important;
+    width: min(320px, calc(100vw - 68px)) !important;
+    gap: 8px !important;
+  }
+  .tire-alert-pill .eco-pill-title {
+    flex: 1 1 160px !important;
+    min-width: 0 !important;
+  }
+  .tire-alert-pill .tire-alert-actions {
+    width: auto !important;
+    flex-wrap: nowrap !important;
+    margin-left: auto !important;
+  }
+}
+.tire-alert-pill.bad { border-color: rgba(248, 113, 113, 0.85); background: rgba(45, 16, 18, 0.96); }
+.tire-alert-pill.info { border-color: rgba(56, 189, 248, 0.72); }
+.eco-banner-pill.eco-banner-card-v2 {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+  min-width: min(300px, calc(100vw - 72px));
+  max-width: min(460px, calc(100vw - 68px));
+  padding: 8px 12px 11px !important;
+  overflow: hidden !important;
+}
+.eco-banner-row-top,
+.eco-banner-row-bot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.eco-pill-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.25;
+  flex-wrap: wrap;
+}
+.eco-sep { color: #94a3b8; }
+.eco-banner-pill .eco-timer-sec { font-size: 12px; font-weight: 800; color: #fde68a; font-variant-numeric: tabular-nums; }
+.eco-chips-inline { display: flex !important; flex-wrap: wrap; align-items: center; gap: 5px; }
+.eco-chips-inline .eco-impact-chip { padding: 3px 7px; font-size: 11px; border-radius: 7px; }
+.tire-alert-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.eco-pill-btn {
+  min-height: 32px !important;
+  height: auto !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  line-height: 1.15 !important;
+  border-radius: 9px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+.eco-banner-pill .eco-close-btn,
+.tire-alert-pill .eco-close-btn {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  border-radius: 9px !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  flex-shrink: 0 !important;
+}
+.eco-banner-pill .eco-timer-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+}
+
+/* Proportional header capsule (no Day badge, larger comfortable tap targets) */
+.telemetry-pod {
+  min-height: 50px !important;
+}
+.telemetry-pod .telemetry-inner.telemetry-compact {
+  padding: 9px 10px 7px !important;
+  min-height: 50px;
+}
+.telemetry-pod .meter-block {
+  padding: 0 11px !important;
+  font-size: 14px;
+}
+.telemetry-pod .meter-money { font-size: 15px !important; font-weight: 900; }
+.telemetry-pod .meter-clock-top { font-size: 13px !important; display: inline-flex; align-items: center; gap: 5px; }
+.telemetry-pod .hud-menu-btn {
+  width: 34px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  border-radius: 10px !important;
+}
+.telemetry-pod .speed-seg-ctrl { height: 30px; }
+.telemetry-pod .speed-seg-btn { min-width: 28px; padding: 0 7px; font-size: 12px; }
+.hud-pop-day-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  .telemetry-pod { min-height: 46px !important; }
+  .telemetry-pod .telemetry-inner.telemetry-compact { padding: 8px 8px 6px !important; min-height: 46px; }
+  .telemetry-pod .meter-block { padding: 0 8px !important; gap: 5px !important; font-size: 13px !important; }
+  .telemetry-pod .meter-money { font-size: 14px !important; }
+  .telemetry-pod .meter-rating { font-size: 12.5px !important; }
+  .telemetry-pod .meter-clock-top { font-size: 12.5px !important; }
+  .telemetry-pod .gearbox-controls { padding-left: 8px !important; gap: 6px !important; }
+  .telemetry-pod .speed-cycle-compact {
+    min-width: 38px !important;
+    height: 34px !important;
+    font-size: 12.5px !important;
+    border-radius: 10px !important;
+  }
+  .telemetry-pod .hud-menu-btn {
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+  }
+}
+@media (max-width: 400px) {
+  .telemetry-pod .meter-block { padding: 0 7px !important; }
+  .telemetry-pod .meter-money { font-size: 13.5px !important; }
+  .telemetry-pod .meter-clock-top { font-size: 12px !important; }
+}
+
+/* Strictly VERTICAL left icon rail on mobile/compact — zero left-edge clipping */
+@media (max-width: 900px), (max-height: 520px) {
+  #dispatch-feed.dispatch-feed {
+    position: fixed !important;
+    top: calc(var(--hud-pod-bottom, 58px) + 10px) !important;
+    left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+    right: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    transform: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    align-items: flex-start !important;
+    z-index: var(--z-hud) !important;
+  }
+  .hud-left-mobile-rail {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 7px !important;
+    pointer-events: auto !important;
+  }
+  .hud-mrail-btn {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 11px !important;
+    font-size: 16px !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    background: rgba(16, 20, 29, 0.9) !important;
+  }
+  .hud-mrail-badge {
+    min-width: 17px !important;
+    height: 17px !important;
+    font-size: 10px !important;
+    line-height: 17px !important;
+    top: -5px !important;
+    right: -5px !important;
+  }
+  #dispatch-feed .orders-popover {
+    position: fixed !important;
+    top: calc(var(--hud-pod-bottom, 58px) + 10px) !important;
+    left: calc(54px + env(safe-area-inset-left, 0px)) !important;
+    max-width: min(320px, calc(100vw - 64px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+    max-height: calc(100dvh - var(--hud-pod-bottom, 58px) - 86px - env(safe-area-inset-bottom, 0px)) !important;
+    overflow-y: auto !important;
+    z-index: var(--z-modal) !important;
+  }
+}
+@media (max-height: 430px) {
+  .hud-left-mobile-rail {
+    display: grid !important;
+    grid-template-columns: repeat(2, 32px) !important;
+    gap: 5px !important;
+  }
+  .hud-mrail-btn {
+    width: 32px !important;
+    height: 32px !important;
+    font-size: 14px !important;
+    border-radius: 9px !important;
+  }
+  #dispatch-feed .orders-popover {
+    left: calc(80px + env(safe-area-inset-left, 0px)) !important;
+    max-width: min(320px, calc(100vw - 92px)) !important;
+  }
+}
+
+/* Side-console / modal safe clearance from header and bottom dock */
+#side-console.side-console {
+  top: calc(var(--hud-pod-bottom, 60px) + 8px) !important;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+  max-height: calc(100dvh - var(--hud-pod-bottom, 60px) - 76px - env(safe-area-inset-bottom, 0px)) !important;
+}
+@media (max-width: 900px), (max-height: 520px) {
+  #side-console.side-console {
+    top: calc(var(--hud-pod-bottom, 58px) + 8px) !important;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important;
+    max-height: calc(100dvh - var(--hud-pod-bottom, 58px) - 74px - env(safe-area-inset-bottom, 0px)) !important;
+    left: max(8px, env(safe-area-inset-left, 8px)) !important;
+    right: max(8px, env(safe-area-inset-right, 8px)) !important;
+    width: auto !important;
+  }
+}
+
+/* State Network city cards with 3D previews & equal heights */
+.network-cities-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+.network-city-card {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100%;
+  gap: 6px;
+}
+.network-city-card.locked-city-card { opacity: 0.9; }
+.preview-thumb--network-city {
+  width: 100% !important;
+  height: 82px !important;
+  padding: 2px !important;
+  border-radius: 10px !important;
+  background: radial-gradient(circle at 50% 45%, #2b3447 0%, #161b26 78%) !important;
+}
+.preview-thumb--network-city img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.network-city-head {
+  align-items: flex-start !important;
+  gap: 6px !important;
+}
+.network-city-title {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.network-city-btn {
+  margin-top: auto !important;
+}
+
+/* Fleet & Market class filter bar + compact car cards */
+.class-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.class-filter-bar::-webkit-scrollbar { display: none; }
+.class-filter-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+}
+.class-filter-chip.warn:not(.active) {
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+}
+.car-compact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.car-compact-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.car-compact-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.car-compact-name {
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.preview-thumb--car-compact {
+  width: 108px !important;
+  height: 74px !important;
+  padding: 2px !important;
+  border-radius: 11px !important;
+  background: radial-gradient(circle at 50% 52%, #334155 0%, #151a24 82%) !important;
+  flex-shrink: 0 !important;
+}
+.preview-thumb--car-compact img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+@media (max-width: 480px) {
+  .preview-thumb--car-compact {
+    width: 92px !important;
+    height: 64px !important;
+  }
+}
+@media (max-width: 380px) {
+  .network-cities-grid { grid-template-columns: 1fr; }
+}

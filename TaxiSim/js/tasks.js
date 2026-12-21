@@ -617,16 +617,33 @@ export function getCyberCabDaysLeft() {
   return Math.max(0, 7 - (canClaimToday ? streak - 1 : streak));
 }
 
+function ensureSessionTasksRuntime(st) {
+  if (!st.runtime) st.runtime = {};
+  if (!st.runtime.sessionTasks || typeof st.runtime.sessionTasks !== 'object') {
+    st.runtime.sessionTasks = { trips: 0, events: 0, cleanRides: 0, greenWave: false, claimed: false };
+  }
+  return st.runtime.sessionTasks;
+}
+
+const SESSION_METRIC_ALIAS = Object.freeze({
+  session_trips: 'trips',
+  session_events: 'events',
+  session_clean_rides: 'cleanRides'
+});
+
 export function getSessionTasksStatus() {
   const st = getState();
-  const rt = st.runtime?.sessionTasks || { trips: 0, events: 0, cleanRides: 0, greenWave: false, claimed: false };
+  const rt = ensureSessionTasksRuntime(st);
   const defs = CONFIG.PROGRESSION?.SESSION_TASKS || [
     { id: 'st_rides5', target: 5, metric: 'trips', ru: 'Серия заказов ×5', en: 'Complete 5 trips' },
-    { id: 'st_wave', target: 1, metric: 'events', ru: 'Поймать зелёную волну / событие', en: 'Catch a Green Wave / event' },
+    { id: 'st_wave', target: 1, metric: 'events', ru: 'Поймать событие', en: 'Catch a street event' },
     { id: 'st_clean3', target: 3, metric: 'cleanRides', ru: '3 чистые поездки', en: '3 clean rides' }
   ];
   const tasks = defs.map((d) => {
-    const raw = d.metric === 'greenWave' ? (rt.greenWave ? 1 : (rt.events || 0) >= 1 ? 1 : 0) : (Number(rt[d.metric]) || 0);
+    const key = SESSION_METRIC_ALIAS[d.metric] || d.metric;
+    const raw = key === 'greenWave' || key === 'events'
+      ? (Number(rt.events) || 0) + (rt.greenWave && !(rt.events > 0) ? 1 : 0)
+      : (Number(rt[key]) || 0);
     const current = Math.min(d.target || 1, raw);
     return {
       id: d.id,
@@ -652,7 +669,7 @@ export function claimSessionTasksReward() {
     return { ok: false, reason: L('Выполните все 3 задачи смены', 'Complete all 3 shift tasks') };
   }
   const st = getState();
-  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.claimed = true;
+  ensureSessionTasksRuntime(st).claimed = true;
   const now = getServerTimestamp();
   const baseTime = Math.max(now, st.adBoosts?.untilTimestamp || 0);
   setAdRevenueBoost(baseTime + 120000);
