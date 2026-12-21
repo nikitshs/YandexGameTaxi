@@ -514,6 +514,7 @@ function createInitialStateObject(preserved = {}) {
       isBackgroundSim: false,
       infiniteMoney: false,
       savedBalanceBeforeCheat: null,
+      forceExclusiveDrop: false,
       eventBanner: null,
       activeTopNotification: null, // null | 'toast' | 'aggregator_frozen' | 'incident' | 'raise' | 'tire_wrong' | 'economy' | 'tire_soon'
       lastPopupBannerAtMs: initNotifyRefMs,
@@ -1109,6 +1110,16 @@ export function toggleInfiniteMoneyCheat() {
   emitEvent('money_changed', { delta: 0, balance: state.money, category: 'cheat', meta: {} });
   emitEvent('cheat_changed', { infiniteMoney: state.runtime.infiniteMoney });
   return state.runtime.infiniteMoney;
+}
+
+export function toggleForceExclusiveCheat() {
+  if (!CONFIG.DEV_CHEATS.ENABLED) return false;
+  state.runtime.forceExclusiveDrop = !state.runtime.forceExclusiveDrop;
+  if (state.runtime.forceExclusiveDrop && state.luckySpin) {
+    state.luckySpin.nextFreeAtMs = 0;
+  }
+  emitEvent('cheat_changed', { forceExclusiveDrop: state.runtime.forceExclusiveDrop });
+  return state.runtime.forceExclusiveDrop;
 }
 
 export function hydrateStateFromSave(loadedData) {

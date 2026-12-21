@@ -387,9 +387,10 @@ export function claimLoginStreakReward() {
 export function getLuckySpinStatus(nowTs = getServerTimestamp()) {
   const state = getState();
   const ls = state.luckySpin || { nextFreeAtMs: 0, totalSpins: 0 };
+  const forceExcl = Boolean(CONFIG.DEV_CHEATS?.ENABLED && state.runtime?.forceExclusiveDrop);
   const totalSpins = Number(ls.totalSpins) || 0;
   const nextFreeAtMs = Number(ls.nextFreeAtMs) || 0;
-  const canFreeSpin = totalSpins === 0 || nowTs >= nextFreeAtMs;
+  const canFreeSpin = forceExcl || totalSpins === 0 || nowTs >= nextFreeAtMs;
   const cooldownSec = canFreeSpin ? 0 : Math.ceil((nextFreeAtMs - nowTs) / 1000);
   const progMult = getDevelopmentProgressMultiplier();
   const slices = (CONFIG.LUCKY_SPIN?.SLICES || []).map((slice) => {
@@ -447,7 +448,8 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
   const pityLimit = CONFIG.LUCKY_SPIN?.EXCLUSIVE_PITY_LIMIT || 25;
   const currentPity = Math.max(0, Number(state.exclusivePity) || 0);
   const exclIdx = slices.findIndex((s) => s.type === 'exclusive');
-  const isPityHit = exclIdx >= 0 && currentPity + 1 >= pityLimit;
+  const isCheatExcl = Boolean(CONFIG.DEV_CHEATS?.ENABLED && state.runtime?.forceExclusiveDrop);
+  const isPityHit = exclIdx >= 0 && (isCheatExcl || currentPity + 1 >= pityLimit);
   const sliceIndex = isPityHit ? exclIdx : pickLuckySliceIndex(slices);
   const slice = slices[sliceIndex];
   const prevTotalSpins = Number(state.luckySpin?.totalSpins) || 0;
@@ -462,7 +464,7 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
     state.exclusivePity = 0;
     const compBase = scaleProgressionCash((CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 600000 : 60000, getDevelopmentProgressMultiplier());
     const wheelOnlyCar = CONFIG.CARS.CATALOG.find((m) => m.wheelOnly);
-    const pickWheelOnly = !isPityHit && wheelOnlyCar && !state.exclusiveCollection?.[wheelOnlyCar.key] && Math.random() < 0.35;
+    const pickWheelOnly = (!isPityHit || isCheatExcl) && wheelOnlyCar && !state.exclusiveCollection?.[wheelOnlyCar.key] && Math.random() < 0.35;
     exclusiveDrop = grantExclusiveDrop({
       source: 'lucky_spin',
       forcedModelKey: pickWheelOnly ? wheelOnlyCar.key : null,

@@ -94,6 +94,7 @@ function tickFx(nowMs) {
   for (let i = rings.length - 1; i >= 0; i -= 1) {
     const r = rings[i];
     r.age += dt;
+    if (r.age < 0) continue;
     if (r.age >= r.life) { rings.splice(i, 1); continue; }
     const t = r.age / r.life;
     const rad = r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - t, 3));

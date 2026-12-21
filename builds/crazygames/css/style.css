@@ -7782,3 +7782,174 @@ body.has-open-modal #scene-markers-layer {
     animation: none !important;
   }
 }
+
+/* === 2026-12 v8: EXCLUSIVE TAB, ALIGNED CARD BUTTONS, BIGGER DESKTOP PRIZES & DEV CHEAT === */
+.subtab-btn.is-exclusive-tab {
+  border: 2px solid transparent !important;
+  background:
+    linear-gradient(135deg, rgba(38, 18, 62, 0.96), rgba(48, 24, 52, 0.94)) padding-box,
+    linear-gradient(120deg, #a855f7, #ec4899, #fbbf24, #a855f7) border-box !important;
+  background-size: 100% 100%, 240% 240% !important;
+  color: #fde68a !important;
+  font-weight: 800 !important;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.35);
+  animation: exclBorderShift 4.5s ease infinite;
+}
+.subtab-btn.is-exclusive-tab:hover {
+  color: #fffbeb !important;
+  box-shadow: 0 0 16px rgba(236, 72, 153, 0.5);
+}
+.subtab-btn.is-exclusive-tab.active {
+  background: linear-gradient(90deg, #a855f7, #ec4899, #fbbf24) !important;
+  color: #0f172a !important;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.45);
+}
+@media (max-width: 480px) {
+  .console-tabs .subtab-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+}
+
+/* Uniform button baseline across exclusive cards regardless of stat chip rows */
+.console-body > .is-exclusive-card,
+.excl-collection-grid {
+  flex-shrink: 0;
+}
+.console-body > .is-exclusive-card .excl-section-head {
+  flex-wrap: wrap;
+}
+.excl-collection-grid {
+  align-items: stretch;
+}
+.excl-col-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.excl-col-card .card-bottom-actions {
+  margin-top: auto !important;
+  padding-top: 8px;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+.excl-col-card .card-bottom-actions .btn-row {
+  margin: 0;
+  width: 100%;
+  align-items: stretch;
+  gap: 6px;
+}
+.excl-col-card .card-bottom-actions .btn {
+  min-height: 38px;
+  margin: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+/* Lucky wheel prize strip */
+.wheel-prize-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  width: 100%;
+}
+.wheel-prize-strip .preview-thumb--event {
+  width: 64px;
+  height: 46px;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  padding: 3px;
+}
+
+/* Enlarge exclusive reward imagery on PC & large monitors */
+@media (min-width: 769px) {
+  .lucky-spin-card {
+    width: min(490px, calc(100vw - 24px));
+  }
+  .wheel-prize-strip {
+    gap: 12px;
+  }
+  .wheel-prize-strip .preview-thumb--event {
+    width: 112px !important;
+    height: 72px !important;
+    border-radius: 12px;
+    padding: 5px;
+    box-shadow: 0 0 14px rgba(168, 85, 247, 0.28);
+  }
+  .daily-day-card.day-7 .preview-thumb--trophy {
+    width: 120px !important;
+    height: 76px !important;
+  }
+  .excl-col-card .excl-col-img {
+    min-height: 102px;
+  }
+  .excl-col-card .preview-thumb--car-compact {
+    width: 152px !important;
+    height: 94px !important;
+  }
+}
+@media (min-width: 1200px) {
+  .lucky-spin-card {
+    width: min(540px, calc(100vw - 24px));
+  }
+  .wheel-prize-strip .preview-thumb--event {
+    width: 132px !important;
+    height: 84px !important;
+  }
+  .daily-day-card.day-7 .preview-thumb--trophy {
+    width: 140px !important;
+    height: 88px !important;
+  }
+  .excl-col-card .excl-col-img {
+    min-height: 114px;
+  }
+  .excl-col-card .preview-thumb--car-compact {
+    width: 172px !important;
+    height: 106px !important;
+  }
+  .excl-reveal-3d-host {
+    height: 220px !important;
+  }
+  .excl-reveal-sil-wrap .preview-thumb--reveal {
+    width: 260px;
+    height: 162px;
+  }
+}
+
+/* DEV test toggle for 100% exclusive wheel drop */
+.dev-cheat-excl-btn {
+  align-self: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px dashed rgba(192, 132, 252, 0.7);
+  background: rgba(88, 28, 135, 0.35);
+  color: #e9d5ff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.dev-cheat-excl-btn.active {
+  border-style: solid;
+  border-color: #fde047;
+  background: linear-gradient(90deg, #a855f7, #ec4899, #fbbf24);
+  color: #0f172a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.5);
+}
+.dev-cheat-badge.is-excl {
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.4), rgba(236, 72, 153, 0.38));
+  border-color: #fde047;
+  color: #fef3c7;
+}
+@media (prefers-reduced-motion: reduce) {
+  .subtab-btn.is-exclusive-tab {
+    animation: none !important;
+  }
+}
