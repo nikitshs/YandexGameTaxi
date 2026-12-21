@@ -174,6 +174,8 @@ import {
   getExclusiveTheme,
   getExclusiveStars,
   getExtraExclusiveCarsCount,
+  findExclusiveCarLocation,
+  transferExclusiveCarToCity,
   isHelicopter,
   getGroundCarsCount,
   getHeliCarsCount,
@@ -385,7 +387,7 @@ export function showNextExclusiveReveal() {
     renderExclusiveRevealOverlay('reveal');
     const t = getExclusiveTheme(drop.model || drop.car);
     spawnConfettiPreset('confetti_exclusive_drop', { x: window.innerWidth * 0.5, y: window.innerHeight * 0.44 }, { theme: t });
-  }, 850);
+  }, 2100);
 }
 
 export function closeExclusiveRevealOverlay({ focusCity = false } = {}) {
@@ -409,6 +411,10 @@ export function closeExclusiveRevealOverlay({ focusCity = false } = {}) {
     st.runtime.luckySpinOpen = false;
     renderDailyRewardsOverlay();
     renderLuckySpinOverlay();
+    if (prev.cityId && prev.cityId !== st.activeCityId) {
+      const sw = switchActiveCity(prev.cityId);
+      if (!sw.ok) showToast(sw.reason, 'warn');
+    }
     focusCameraOnCar(prev.car.id);
   } else if (st.runtime.exclusiveRevealQueue?.length > 0) {
     setTimeout(showNextExclusiveReveal, 180);
@@ -440,7 +446,8 @@ export function renderExclusiveRevealOverlay(phase = 'reveal') {
     ? `<div class="excl-reveal-tease">
          <div class="excl-reveal-sil-wrap">${previewImg(`cars/${model?.key || 'excl_aether_gtx'}.webp`, '?', 'preview-thumb--reveal excl-silhouette')}</div>
          <div class="excl-reveal-q">?</div>
-       </div>`
+       </div>
+       <div class="excl-reveal-bar"><span></span></div>`
     : `<div id="excl-reveal-3d-host" class="excl-reveal-3d-host"></div>`;
 
   el.style.display = 'flex';
@@ -3352,6 +3359,18 @@ function buildCarInspectorView() {
   const bonusBadge = getCarClassBonusBadge(car.class);
   const carIsExcl = isExclusiveCar(car);
   const carStars = carIsExcl ? getExclusiveStars(car) : 0;
+  const otherUnlockedCities = carIsExcl
+    ? Object.keys(state.parks || {}).filter((cid) => cid !== state.activeCityId)
+        .map((cid) => ({ id: cid, name: state.parks[cid]?.name || L(CONFIG.CITIES.find((c) => c.id === cid)?.shortRu || cid, CONFIG.CITIES.find((c) => c.id === cid)?.shortEn || cid) }))
+    : [];
+  const transferRowHtml = otherUnlockedCities.length > 0
+    ? `<div class="btn-row" style="margin-top:6px;">
+         <select class="ui-select" id="car-transfer-city-select" style="flex:1" aria-label="${L('Переместить в город', 'Transfer to city')}">
+           ${otherUnlockedCities.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
+         </select>
+         <button class="btn excl-nav-btn" data-action="transfer-excl-city" data-car-id="${car.id}">⇄ ${L('Перенести', 'Transfer')}</button>
+       </div>`
+    : '';
   const sellBtnHtml = carIsExcl
     ? `<button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car-confirm" data-car-id="${car.id}">🔒 ${L('Продать', 'Sell')}</button>`
     : `<button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>`;
@@ -3394,6 +3413,7 @@ function buildCarInspectorView() {
           ${heli ? '' : `<button class="btn amber" data-action="drive-this-car" data-car-id="${car.id}">${svgIcon('beacon', 14)} <span>${L('За руль', 'Drive')}</span></button>`}
         </div>
         ${buildCarTireSwapButtonHtml(car, reqTire, tireStock, { full: true })}
+        ${transferRowHtml}
       </div>
       <strong>${svgIcon('users', 15)} ${heli ? L('Закреплённый пилот', 'Assigned Pilot') : L('Закреплённый водитель', 'Assigned Driver')}</strong>
       ${driverHtml}
@@ -3707,11 +3727,23 @@ function buildGarageHubView() {
   if (sub === 'exclusive') {
     const exclCatalog = getExclusivePool({ includeWheelOnly: true });
     const hasWheelTrophy = Boolean(state.exclusiveCollection?.biz_roulette_gt);
+    const unlockedCount = Object.keys(state.parks || {}).length;
+    const cityLabel = (cid) => {
+      const p = state.parks?.[cid];
+      const cfg = CONFIG.CITIES.find((c) => c.id === cid);
+      return p?.name || L(cfg?.shortRu || cfg?.ru || cid, cfg?.shortEn || cfg?.en || cid);
+    };
     const exclGridHtml = exclCatalog.map((tpl) => {
       const entry = state.exclusiveCollection?.[tpl.key];
-      const ownedCar = state.cars.find((c) => c.modelKey === tpl.key) || null;
+      const loc = findExclusiveCarLocation(tpl.key, state);
+      const ownedCar = loc?.car || null;
       const isOwned = Boolean(entry || ownedCar);
       const stars = isOwned ? getExclusiveStars(tpl.key) : 0;
+      const inOtherCity = Boolean(loc && !loc.isActiveCity);
+      const modelChips = getExclusiveModelStatChips(tpl, stars || 1);
+      if (ownedCar && unlockedCount > 1) {
+        modelChips.push({ cls: inOtherCity ? 'amber' : 'good', text: `📍 ${cityLabel(loc.cityId)}` });
+      }
       return `
         <div class="game-card excl-col-card ${isOwned ? 'is-exclusive-card' : 'is-locked'}" ${exclStyleAttr(tpl)}>
           <div class="excl-col-top">
@@ -3722,10 +3754,12 @@ function buildGarageHubView() {
             ${previewImg(`cars/${tpl.key}.webp`, isOwned ? L(tpl.ru, tpl.en) : '?', isOwned ? 'preview-thumb--car-compact' : 'preview-thumb--car-compact excl-silhouette')}
           </div>
           <div class="excl-col-name">${escapeHtml(L(tpl.ru, tpl.en))}</div>
-          ${chipsHtml(getExclusiveModelStatChips(tpl, stars || 1))}
+          ${chipsHtml(modelChips)}
           <div class="card-bottom-actions">
             ${isOwned && ownedCar
-              ? `<button class="btn amber full" data-action="inspect-car" data-car-id="${ownedCar.id}">${L('К машине ›', 'Open Car ›')}</button>`
+              ? (inOtherCity
+                ? `<button class="btn excl-nav-btn full" data-action="move-excl-here" data-car-id="${ownedCar.id}">⇄ ${L('Перенести сюда', 'Move Here')}</button>`
+                : `<button class="btn amber full" data-action="inspect-car" data-car-id="${ownedCar.id}">${L('К машине ›', 'Open Car ›')}</button>`)
               : tpl.wheelOnly
                 ? `<button class="btn excl-nav-btn full" data-action="open-lucky-spin">🎡 ${L('К Колесу удачи', 'Go to Lucky Wheel')}</button>`
                 : `<div class="btn-row" style="width:100%;">
@@ -4942,7 +4976,7 @@ export function renderSideConsole() {
     lastConsoleHeadHtml = '';
     lastConsoleTabsHtml = '';
     lastConsoleBodyHtml = '';
-    unmountDriverCarPreview();
+    if (!runtime.activeExclusiveReveal) unmountDriverCarPreview();
     panel.classList.remove('open');
     syncModalBodyClass();
     return;
@@ -5018,15 +5052,17 @@ export function renderSideConsole() {
     if (nextFilterBar && prevFilterScroll > 0) nextFilterBar.scrollLeft = prevFilterScroll;
   }
 
-  // Mount/unmount single reusable WebGL 3D car preview in Driver Detail and Car Detail
-  const previewHost = bodyEl.querySelector('#drv-3d-preview-host');
-  if (((hubId === 'staff' && runtime.modalSubTab.staff === 'drivers') || hubId === 'car') && previewHost) {
-    const pCarId = previewHost.getAttribute('data-car-id');
-    const pCar = getState().cars.find((c) => c.id === pCarId) || null;
-    if (pCar) mountDriverCarPreview(previewHost, pCar, { exclusiveAccent: isExclusiveCar(pCar) ? getExclusiveTheme(pCar).a : null });
-    else unmountDriverCarPreview();
-  } else {
-    unmountDriverCarPreview();
+  // Mount/unmount single reusable WebGL 3D car preview (never steal canvas from Exclusive Reveal overlay)
+  if (!runtime.activeExclusiveReveal) {
+    const previewHost = bodyEl.querySelector('#drv-3d-preview-host');
+    if (((hubId === 'staff' && runtime.modalSubTab.staff === 'drivers') || hubId === 'car') && previewHost) {
+      const pCarId = previewHost.getAttribute('data-car-id');
+      const pCar = getState().cars.find((c) => c.id === pCarId) || null;
+      if (pCar) mountDriverCarPreview(previewHost, pCar, { exclusiveAccent: isExclusiveCar(pCar) ? getExclusiveTheme(pCar).a : null });
+      else unmountDriverCarPreview();
+    } else {
+      unmountDriverCarPreview();
+    }
   }
 }
 
@@ -5640,7 +5676,7 @@ function setupUiEvents() {
       case 'close-driver-detail': {
         playSfx('click');
         getState().runtime.driverDetailId = null;
-        unmountDriverCarPreview();
+        if (!getState().runtime.activeExclusiveReveal) unmountDriverCarPreview();
         consoleDirty = true;
         break;
       }
@@ -5892,6 +5928,34 @@ function setupUiEvents() {
       case 'sell-car': {
         const res = sellCar(el.getAttribute('data-car-id'));
         if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'transfer-excl-city': {
+        const cId = el.getAttribute('data-car-id');
+        const targetCityId = document.getElementById('car-transfer-city-select')?.value;
+        const res = transferExclusiveCarToCity(cId, targetCityId);
+        if (!res.ok) showToast(res.reason, 'warn');
+        else {
+          playSfx('click');
+          const tName = getState().parks?.[targetCityId]?.name || targetCityId;
+          showToast(L(`⇄ Перенесена в: ${tName}`, `⇄ Transferred to: ${tName}`), 'good');
+          setActiveModal('garage', 'exclusive');
+          renderHudAll();
+        }
+        consoleDirty = true;
+        break;
+      }
+      case 'move-excl-here': {
+        const cId = el.getAttribute('data-car-id');
+        const targetCityId = getState().activeCityId;
+        const res = transferExclusiveCarToCity(cId, targetCityId);
+        if (!res.ok) showToast(res.reason, 'warn');
+        else {
+          playSfx('click');
+          showToast(L('⇄ Эксклюзив доставлен в текущий город!', '⇄ Exclusive delivered to this city!'), 'good');
+          renderHudAll();
+        }
         consoleDirty = true;
         break;
       }
@@ -6201,7 +6265,7 @@ function setupUiEvents() {
         if (!res.ok) showToast(res.reason, 'warn');
         else if (getState().runtime.driverDetailId === fId) {
           getState().runtime.driverDetailId = null;
-          unmountDriverCarPreview();
+          if (!getState().runtime.activeExclusiveReveal) unmountDriverCarPreview();
         }
         consoleDirty = true;
         break;

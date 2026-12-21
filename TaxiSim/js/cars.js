@@ -23,6 +23,7 @@ import {
   setActiveMiniGame,
   adjustMoney,
   pushFloatingFeedback,
+  syncCurrentParkFromState,
   emitEvent
 } from './state.js';
 import { L, formatNumber, getCurrencySymbol } from './i18n.js';
@@ -422,6 +423,84 @@ export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0, source = 
   return { ok: true, asCash: false, grantedCash: 0, car };
 }
 
+export function findExclusiveCarLocation(modelKey, s = getState()) {
+  if (!modelKey) return null;
+  const activeId = s.activeCityId || CONFIG.CITIES[0].id;
+  const inActive = (s.cars || []).find((c) => c.modelKey === modelKey);
+  if (inActive) return { cityId: activeId, car: inActive, isActiveCity: true };
+  for (const [cityId, park] of Object.entries(s.parks || {})) {
+    if (cityId === activeId) continue;
+    const found = (park?.cars || []).find((c) => c.modelKey === modelKey);
+    if (found) return { cityId, car: found, isActiveCity: false };
+  }
+  return null;
+}
+
+export function transferExclusiveCarToCity(carId, targetCityId) {
+  const state = getState();
+  syncCurrentParkFromState();
+  const targetPark = state.parks?.[targetCityId];
+  if (!targetPark) return { ok: false, reason: L('Город ещё не открыт', 'City not unlocked yet') };
+  const activeId = state.activeCityId || CONFIG.CITIES[0].id;
+
+  let fromCityId = null;
+  let fromCars = null;
+  let fromDrivers = null;
+  let carIdx = -1;
+  let car = null;
+  for (const [cityId, park] of Object.entries(state.parks || {})) {
+    const carsArr = cityId === activeId ? state.cars : (park?.cars || []);
+    const idx = carsArr.findIndex((c) => c.id === carId);
+    if (idx >= 0) {
+      fromCityId = cityId;
+      fromCars = carsArr;
+      fromDrivers = cityId === activeId ? state.drivers : (park?.drivers || []);
+      carIdx = idx;
+      car = carsArr[idx];
+      break;
+    }
+  }
+  if (!car) return { ok: false, reason: L('Машина не найдена', 'Car not found') };
+  const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey);
+  if (!isExclusiveCar(car) && !car.ignoresBayLimit && !tpl?.wheelOnly) {
+    return { ok: false, reason: L('Переносить можно только эксклюзивные авто', 'Only exclusive cars can transfer cities') };
+  }
+  if (fromCityId === targetCityId) return { ok: true, fromCityId, toCityId: targetCityId, car };
+  if (car.status === 'on_trip' || car.inCity || state.runtime.activeMiniGame?.carId === car.id) {
+    return { ok: false, reason: L('Сначала завершите текущий рейс машины', 'Finish the car trip first') };
+  }
+
+  const targetCars = targetCityId === activeId ? state.cars : (targetPark.cars || (targetPark.cars = []));
+  // Deduplicate any accidental copies of the same exclusive model across both parks
+  for (let i = targetCars.length - 1; i >= 0; i -= 1) {
+    if (targetCars[i].id === car.id || (car.modelKey && targetCars[i].modelKey === car.modelKey)) {
+      if ((Number(targetCars[i].stars) || 1) > (Number(car.stars) || 1)) car.stars = targetCars[i].stars;
+      targetCars.splice(i, 1);
+    }
+  }
+  fromCars.splice(carIdx, 1);
+  for (let i = fromCars.length - 1; i >= 0; i -= 1) {
+    if (car.modelKey && fromCars[i].modelKey === car.modelKey) {
+      if ((Number(fromCars[i].stars) || 1) > (Number(car.stars) || 1)) car.stars = fromCars[i].stars;
+      fromCars.splice(i, 1);
+    }
+  }
+  for (const d of fromDrivers || []) {
+    if (d.assignedCarId === car.id) d.assignedCarId = null;
+  }
+
+  car.status = 'idle';
+  car.inCity = false;
+  car.parkedAtHomeBay = true;
+  car.serviceTask = null;
+  car.stars = Math.max(Number(car.stars) || 1, Number(state.exclusiveCollection?.[car.modelKey]?.stars) || 1);
+  targetCars.push(car);
+  syncCurrentParkFromState();
+  emitEvent('cars_changed', { action: 'transfer_exclusive', carId: car.id, fromCityId, toCityId: targetCityId });
+  emitEvent('staff_changed', { action: 'transfer_exclusive', cityId: fromCityId });
+  return { ok: true, fromCityId, toCityId: targetCityId, car };
+}
+
 export function grantExclusiveDrop({ source = 'lucky_spin', forcedModelKey = null, compensationCash = 60000 } = {}) {
   const state = getState();
   if (!state.exclusiveCollection || typeof state.exclusiveCollection !== 'object') {
@@ -429,6 +508,18 @@ export function grantExclusiveDrop({ source = 'lucky_spin', forcedModelKey = nul
   }
   const col = state.exclusiveCollection;
   const now = Date.now();
+  const activeId = state.activeCityId || CONFIG.CITIES[0].id;
+
+  const ensureSingleInstance = (tpl, stars) => {
+    const loc = findExclusiveCarLocation(tpl.key, state);
+    if (loc?.car) {
+      loc.car.stars = Math.max(stars, Number(loc.car.stars) || 1);
+      return { car: loc.car, cityId: loc.cityId };
+    }
+    const g = grantFreeCarByModelKey(tpl.key, { source, ignoreLimit: true });
+    if (g.car) g.car.stars = stars;
+    return { car: g.car, cityId: activeId };
+  };
 
   if (forcedModelKey) {
     const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === forcedModelKey);
@@ -436,25 +527,20 @@ export function grantExclusiveDrop({ source = 'lucky_spin', forcedModelKey = nul
     const existing = col[tpl.key];
     if (!existing) {
       col[tpl.key] = { stars: 1, obtainedAt: now, source };
-      const g = grantFreeCarByModelKey(tpl.key, { source, ignoreLimit: true });
+      const inst = ensureSingleInstance(tpl, 1);
       emitEvent('exclusive_collection_changed', { key: tpl.key, stars: 1, mode: 'new' });
-      return { ok: true, mode: 'new', model: tpl, car: g.car, stars: 1, source, cashCompensation: 0 };
+      return { ok: true, mode: 'new', model: tpl, car: inst.car, cityId: inst.cityId, stars: 1, source, cashCompensation: 0 };
     }
     if ((existing.stars || 1) < 3) {
       const nextStars = Math.min(3, (existing.stars || 1) + 1);
       existing.stars = nextStars;
-      let upgradedCar = state.cars.find((c) => c.modelKey === tpl.key) || null;
-      if (upgradedCar) upgradedCar.stars = nextStars;
-      else {
-        const g = grantFreeCarByModelKey(tpl.key, { source, ignoreLimit: true });
-        upgradedCar = g.car;
-        if (upgradedCar) upgradedCar.stars = nextStars;
-      }
+      const inst = ensureSingleInstance(tpl, nextStars);
       emitEvent('exclusive_collection_changed', { key: tpl.key, stars: nextStars, mode: 'star_up' });
-      return { ok: true, mode: 'star_up', model: tpl, car: upgradedCar, stars: nextStars, source, cashCompensation: 0 };
+      return { ok: true, mode: 'star_up', model: tpl, car: inst.car, cityId: inst.cityId, stars: nextStars, source, cashCompensation: 0 };
     }
+    const loc = findExclusiveCarLocation(tpl.key, state);
     if (compensationCash > 0) adjustMoney(compensationCash, 'bonus', { reason: 'exclusive_max_comp', modelKey: tpl.key });
-    return { ok: true, mode: 'compensation', model: tpl, car: state.cars.find((c) => c.modelKey === tpl.key) || null, stars: 3, source, cashCompensation: compensationCash, boostMin: 15 };
+    return { ok: true, mode: 'compensation', model: tpl, car: loc?.car || null, cityId: loc?.cityId || activeId, stars: 3, source, cashCompensation: compensationCash, boostMin: 15 };
   }
 
   const pool = getExclusivePool({ includeWheelOnly: false });
@@ -464,9 +550,9 @@ export function grantExclusiveDrop({ source = 'lucky_spin', forcedModelKey = nul
   if (unowned.length > 0) {
     const picked = unowned[Math.floor(Math.random() * unowned.length)];
     col[picked.key] = { stars: 1, obtainedAt: now, source };
-    const g = grantFreeCarByModelKey(picked.key, { source, ignoreLimit: true });
+    const inst = ensureSingleInstance(picked, 1);
     emitEvent('exclusive_collection_changed', { key: picked.key, stars: 1, mode: 'new' });
-    return { ok: true, mode: 'new', model: picked, car: g.car, stars: 1, source, cashCompensation: 0 };
+    return { ok: true, mode: 'new', model: picked, car: inst.car, cityId: inst.cityId, stars: 1, source, cashCompensation: 0 };
   }
 
   const upgradable = pool.filter((m) => (col[m.key]?.stars || 1) < 3);
@@ -474,20 +560,15 @@ export function grantExclusiveDrop({ source = 'lucky_spin', forcedModelKey = nul
     const picked = upgradable[Math.floor(Math.random() * upgradable.length)];
     const nextStars = Math.min(3, (col[picked.key].stars || 1) + 1);
     col[picked.key].stars = nextStars;
-    let upgradedCar = state.cars.find((c) => c.modelKey === picked.key) || null;
-    if (upgradedCar) upgradedCar.stars = nextStars;
-    else {
-      const g = grantFreeCarByModelKey(picked.key, { source, ignoreLimit: true });
-      upgradedCar = g.car;
-      if (upgradedCar) upgradedCar.stars = nextStars;
-    }
+    const inst = ensureSingleInstance(picked, nextStars);
     emitEvent('exclusive_collection_changed', { key: picked.key, stars: nextStars, mode: 'star_up' });
-    return { ok: true, mode: 'star_up', model: picked, car: upgradedCar, stars: nextStars, source, cashCompensation: 0 };
+    return { ok: true, mode: 'star_up', model: picked, car: inst.car, cityId: inst.cityId, stars: nextStars, source, cashCompensation: 0 };
   }
 
   const fallbackModel = pool[Math.floor(Math.random() * pool.length)];
+  const loc = findExclusiveCarLocation(fallbackModel.key, state);
   if (compensationCash > 0) adjustMoney(compensationCash, 'bonus', { reason: 'exclusive_max_comp', modelKey: fallbackModel.key });
-  return { ok: true, mode: 'compensation', model: fallbackModel, car: state.cars.find((c) => c.modelKey === fallbackModel.key) || null, stars: 3, source, cashCompensation: compensationCash, boostMin: 15 };
+  return { ok: true, mode: 'compensation', model: fallbackModel, car: loc?.car || null, cityId: loc?.cityId || activeId, stars: 3, source, cashCompensation: compensationCash, boostMin: 15 };
 }
 
 export function canBuyUsedCar(offerId) {

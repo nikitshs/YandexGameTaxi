@@ -111,6 +111,9 @@ function tickPreview(nowMs) {
   if (currentModelGroup?.userData?.mainRotor) {
     currentModelGroup.userData.mainRotor.rotation.y += dt * 6.5;
   }
+  if (currentModelGroup?.userData?.tailRotor) {
+    currentModelGroup.userData.tailRotor.rotation.x += dt * 10.4;
+  }
   if (currentModelGroup?.userData?.exclCrystal) {
     currentModelGroup.userData.exclCrystal.rotation.y += dt * 1.8;
   }
@@ -156,6 +159,7 @@ export function mountDriverCarPreview(hostEl, car, { exclusiveAccent = null } = 
     const carObj = car.modelKey ? car : { ...car, modelKey: car.key, class: car.carClass || car.class, condition: 100, cleanliness: 100 };
     const built = isHeli ? createDetailedHelicopterMesh(carObj, paint) : createDetailedCarMesh(carObj, paint, true);
     built.group.userData.mainRotor = built.mainRotor || null;
+    built.group.userData.tailRotor = built.tailRotor || null;
     built.group.userData.exclCrystal = built.exclCrystal || null;
     built.group.position.set(0, isHeli ? 0.14 : 0, 0);
     const scaleFactor = isHeli ? 0.84 : (carObj.modelKey === 'excl_sovereign_v12' ? 0.88 : 1.0);

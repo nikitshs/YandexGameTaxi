@@ -220,8 +220,9 @@ export function spawnConfettiPreset(preset, screenPos = null, opts = null) {
   if (preset === 'confetti_exclusive_drop') {
     const t = opts?.theme || {};
     const palette = ['#fbbf24', '#ffffff', t.a || '#a855f7', t.b || '#ec4899', t.c || '#06b6d4'];
-    rings.push({ x: cx, y: cy, r0: 24, r1: Math.min(w, h) * 0.46, color: t.a || '#a855f7', lw: 8, alpha: 0.9, age: 0, life: 0.95 });
-    rings.push({ x: cx, y: cy, r0: 14, r1: Math.min(w, h) * 0.34, color: '#fbbf24', lw: 5, alpha: 0.85, age: -0.18, life: 0.8 });
+    rings.push({ x: cx, y: cy, r0: 24, r1: Math.min(w, h) * 0.46, color: t.a || '#a855f7', lw: 8, alpha: 0.9, age: 0, life: 1.05 });
+    rings.push({ x: cx, y: cy, r0: 14, r1: Math.min(w, h) * 0.34, color: '#fbbf24', lw: 5, alpha: 0.85, age: -0.22, life: 0.9 });
+    rings.push({ x: cx, y: cy, r0: 20, r1: Math.min(w, h) * 0.52, color: t.b || '#ec4899', lw: 6, alpha: 0.78, age: -0.62, life: 1.1 });
     // Wave 1: dual royal cannons
     for (const side of [-1, 1]) {
       for (let i = 0; i < 34; i += 1) {
@@ -234,7 +235,7 @@ export function spawnConfettiPreset(preset, screenPos = null, opts = null) {
           shape: i % 3 === 0 ? 'diamond' : 'rect',
           rot: Math.random() * Math.PI * 2, vRot: (Math.random() - 0.5) * 16,
           color: palette[i % palette.length], gravity: 245, drag: 0.975, vyDrag: 0.986,
-          age: -Math.random() * 0.08, life: 1.85 + Math.random() * 0.65
+          age: -Math.random() * 0.08, life: 2.1 + Math.random() * 0.75
         });
       }
     }
@@ -246,7 +247,18 @@ export function spawnConfettiPreset(preset, screenPos = null, opts = null) {
         w: 5 + Math.random() * 4, h: 5, shape: 'diamond',
         rot: Math.random() * Math.PI, vRot: (Math.random() - 0.5) * 10,
         color: i % 2 === 0 ? '#fde68a' : (t.b || '#ec4899'), gravity: -15, drag: 0.985,
-        age: -0.18 - Math.random() * 0.35, life: 1.35 + Math.random() * 0.55
+        age: -0.22 - Math.random() * 0.45, life: 1.55 + Math.random() * 0.65
+      });
+    }
+    // Wave 3: golden finale shower synced to melody tail
+    for (let i = 0; i < 26; i += 1) {
+      pushParticle({
+        x: cx + (Math.random() - 0.5) * 320, y: cy - 110 - Math.random() * 50,
+        vx: (Math.random() - 0.5) * 110, vy: 80 + Math.random() * 140,
+        w: 6 + Math.random() * 4, h: 4, shape: i % 2 === 0 ? 'rect' : 'diamond',
+        rot: Math.random() * Math.PI * 2, vRot: (Math.random() - 0.5) * 12,
+        color: palette[i % palette.length], gravity: 155, drag: 0.982,
+        age: -0.78 - Math.random() * 0.55, life: 1.7 + Math.random() * 0.7
       });
     }
     ensureLoop();

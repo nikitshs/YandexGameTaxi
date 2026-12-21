@@ -7881,3 +7881,30 @@ body.has-open-modal #scene-markers-layer {
     animation: none !important;
   }
 }
+
+/* Exclusive reveal anticipation bar (2.1s synced to synthExclusiveDrop) */
+@keyframes exclRevealBarFill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+.excl-reveal-bar {
+  width: 82%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.excl-reveal-bar > span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--excl-a, #a855f7), var(--excl-b, #ec4899), var(--excl-c, #fbbf24));
+  animation: exclRevealBarFill 2.1s linear forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .excl-reveal-bar > span {
+    animation: none !important;
+    width: 100%;
+  }
+}

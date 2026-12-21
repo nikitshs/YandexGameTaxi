@@ -87,6 +87,7 @@ import {
   createDetailedCarMesh,
   createDetailedHelicopterMesh,
   getCarVisualKey,
+  getCarWearTier,
   getAdditiveGlowMat,
   getRadialGlowTexture,
   getVehicleShadowMat,
@@ -4528,7 +4529,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
     const heli = isHelicopter(car);
     const heliIdx = heli ? heliSlotCursor++ : 0;
     const paint = getPaintHexForCar(car);
-    const vKey = heli ? `heli|${car.modelKey || 'heli'}|${paint}|${car.isBroken ? 1 : 0}` : getCarVisualKey(car, paint, true);
+    const vKey = heli ? `heli|${car.modelKey || 'heli'}|${paint}|w${getCarWearTier(car)}|${car.isBroken ? 1 : 0}` : getCarVisualKey(car, paint, true);
     const homeBay = cityBays[i % cityBays.length];
     let actor = taxiActors.get(car.id);
 
