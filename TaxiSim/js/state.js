@@ -1738,7 +1738,7 @@ export function setDaySummaryReport(reportObj) {
 
 const FEATURE_UNLOCK_DAY = Object.freeze({
   drivers: 2,
-  bonusRail: 2,
+  bonusRail: 1,
   driverBreaks: 3,
   serviceAuto: 3,
   warehouseAuto: 3,
@@ -1761,14 +1761,6 @@ const FEATURE_UNLOCK_DAY = Object.freeze({
 export function isFeatureUnlocked(featureId, st = state) {
   const day = Math.max(1, Number(st?.gameTime?.day) || 1);
   if (day >= 5 && featureId !== 'waybillManual') return true;
-  if (featureId === 'bonusRail') {
-    return (
-      day >= 2 ||
-      (st?.quest?.claimedUpTo ?? -1) >= 1 ||
-      (st?.runtime?.sessionPlaySec || 0) >= 120 ||
-      (st?.lifetimeStats?.totalTripsCompleted || 0) >= 3
-    );
-  }
   if (featureId === 'drivers') {
     return (
       day >= 2 ||
