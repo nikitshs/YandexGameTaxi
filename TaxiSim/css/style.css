@@ -7326,3 +7326,53 @@ body.has-open-modal #scene-markers-layer {
   .bonus-rail-inline .bonus-fab.bonus-fab--compact { width: 58px !important; height: 58px !important; min-width: 58px !important; border-radius: 16px !important; }
   .bonus-rail-inline .bonus-fab-art svg { width: 38px !important; height: 38px !important; }
 }
+/* === 2026-12 v6: HEADER MATCHES BOTTOM DOCK ON TABLET/DESKTOP, FULL-WIDTH ONLY ON PHONES, LARGER MOBILE MONEY === */
+@media (min-width: 641px) and (min-height: 501px) {
+  #telemetry-pod.telemetry-pod {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: fit-content !important;
+    min-width: var(--cockpit-dock-w, 360px) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+  #telemetry-pod .telemetry-inner.telemetry-compact {
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+  #telemetry-pod .meter-money-btn {
+    flex: 0 1 auto !important;
+  }
+  #cockpit-dock.cockpit-dock {
+    min-width: min(var(--hud-pod-w, 420px), calc(100vw - 24px)) !important;
+    justify-content: space-between !important;
+  }
+  #cockpit-dock .dock-hub-btn {
+    flex: 1 1 0 !important;
+  }
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  #telemetry-pod.telemetry-pod {
+    left: max(8px, env(safe-area-inset-left, 8px)) !important;
+    right: max(8px, env(safe-area-inset-right, 8px)) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    transform: none !important;
+  }
+  #telemetry-pod .meter-money {
+    font-size: 18px !important;
+    font-weight: 900 !important;
+    letter-spacing: -0.01em;
+  }
+  #telemetry-pod .meter-money-btn svg {
+    width: 17px !important;
+    height: 17px !important;
+  }
+}
+@media (max-width: 400px) {
+  #telemetry-pod .meter-money {
+    font-size: 16.5px !important;
+  }
+}

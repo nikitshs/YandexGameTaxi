@@ -638,6 +638,14 @@ function syncHudBannerTopOffset() {
   if (typeof document === 'undefined') return;
   const pod = document.getElementById('telemetry-pod');
   const podRect = pod?.getBoundingClientRect();
+  const dockEl = document.getElementById('cockpit-dock');
+  const dockRect = dockEl?.getBoundingClientRect();
+  if (podRect && podRect.width > 80 && typeof window !== 'undefined' && window.innerWidth > 640 && window.innerHeight > 500) {
+    document.documentElement.style.setProperty('--hud-pod-w', `${Math.ceil(podRect.width)}px`);
+  }
+  if (dockRect && dockRect.width > 80) {
+    document.documentElement.style.setProperty('--cockpit-dock-w', `${Math.ceil(dockRect.width)}px`);
+  }
   const podBottom = Math.max(46, Math.ceil((podRect ? podRect.bottom : 58) + 6));
   if (podBottom !== lastHudPodBottomPx) {
     lastHudPodBottomPx = podBottom;
@@ -1773,12 +1781,30 @@ function buildLuckyWheelSvg(slices) {
     const x1 = cx + r * Math.cos(a1);
     const y1 = cy + r * Math.sin(a1);
     const midDeg = idx * sliceDeg;
+    const rawLabel = String(s.displayLabel || L(s.labelRu || s.label, s.labelEn || s.label)).trim();
+    const parts = rawLabel.includes(' ')
+      ? (() => {
+          const sp = rawLabel.indexOf(' ');
+          return [rawLabel.slice(0, sp), rawLabel.slice(sp + 1)];
+        })()
+      : rawLabel.includes('-') && rawLabel.length > 8
+        ? (() => {
+            const hy = rawLabel.indexOf('-');
+            return [rawLabel.slice(0, hy + 1), rawLabel.slice(hy + 1)];
+          })()
+        : [rawLabel];
+    const isMoney = rawLabel.startsWith('+') || rawLabel.startsWith('$') || rawLabel.endsWith('₽');
+    const fontSize = isMoney ? 11 : parts.length > 1 ? 8.8 : 9.5;
+    const textHtml = parts.length > 1
+      ? `<text x="0" y="9" text-anchor="middle" fill="#0f172a" font-family="Fredoka,Rubik,sans-serif" font-weight="800" font-size="${fontSize}">${escapeHtml(parts[0])}</text>
+         <text x="0" y="19" text-anchor="middle" fill="#0f172a" font-family="Fredoka,Rubik,sans-serif" font-weight="800" font-size="${fontSize}">${escapeHtml(parts[1])}</text>`
+      : `<text x="0" y="14" text-anchor="middle" fill="#0f172a" font-family="Fredoka,Rubik,sans-serif" font-weight="800" font-size="${fontSize}">${escapeHtml(parts[0])}</text>`;
     return `
       <g>
         <path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${s.color}" stroke="#0f172a" stroke-width="2" />
-        <g transform="translate(${cx},${cy}) rotate(${midDeg}) translate(0,-100)">
-          <text x="0" y="-6" text-anchor="middle" font-size="22">${s.icon}</text>
-          <text x="0" y="14" text-anchor="middle" fill="#0f172a" font-family="Fredoka,Rubik,sans-serif" font-weight="700" font-size="10">${escapeHtml(s.displayLabel || L(s.labelRu || s.label, s.labelEn || s.label))}</text>
+        <g transform="translate(${cx},${cy}) rotate(${midDeg}) translate(0,-108)">
+          <text x="0" y="-6" text-anchor="middle" font-size="20">${s.icon}</text>
+          ${textHtml}
         </g>
       </g>
     `;
@@ -5620,7 +5646,7 @@ function setupUiEvents() {
       case 'accept-order': {
         const res = acceptOrderById(el.getAttribute('data-order-id'), { manualClick: true });
         if (!res.ok) showToast(res.reason, 'warn');
-        else {
+        else if (res.trip?.isManualRide) {
           getState().runtime.ordersPopoverOpen = false;
           if (getState().runtime.activeModal === 'orders') setActiveModal(null);
         }
