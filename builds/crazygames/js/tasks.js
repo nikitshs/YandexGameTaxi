@@ -20,7 +20,7 @@ import {
 } from './state.js';
 import { L, formatNumber, formatCompactUsd } from './i18n.js';
 import { calculateParkValuation, formatRubles } from './economy.js';
-import { getZoneLevel, getBaseStaffHiredCount, getDistinctStaffRolesHiredCount, getStaffLevel, getOwnedLandSectorsCount, getBuiltBuildingsCount } from './buildings.js';
+import { getZoneLevel, getBaseStaffHiredCount, getDistinctStaffRolesHiredCount, getStaffLevel, getOwnedLandSectorsCount, getBuiltBuildingsCount, applyAdSpeedupToConstructions } from './buildings.js';
 import { fillAllWarehouseToMax } from './warehouse.js';
 import { getMarketingBonuses, getNetworkSummary } from './tycoon.js';
 import {
@@ -31,6 +31,7 @@ import {
   grantFreeCarByModelKey
 } from './cars.js';
 import {
+  getPlatformDriver,
   showRewardedVideoAd,
   tryShowInterstitialAd,
   notifyHappyTime,
@@ -108,7 +109,7 @@ function getQuestDefinitionByIndex(index) {
       metric: 'trips_completed',
       target: targetTrips,
       reward: 5500 + extraStep * 2500,
-      ru: `Reach ${targetTrips} completed trips`,
+      ru: `Выполнить ${targetTrips} заказов`,
       en: `Reach ${targetTrips} completed trips`
     };
   }
@@ -119,7 +120,7 @@ function getQuestDefinitionByIndex(index) {
       metric: 'marketing_total_levels',
       target: Math.min(25, targetMkt),
       reward: 6500 + extraStep * 3000,
-      ru: `Reach ${Math.min(25, targetMkt)} total ad levels`,
+      ru: `Поднять уровни рекламы до ${Math.min(25, targetMkt)}`,
       en: `Reach ${Math.min(25, targetMkt)} total marketing levels`
     };
   }
@@ -129,7 +130,7 @@ function getQuestDefinitionByIndex(index) {
     metric: 'branches_total_levels',
     target: Math.min(25, targetBranches),
     reward: 8500 + extraStep * 4000,
-    ru: `Expand Network branches to ${Math.min(25, targetBranches)} total levels`,
+    ru: `Развить филиалы до суммарного уровня ${Math.min(25, targetBranches)}`,
     en: `Expand Network branches to ${Math.min(25, targetBranches)} total levels`
   };
 }
@@ -168,7 +169,7 @@ export function claimCurrentQuestReward() {
   emitEvent('juice_celebrate', { kind: 'quest', reward: status.reward });
   pushFloatingFeedback({
     text: `🎯 +${formatRubles(status.reward)}`,
-    subtext: L('Quest reward claimed!', 'Quest reward claimed!'),
+    subtext: L('Награда за задание получена!', 'Quest reward claimed!'),
     color: '#fbbf24'
   });
   emitEvent('quest_changed', getCurrentQuestStatus());
@@ -215,11 +216,11 @@ export function resolveScaledDailyReward(entry, mult = getDevelopmentProgressMul
   const amount = entry.amount ? scaleProgressionCash(entry.amount, mult) : 0;
   const cashBonus = entry.cashBonus ? scaleProgressionCash(entry.cashBonus, mult) : 0;
   const cashFallback = entry.cashFallback ? scaleProgressionCash(entry.cashFallback, mult) : 0;
-  let label = entry.label;
+  let label = L(entry.labelRu || entry.label, entry.label);
   if (entry.type === 'cash' && amount > 0) {
     label = `+${formatCompactUsd(amount)}`;
   } else if (entry.type === 'boost' && cashBonus > 0) {
-    label = `2× ${entry.boostMin || 10}m + ${formatCompactUsd(cashBonus)}`;
+    label = `2× ${entry.boostMin || 10}${L('м', 'm')} + ${formatCompactUsd(cashBonus)}`;
   } else if (entry.type === 'car_plus_cash' && cashBonus > 0) {
     label = `CyberCab + ${formatCompactUsd(cashBonus)}`;
   }
@@ -265,11 +266,11 @@ export function getDailyRewardsStatus() {
 export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
   const state = getState();
   const pending = state.pendingLoginReward;
-  if (!pending) return { ok: false, reason: 'Already claimed today' };
+  if (!pending) return { ok: false, reason: L('Награда за сегодня уже получена', 'Already claimed today') };
 
   if (doubledByAd) {
-    const adRes = await showRewardedVideoAd();
-    if (!adRes.rewarded) return { ok: false, reason: adRes.reason || 'Ad not completed' };
+    const adRes = await showRewardedVideoAd('daily_reward_2x');
+    if (!adRes.rewarded) return { ok: false, reason: adRes.reason || L('Реклама не досмотрена', 'Ad not completed') };
   }
 
   // Recompute progression right before granting the daily gift
@@ -281,6 +282,7 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
     amount: pending.amount || CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS[0],
     icon: '🎁',
     title: 'Daily Bonus',
+    titleRu: 'Ежедневный бонус',
     label: `+$${pending.amount || 600}`
   };
   const cfg = resolveScaledDailyReward(baseCfg, liveMult);
@@ -288,7 +290,10 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
 
   setLoginStreakState(state.loginStreak, state.lastLoginDate, null);
 
-  let feedbackSub = `Daily Reward Day ${day}${doubledByAd ? ' (2× Ad!)' : ''}`;
+  let feedbackSub = L(
+    `Ежедневный бонус (день ${day})${doubledByAd ? ' (2× за рекламу!)' : ''}`,
+    `Daily Reward Day ${day}${doubledByAd ? ' (2× Ad!)' : ''}`
+  );
   let totalCash = 0;
 
   if (cfg.type === 'cash') {
@@ -302,10 +307,16 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
     setAdRevenueBoost(baseTime + boostMs);
     totalCash = (cfg.cashBonus || 0) * mult;
     if (totalCash > 0) adjustMoney(totalCash, 'bonus', { reason: 'login_streak_boost', day });
-    feedbackSub = `2× Revenue for ${(cfg.boostMin || 10) * mult} min + ${formatRubles(totalCash)}`;
+    feedbackSub = L(
+      `2× доход на ${(cfg.boostMin || 10) * mult} мин + ${formatRubles(totalCash)}`,
+      `2× Revenue for ${(cfg.boostMin || 10) * mult} min + ${formatRubles(totalCash)}`
+    );
   } else if (cfg.type === 'upgrade') {
     state.freeUpgradeTokens = (state.freeUpgradeTokens || 0) + mult;
-    feedbackSub = `+${mult} Free Base Upgrade Token${mult > 1 ? 's' : ''}!`;
+    feedbackSub = L(
+      `+${mult} бесплатный жетон улучшения!`,
+      `+${mult} Free Base Upgrade Token${mult > 1 ? 's' : ''}!`
+    );
     emitEvent('zones_changed', { freeUpgradeTokens: state.freeUpgradeTokens });
   } else if (cfg.type === 'car' || cfg.type === 'car_plus_cash') {
     const fallback = (cfg.cashFallback || 5400) * mult;
@@ -314,8 +325,14 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
     if (bonusCash > 0) adjustMoney(bonusCash, 'bonus', { reason: 'login_streak_car_bonus', day });
     totalCash = bonusCash + (grantRes.asCash ? grantRes.grantedCash : 0);
     feedbackSub = grantRes.car
-      ? `${grantRes.car.nameEn} added to Fleet!${bonusCash > 0 ? ` + ${formatRubles(bonusCash)}` : ''}`
-      : `Bay full → ${formatRubles(totalCash)} Cash Equivalent!`;
+      ? L(
+          `${grantRes.car.nameRu || grantRes.car.nameEn} добавлен в парк!${bonusCash > 0 ? ` + ${formatRubles(bonusCash)}` : ''}`,
+          `${grantRes.car.nameEn} added to Fleet!${bonusCash > 0 ? ` + ${formatRubles(bonusCash)}` : ''}`
+        )
+      : L(
+          `Гараж полон → компенсация ${formatRubles(totalCash)}!`,
+          `Bay full → ${formatRubles(totalCash)} Cash Equivalent!`
+        );
   }
 
   playSfx('fanfare');
@@ -323,7 +340,7 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
   emitEvent('juice_celebrate', { kind: 'daily_reward', day, amount: totalCash });
   emitEvent('daily_reward_changed', getDailyRewardsStatus());
   pushFloatingFeedback({
-    text: `${cfg.icon || '🎁'} ${cfg.title}!`,
+    text: `${cfg.icon || '🎁'} ${L(cfg.titleRu || cfg.title, cfg.title)}!`,
     subtext: feedbackSub,
     color: '#fbbf24'
   });
@@ -382,14 +399,14 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
   const now = getServerTimestamp();
   const status = getLuckySpinStatus(now);
   const slices = status.slices;
-  if (!slices.length) return { ok: false, reason: 'Wheel unavailable' };
+  if (!slices.length) return { ok: false, reason: L('Колесо недоступно', 'Wheel unavailable') };
 
   if (useAd) {
-    const adRes = await showRewardedVideoAd();
-    if (!adRes.rewarded) return { ok: false, reason: adRes.reason || 'Ad skipped' };
+    const adRes = await showRewardedVideoAd('lucky_spin');
+    if (!adRes.rewarded) return { ok: false, reason: adRes.reason || L('Реклама пропущена', 'Ad skipped') };
   } else {
     if (!status.canFreeSpin) {
-      return { ok: false, reason: `Next free spin in ${status.cooldownSec}s` };
+      return { ok: false, reason: L(`Бесплатно через ${status.cooldownSec} с`, `Next free spin in ${status.cooldownSec}s`) };
     }
     state.luckySpin.nextFreeAtMs = now + (CONFIG.LUCKY_SPIN?.COOLDOWN_MS || 300000);
   }
@@ -400,7 +417,7 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
   state.luckySpin.totalSpins = prevTotalSpins + 1;
   state.luckySpin.lastSliceId = slice.id;
 
-  let prizeText = slice.label;
+  let prizeText = L(slice.labelRu || slice.label, slice.labelEn || slice.label);
   let cashWon = 0;
 
   if (slice.type === 'cash') {
@@ -410,17 +427,17 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
   } else if (slice.type === 'boost') {
     const baseTime = Math.max(now, state.adBoosts?.untilTimestamp || 0);
     setAdRevenueBoost(baseTime + (slice.boostMin || 5) * 60 * 1000);
-    prizeText = `⚡ 2× Revenue (${slice.boostMin || 5} min)!`;
+    prizeText = L(`⚡ 2× доход (${slice.boostMin || 5} мин)!`, `⚡ 2× Revenue (${slice.boostMin || 5} min)!`);
   } else if (slice.type === 'tune') {
     const res = tuneAllFleetInstant();
-    prizeText = `🛠️ ${res.tunedCount || state.cars.length} Cars Tuned 100%!`;
+    prizeText = L(`🛠️ ${res.tunedCount || state.cars.length} авто улучшены на 100%!`, `🛠️ ${res.tunedCount || state.cars.length} Cars Tuned 100%!`);
   } else if (slice.type === 'wave') {
     state.greenWaveUntilMs = Date.now() + (slice.durationMs || 45000);
-    prizeText = '🟢 Green Wave (+45% Speed)!';
+    prizeText = L('🟢 Зелёная волна (+45% к скорости)!', '🟢 Green Wave (+45% Speed)!');
     emitEvent('green_wave_changed', { untilMs: state.greenWaveUntilMs });
   } else if (slice.type === 'upgrade') {
     state.freeUpgradeTokens = (state.freeUpgradeTokens || 0) + 1;
-    prizeText = '🏗️ +1 Free Upgrade Token!';
+    prizeText = L('🏗️ +1 бесплатный жетон улучшения!', '🏗️ +1 Free Upgrade Token!');
     emitEvent('zones_changed', { freeUpgradeTokens: state.freeUpgradeTokens });
   }
 
@@ -513,7 +530,7 @@ export async function activateRewardedCashGrant() {
   }
 
   const amount = getRewardedCashGrantAmount();
-  const res = await showRewardedVideoAd();
+  const res = await showRewardedVideoAd('cash_grant');
   if (!res.rewarded) return { ok: false, reason: res.reason };
 
   const state = getState();
@@ -531,7 +548,7 @@ export async function activateRewardedCashGrant() {
 
 export async function activateZeroMoneyEmergencyAd() {
   const amount = CONFIG.PROGRESSION.REWARDED_AD.EMERGENCY_ZERO_MONEY_REWARD || 1200;
-  const res = await showRewardedVideoAd();
+  const res = await showRewardedVideoAd('zero_money_bailout');
   if (!res.rewarded) return { ok: false, reason: res.reason };
 
   dismissZeroMoneyOffer();
@@ -541,7 +558,7 @@ export async function activateZeroMoneyEmergencyAd() {
   emitEvent('juice_celebrate', { kind: 'bailout', amount });
   pushFloatingFeedback({
     text: `+${formatRubles(amount)}`,
-    subtext: L('Emergency sponsor bailout', 'Emergency sponsor bailout'),
+    subtext: L('Экстренная помощь спонсора', 'Emergency sponsor bailout'),
     color: '#4ade80'
   });
   saveGame({ flushCloud: false });
@@ -549,7 +566,7 @@ export async function activateZeroMoneyEmergencyAd() {
 }
 
 export async function activateRewardedRevenueBoost() {
-  const res = await showRewardedVideoAd();
+  const res = await showRewardedVideoAd('revenue_boost');
   if (!res.rewarded) return { ok: false, reason: res.reason };
 
   const now = getServerTimestamp();
@@ -560,7 +577,7 @@ export async function activateRewardedRevenueBoost() {
   notifyHappyTime();
   emitEvent('juice_celebrate', { kind: 'boost' });
   pushFloatingFeedback({
-    text: L('⚡ 2× Revenue for 5 min!', '⚡ 2× Revenue for 5 min!'),
+    text: L('⚡ 2× доход на 5 минут!', '⚡ 2× Revenue for 5 min!'),
     color: '#fbbf24'
   });
   saveGame({ flushCloud: false });
@@ -568,7 +585,7 @@ export async function activateRewardedRevenueBoost() {
 }
 
 export async function activateRewardedSupplyDrop() {
-  const res = await showRewardedVideoAd();
+  const res = await showRewardedVideoAd('supply_drop');
   if (!res.rewarded) return { ok: false, reason: res.reason };
 
   fillAllWarehouseToMax({ ratio: CONFIG.PROGRESSION.REWARDED_AD.EMERGENCY_SUPPLY_RATIO });
@@ -585,12 +602,154 @@ export async function activateRewardedInstantRepair(carId = null) {
   const candidate = carId ? getState().cars.find((c) => c.id === carId) : findBestCarForInstantAdRepair();
   if (!candidate) return { ok: false, reason: L('Все свободные авто исправны', 'All idle cars are healthy') };
 
-  const res = await showRewardedVideoAd();
+  const res = await showRewardedVideoAd('instant_repair');
   if (!res.rewarded) return { ok: false, reason: res.reason };
 
   const repaired = applyInstantAdRepair(candidate.id);
   saveGame({ flushCloud: false });
   return { ok: Boolean(repaired) };
+}
+
+export function getCyberCabDaysLeft() {
+  const st = getState();
+  const streak = clamp(Number(st.loginStreak) || 1, 1, 7);
+  const canClaimToday = Boolean(st.pendingLoginReward);
+  return Math.max(0, 7 - (canClaimToday ? streak - 1 : streak));
+}
+
+export function getSessionTasksStatus() {
+  const st = getState();
+  const rt = st.runtime?.sessionTasks || { trips: 0, events: 0, cleanRides: 0, greenWave: false, claimed: false };
+  const defs = CONFIG.PROGRESSION?.SESSION_TASKS || [
+    { id: 'st_rides5', target: 5, metric: 'trips', ru: 'Серия заказов ×5', en: 'Complete 5 trips' },
+    { id: 'st_wave', target: 1, metric: 'events', ru: 'Поймать зелёную волну / событие', en: 'Catch a Green Wave / event' },
+    { id: 'st_clean3', target: 3, metric: 'cleanRides', ru: '3 чистые поездки', en: '3 clean rides' }
+  ];
+  const tasks = defs.map((d) => {
+    const raw = d.metric === 'greenWave' ? (rt.greenWave ? 1 : (rt.events || 0) >= 1 ? 1 : 0) : (Number(rt[d.metric]) || 0);
+    const current = Math.min(d.target || 1, raw);
+    return {
+      id: d.id,
+      title: L(d.ru, d.en),
+      current,
+      target: d.target || 1,
+      done: current >= (d.target || 1)
+    };
+  });
+  const doneCount = tasks.filter((t) => t.done).length;
+  return {
+    tasks,
+    doneCount,
+    totalCount: tasks.length,
+    allDone: doneCount >= tasks.length,
+    claimed: Boolean(rt.claimed)
+  };
+}
+
+export function claimSessionTasksReward() {
+  const status = getSessionTasksStatus();
+  if (!status.allDone || status.claimed) {
+    return { ok: false, reason: L('Выполните все 3 задачи смены', 'Complete all 3 shift tasks') };
+  }
+  const st = getState();
+  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.claimed = true;
+  const now = getServerTimestamp();
+  const baseTime = Math.max(now, st.adBoosts?.untilTimestamp || 0);
+  setAdRevenueBoost(baseTime + 120000);
+  if (st.luckySpin) st.luckySpin.nextFreeAtMs = 0;
+  playSfx('fanfare');
+  notifyHappyTime();
+  emitEvent('juice_celebrate', { kind: 'session_tasks', count: 36 });
+  pushFloatingFeedback({
+    text: L('⚡ Смена 3/3! 2× доход (2 мин) + спин!', '⚡ Shift 3/3! 2× Income (2m) + Free Spin!'),
+    color: '#fbbf24'
+  });
+  emitEvent('session_tasks_changed', getSessionTasksStatus());
+  saveGame({ flushCloud: false });
+  return { ok: true };
+}
+
+export async function claimOfflineEarnings({ doubledByAd = false } = {}) {
+  const st = getState();
+  const offer = st.runtime?.pendingOfflineOffer;
+  if (!offer || !(offer.amount > 0)) return { ok: false };
+  if (doubledByAd) {
+    const adRes = await showRewardedVideoAd('offline_earnings_2x');
+    if (!adRes.rewarded) return { ok: false, reason: adRes.reason };
+  }
+  const payout = Math.round(offer.amount * (doubledByAd ? 2 : 1));
+  st.runtime.pendingOfflineOffer = null;
+  adjustMoney(payout, 'bonus', { reason: 'offline_earnings', doubledByAd });
+  playSfx('cash');
+  notifyHappyTime();
+  emitEvent('juice_celebrate', { kind: 'offline', count: 38 });
+  emitEvent('offline_offer_changed', null);
+  pushFloatingFeedback({
+    text: `+${formatRubles(payout)}`,
+    subtext: doubledByAd ? L('Офлайн-доход ×2!', 'Offline Earnings ×2!') : L('Офлайн-доход получен!', 'Offline Earnings collected!'),
+    color: '#4ade80'
+  });
+  saveGame({ flushCloud: false });
+  return { ok: true, amount: payout };
+}
+
+export async function activateShortfallCashAd(neededAmount) {
+  const st = getState();
+  const now = Date.now();
+  const cooldownMs = 60000;
+  if ((st.runtime?.lastShortfallAdAtMs || 0) > 0 && now - st.runtime.lastShortfallAdAtMs < cooldownMs) {
+    const waitSec = Math.ceil((cooldownMs - (now - st.runtime.lastShortfallAdAtMs)) / 1000);
+    return { ok: false, reason: L(`Доступно через ${waitSec}с`, `Available in ${waitSec}s`) };
+  }
+  const grant = Math.max(50, Math.round(Number(neededAmount) || 0));
+  const res = await showRewardedVideoAd('shortfall_cash');
+  if (!res.rewarded) return { ok: false, reason: res.reason };
+  st.runtime.lastShortfallAdAtMs = Date.now();
+  adjustMoney(grant, 'bonus', { reason: 'shortfall_cash_ad' });
+  playSfx('cash');
+  notifyHappyTime();
+  emitEvent('juice_celebrate', { kind: 'confetti', count: 24 });
+  pushFloatingFeedback({
+    text: `+${formatRubles(grant)}`,
+    subtext: L('Помощь на покупку!', 'Purchase boost claimed!'),
+    color: '#4ade80'
+  });
+  saveGame({ flushCloud: false });
+  return { ok: true, amount: grant };
+}
+
+export async function activateAdSpeedupConstruction(zoneId = null) {
+  const res = await showRewardedVideoAd('speedup_build');
+  if (!res.rewarded) return { ok: false, reason: res.reason };
+  const result = applyAdSpeedupToConstructions(zoneId);
+  playSfx('fanfare');
+  notifyHappyTime();
+  emitEvent('juice_celebrate', { kind: 'confetti', count: 28 });
+  saveGame({ flushCloud: false });
+  return { ok: true, ...result };
+}
+
+export async function activateTuneAllFleetAd() {
+  const st = getState();
+  const now = Date.now();
+  const cooldownMs = 90000;
+  if ((st.runtime?.lastTuneAllAdAtMs || 0) > 0 && now - st.runtime.lastTuneAllAdAtMs < cooldownMs) {
+    const waitSec = Math.ceil((cooldownMs - (now - st.runtime.lastTuneAllAdAtMs)) / 1000);
+    return { ok: false, reason: L(`Доступно через ${waitSec}с`, `Available in ${waitSec}s`) };
+  }
+  const res = await showRewardedVideoAd('tune_all_fleet');
+  if (!res.rewarded) return { ok: false, reason: res.reason };
+  st.runtime.lastTuneAllAdAtMs = Date.now();
+  const count = tuneAllFleetInstant();
+  playSfx('service_done');
+  notifyHappyTime();
+  emitEvent('juice_celebrate', { kind: 'confetti', count: 32 });
+  pushFloatingFeedback({
+    text: L(`🛠️ ${count} авто обслужены на 100%!`, `🛠️ ${count} Cars Tuned 100%!`),
+    color: '#4ade80'
+  });
+  saveGame({ flushCloud: false });
+  return { ok: true, count };
 }
 
 // --- ВНУТРИИГРОВЫЕ ПОКУПКИ ЗА ЯНЫ (YANDEX PAYMENTS) ---
@@ -649,8 +808,8 @@ export async function buyIapProduct(productId) {
       color: '#fbbf24'
     });
     await saveGame({ flushCloud: true });
-    if (prod.consumable && res.purchaseToken) {
-      await consumeYandexPurchase(res.purchaseToken);
+    if (prod.consumable) {
+      await consumeYandexPurchase(getPlatformDriver() === 'yandex' ? (res.purchaseToken || '') : productId);
     }
     return {
       ok: true,
@@ -687,7 +846,7 @@ export async function executePrestigeReset() {
   if (!status.canPrestige) {
     return {
       ok: false,
-      reason: L(`Need ${formatRubles(status.minValuation)} valuation`, `Need ${formatRubles(status.minValuation)} valuation`)
+      reason: L(`Нужна оценка парка ${formatRubles(status.minValuation)}`, `Need ${formatRubles(status.minValuation)} valuation`)
     };
   }
 
@@ -696,7 +855,7 @@ export async function executePrestigeReset() {
   playSfx('prestige');
   notifyHappyTime();
   pushFloatingFeedback({
-    text: `🌟 ${L('Prestige', 'Prestige')} +${status.pointsToGain}!`,
+    text: `🌟 ${L('Престиж', 'Prestige')} +${status.pointsToGain}!`,
     color: '#c084fc'
   });
 

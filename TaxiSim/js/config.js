@@ -27,12 +27,15 @@ export const CONFIG = Object.freeze({
     MAX_FRAME_DT_MS: 1000,
     MAX_STEPS_PER_FRAME: 40,
     SPEED_MULTIPLIERS: Object.freeze([1, 2, 4]),
+    BASE_REAL_SEC_PER_GAME_HOUR: 10.5,
     AUTOSAVE_INTERVAL_SEC: 25,
+    IDLE_DIRECTOR_PENALTY_ENABLED: false,
+    FIRST_INTERSTITIAL_DELAY_MS: 0,
     INTERSTITIAL_COOLDOWN_MS: 65000
   }),
 
   INITIAL: Object.freeze({
-    MONEY: 22000,
+    MONEY: 55000,
     PARK_RATING: 5.0,
     NOVICE_TRIPS_COUNT: 6,
     RATING_WINDOW_SIZE: 40,
@@ -53,7 +56,7 @@ export const CONFIG = Object.freeze({
       mileage: 78400,
       isUsed: true,
       hasHiddenDefect: false,
-      purchasePrice: 135000
+      purchasePrice: 65000
     }),
     PLAYER_DRIVER: Object.freeze({
       id: 'player',
@@ -66,11 +69,11 @@ export const CONFIG = Object.freeze({
   }),
 
   TIME: Object.freeze({
-    REAL_SECONDS_PER_GAME_HOUR: 20,
+    REAL_SECONDS_PER_GAME_HOUR: 10.5,
     MINUTES_PER_HOUR: 60,
     HOURS_PER_DAY: 24,
     MINUTES_PER_DAY: 1440,
-    GAME_MINUTES_PER_REAL_SEC: 3,
+    GAME_MINUTES_PER_REAL_SEC: 60 / 10.5,
     DAYS_PER_SEASON: 5,
     PERIODS: Object.freeze([
       { id: 'night', ru: 'Ночь', en: 'Night', startHour: 0, endHour: 6, demandMultiplier: 0.45, fareMultiplier: 1.35, unpleasantChanceMultiplier: 1.8 },
@@ -1338,8 +1341,8 @@ export const CONFIG = Object.freeze({
       heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', isEv: false, isHeli: true, basePrice: 2400000, dailyUpkeep: 4200, fuelPerKm: 1.35, wearEnginePerKm: 0.14, wearSuspensionPerKm: 0.04, wearTiresPerKm: 0, dirtPerKm: 0.16, color: '#06b6d4' }
     }),
     CATALOG: Object.freeze([
-      { key: 'econ_logan', ru: 'Ренард Логэн', en: 'Renard Logen', carClass: 'economy', price: 155000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
-      { key: 'econ_sedan_old', ru: 'Ладия Гранто', en: 'Ladia Granto', carClass: 'economy', price: 185000, bodyStyle: 'sedan_compact', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'econ_logan', ru: 'Ренард Логэн', en: 'Renard Logen', carClass: 'economy', price: 65000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
+      { key: 'econ_sedan_old', ru: 'Ладия Гранто', en: 'Ladia Granto', carClass: 'economy', price: 78000, bodyStyle: 'sedan_compact', bodyRu: 'Седан', bodyEn: 'Sedan' },
       { key: 'econ_largus', ru: 'Ладия Ларгос', en: 'Ladia Largos', carClass: 'economy', price: 210000, bodyStyle: 'wagon', bodyRu: 'Универсал', bodyEn: 'Wagon' },
       { key: 'econ_polo', ru: 'Волькс Полло', en: 'Volks Pollo', carClass: 'economy', price: 225000, bodyStyle: 'liftback', bodyRu: 'Лифтбэк', bodyEn: 'Liftback' },
       { key: 'econ_solaris', ru: 'Хенда Соларио', en: 'Henda Solario', carClass: 'economy', price: 255000, bodyStyle: 'sedan_sleek', bodyRu: 'Седан', bodyEn: 'Sedan' },
@@ -1380,8 +1383,8 @@ export const CONFIG = Object.freeze({
       BREAKDOWN_RISK_START_CONDITION: 42,
       BASE_LOW_CONDITION_BREAKDOWN_PER_HOUR: 0.055,
       WRONG_SEASON_TIRE_BREAKDOWN_PER_HOUR: 0.65,
-      WRONG_SEASON_TIRE_WEAR_MULTIPLIER: 2.2,
-      TIRE_PENALTY_REAL_SEC: 300, // жёсткие 5 минут реального времени на СТО
+      WRONG_SEASON_TIRE_WEAR_MULTIPLIER: 1.45,
+      TIRE_PENALTY_REAL_SEC: 0, // Мягкий штраф вместо жёсткой блокировки на 5 мин
       TIRE_SEASON_GRACE_HOURS: 24,
       COMFORT_PLUS_MIN_CONDITION: 65,
       COMFORT_PLUS_MIN_CLEANLINESS: 60
@@ -1399,7 +1402,7 @@ export const CONFIG = Object.freeze({
     CANDIDATES_REFRESH_HOURS: 24,
     CANDIDATES_MANUAL_REFRESH_COST: 3500,
     PILOT_COOLDOWN_HOURS: 48,
-    HIRE_COST_PER_SKILL: 1800,
+    HIRE_COST_PER_SKILL: 1000,
     BASE_HOURLY_SALARY: 88,
     SALARY_PER_STAT_POINT: 11,
     MIN_EFFECTIVE_HOURLY: 100,
@@ -1409,12 +1412,12 @@ export const CONFIG = Object.freeze({
     LOW_STAMINA_THRESHOLD_RATIO: 0.2,
     SKILL_WEAR_REDUCTION_PER_STAR: 0.08,
     SPEED_DURATION_BONUS_PER_STAR: 0.07,
-    BREAK_MIN_GAP_SEC: 65,
-    BREAK_MAX_GAP_SEC: 120,
+    BREAK_MIN_GAP_SEC: 240,
+    BREAK_MAX_GAP_SEC: 360,
     BREAKS: Object.freeze({
-      lunch: { id: 'lunch', ru: 'Обед', en: 'Lunch break', minSec: 26, maxSec: 36 },
-      smoke: { id: 'smoke', ru: 'Перекур', en: 'Smoke break', minSec: 24, maxSec: 34 },
-      restroom: { id: 'restroom', ru: 'В туалет', en: 'Restroom break', minSec: 12, maxSec: 18 }
+      lunch: { id: 'lunch', ru: 'Обед', en: 'Lunch break', minSec: 6, maxSec: 10 },
+      smoke: { id: 'smoke', ru: 'Перекур', en: 'Stretch break', minSec: 5, maxSec: 8 },
+      restroom: { id: 'restroom', ru: 'В туалет', en: 'Pit stop', minSec: 4, maxSec: 7 }
     }),
     FIRST_NAMES_RU: Object.freeze(['Алексей', 'Дмитрий', 'Сергей', 'Руслан', 'Андрей', 'Максим', 'Тимур', 'Павел', 'Виктор', 'Николай', 'Артём', 'Ильдар', 'Михаил', 'Денис', 'Роман', 'Марат']),
     LAST_NAMES_RU: Object.freeze(['Иванов', 'Петров', 'Смирнов', 'Кузнецов', 'Соколов', 'Морозов', 'Волков', 'Ахметов', 'Новиков', 'Фёдоров', 'Орлов', 'Тарасов', 'Белов', 'Комаров', 'Макаров', 'Калинин']),
@@ -1483,7 +1486,7 @@ export const CONFIG = Object.freeze({
         descRu: 'Клиент жалуется на объезд пробки и требует возврат по заказу.',
         descEn: 'Passenger complains about a detour and demands a partial refund.',
         choices: [
-          { ru: 'Компенсировать 900 ₽ (+0.05★)', en: 'Refund 900 $ (+0.05★)', money: -900, rating: 0.05 },
+          { ru: 'Компенсировать 900 ₽ (+0.05★)', en: 'Refund $900 (+0.05★)', money: -900, rating: 0.05 },
           { ru: 'Отказать (риск −0.08★)', en: 'Decline (−0.08★ risk)', money: 0, rating: -0.08 }
         ]
       },
@@ -1494,7 +1497,7 @@ export const CONFIG = Object.freeze({
         descRu: 'Инспектор просит путевой лист и подтверждение предрейсового осмотра.',
         descEn: 'Officer requests waybill verification and pre-trip inspection sign-off.',
         choices: [
-          { ru: 'Подписать акт и оплатить пошлину 1 200 ₽', en: 'Sign report & pay 1,200 $ fee', money: -1200, rating: 0.02 },
+          { ru: 'Подписать акт и оплатить пошлину 1 200 ₽', en: 'Sign report & pay $1,200 fee', money: -1200, rating: 0.02 },
           { ru: 'Отправить на доп. проверку (−100 ₽, но −0.06★)', en: 'Delay check (−0.06★)', money: -100, rating: -0.06 }
         ]
       },
@@ -1505,8 +1508,8 @@ export const CONFIG = Object.freeze({
         descRu: 'Корпоративный клиент готов доплатить премию за личное подтверждение директора.',
         descEn: 'Corporate client offers a rush bonus if director confirms immediately.',
         choices: [
-          { ru: 'Подтвердить бронь (+2 400 ₽)', en: 'Confirm VIP (+2,400 $)', money: 2400, rating: 0.04 },
-          { ru: 'Передать стандартной очереди (+600 ₽)', en: 'Pass to queue (+600 $)', money: 600, rating: 0 }
+          { ru: 'Подтвердить бронь (+2 400 ₽)', en: 'Confirm VIP (+$2,400)', money: 2400, rating: 0.04 },
+          { ru: 'Передать стандартной очереди (+600 ₽)', en: 'Pass to queue (+$600)', money: 600, rating: 0 }
         ]
       },
       {
@@ -1516,7 +1519,7 @@ export const CONFIG = Object.freeze({
         descRu: 'Датчик ТРК выдал расхождение — требуется ручная сверка директором.',
         descEn: 'Pump sensor flagged a variance — requires director sign-off.',
         choices: [
-          { ru: 'Калибровать за 700 ₽ (без потерь)', en: 'Calibrate 700 $ (clean)', money: -700, rating: 0.03 },
+          { ru: 'Калибровать за 700 ₽ (без потерь)', en: 'Calibrate $700 (clean)', money: -700, rating: 0.03 },
           { ru: 'Проигнорировать (−30 л АИ-95)', en: 'Skip (−30L fuel loss)', money: 0, fuelLoss: 30, rating: -0.04 }
         ]
       },
@@ -1527,8 +1530,8 @@ export const CONFIG = Object.freeze({
         descRu: 'Зависла транзакция за смену — перезагрузите шлюз вручную.',
         descEn: 'Payment batch stalled — reboot director terminal now.',
         choices: [
-          { ru: 'Перезагрузить и подтвердить (+1 100 ₽)', en: 'Reboot & settle (+1,100 $)', money: 1100, rating: 0.02 },
-          { ru: 'Отложить (−500 ₽ комиссия)', en: 'Defer (−500 $ fee)', money: -500, rating: -0.03 }
+          { ru: 'Перезагрузить и подтвердить (+1 100 ₽)', en: 'Reboot & settle (+$1,100)', money: 1100, rating: 0.02 },
+          { ru: 'Отложить (−500 ₽ комиссия)', en: 'Defer (−$500 fee)', money: -500, rating: -0.03 }
         ]
       }
     ])
@@ -2106,6 +2109,15 @@ export const CONFIG = Object.freeze({
 
   PROGRESSION: Object.freeze({
     LOGIN_REWARDS_7_DAYS: Object.freeze([3000, 5000, 8000, 12000, 18000, 26000, 42000]),
+    OFFLINE_MIN_SEC: 180,
+    OFFLINE_MAX_MS: 14400000,
+    OFFLINE_EFFICIENCY: 0.5,
+    SHORTFALL_AD_MAX_RATIO: 0.45,
+    SESSION_TASKS: Object.freeze([
+      { id: 'st_rides5', metric: 'session_trips', target: 5, ru: 'Серия заказов', en: 'Dispatch 5 rides' },
+      { id: 'st_wave', metric: 'session_events', target: 1, ru: 'Поймать событие', en: 'Catch a street event' },
+      { id: 'st_clean3', metric: 'session_clean_rides', target: 3, ru: '3 чистые поездки', en: '3 clean rides' }
+    ]),
     REWARDED_AD: Object.freeze({
       REVENUE_MULTIPLIER: 2.0,
       REVENUE_BOOST_DURATION_MS: 600000,
@@ -2137,7 +2149,7 @@ export const CONFIG = Object.freeze({
       { id: 'branch_owner', ru: 'Городская сеть', en: 'City Franchise', descRu: 'Откройте первый филиал таксопарка.', descEn: 'Open your first regional branch.', reward: 40000 },
       { id: 'vip_unlocked', ru: 'Безупречный рейтинг', en: '5-Star Reputation', descRu: 'Держите рейтинг ≥ 4.80 после 15+ поездок.', descEn: 'Hold ≥ 4.80★ rating after 15+ trips.', reward: 22000 },
       { id: 'trips_100', ru: 'Сотня маршрутов', en: '100 Rides', descRu: 'Завершите 100 пассажирских поездок.', descEn: 'Complete 100 passenger trips.', reward: 38000 },
-      { id: 'millionaire', ru: 'Первый миллион', en: 'First Million', descRu: 'Достигните оценки парка в 1 000 000 ₽.', descEn: 'Reach 1,000,000 $ park valuation.', reward: 45000 }
+      { id: 'millionaire', ru: 'Первый миллион', en: 'First Million', descRu: 'Достигните оценки парка в 1 000 000 ₽.', descEn: 'Reach $1,000,000 park valuation.', reward: 45000 }
     ])
   }),
 
@@ -2156,13 +2168,13 @@ export const CONFIG = Object.freeze({
   }),
 
   DAILY_REWARDS: Object.freeze([
-    { day: 1, icon: '💵', cash: 15000, labelRu: '+15 000 ₽', labelEn: '+$15,000', ru: 'Стартовый бонус', en: 'Welcome Cash' },
-    { day: 2, icon: '⚡', cash: 25000, boostMin: 10, labelRu: '2× 10м + 25К', labelEn: '2× 10m + 25K', ru: 'Доход ×2 на 10 мин', en: '2× Income Rush' },
-    { day: 3, icon: '🛠️', freeUpgrade: 1, labelRu: 'Беспл. апгрейд', labelEn: 'Free Upgrade', ru: 'Бесплатный апгрейд', en: 'Free Base Upgrade' },
-    { day: 4, icon: '💰', cash: 75000, labelRu: '+75 000 ₽', labelEn: '+$75,000', ru: 'Заначка магната', en: 'Tycoon Stash' },
-    { day: 5, icon: '🚕', carKey: 'comf_octavia', fallbackCash: 180000, labelRu: 'Шкорда Октава', labelEn: 'Skorda Oktava', ru: 'Комфорт-такси', en: 'Free Comfort Cab' },
-    { day: 6, icon: '🔥', cash: 180000, boostMin: 20, labelRu: '2× 20м + 180К', labelEn: '2× 20m + 180K', ru: 'Мега-буст 2×', en: 'Mega Surge' },
-    { day: 7, icon: '👑', carKey: 'ev_zeekr', cash: 250000, fallbackCash: 500000, labelRu: 'Зикер EV + 250К', labelEn: 'Ziker EV + 250K', ru: 'Главный приз 7 дня!', en: 'VIP Day 7 Grand Prize' }
+    { day: 1, type: 'cash', amount: 15000, cash: 15000, icon: '💵', title: 'Welcome Cash', titleRu: 'Стартовый бонус', label: '+$15,000', labelRu: '+15 000 ₽', labelEn: '+$15,000', ru: 'Стартовый бонус', en: 'Welcome Cash' },
+    { day: 2, type: 'boost', boostMin: 10, cashBonus: 25000, cash: 25000, icon: '⚡', title: '2× Income Rush', titleRu: 'Доход ×2 на 10 мин', label: '2× 10m + 25K', labelRu: '2× 10м + 25К', labelEn: '2× 10m + 25K', ru: 'Доход ×2 на 10 мин', en: '2× Income Rush' },
+    { day: 3, type: 'upgrade', freeUpgrade: 1, cashFallback: 55000, icon: '🛠️', title: 'Free Base Upgrade', titleRu: 'Бесплатный апгрейд', label: 'Free Upgrade', labelRu: 'Беспл. апгрейд', labelEn: 'Free Upgrade', ru: 'Бесплатный апгрейд', en: 'Free Base Upgrade' },
+    { day: 4, type: 'cash', amount: 75000, cash: 75000, icon: '💰', title: 'Tycoon Stash', titleRu: 'Заначка магната', label: '+$75,000', labelRu: '+75 000 ₽', labelEn: '+$75,000', ru: 'Заначка магната', en: 'Tycoon Stash' },
+    { day: 5, type: 'car', carKey: 'comf_octavia', cashFallback: 180000, fallbackCash: 180000, icon: '🚕', title: 'Free Comfort Cab', titleRu: 'Комфорт-такси', label: 'Skorda Oktava', labelRu: 'Шкорда Октава', labelEn: 'Skorda Oktava', ru: 'Комфорт-такси', en: 'Free Comfort Cab' },
+    { day: 6, type: 'boost', boostMin: 20, cashBonus: 180000, cash: 180000, icon: '🔥', title: 'Mega Surge', titleRu: 'Мега-буст 2×', label: '2× 20m + 180K', labelRu: '2× 20м + 180К', labelEn: '2× 20m + 180K', ru: 'Мега-буст 2×', en: 'Mega Surge' },
+    { day: 7, type: 'car_plus_cash', carKey: 'ev_zeekr', cashBonus: 250000, cash: 250000, cashFallback: 500000, fallbackCash: 500000, icon: '👑', title: 'VIP Day 7 Grand Prize', titleRu: 'Главный приз 7 дня!', label: 'Ziker EV + 250K', labelRu: 'Зикер EV + 250К', labelEn: 'Ziker EV + 250K', ru: 'Главный приз 7 дня!', en: 'VIP Day 7 Grand Prize' }
   ]),
 
   LUCKY_SPIN: Object.freeze({

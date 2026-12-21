@@ -67,7 +67,7 @@ export function upgradeWarehouseStorage(resId) {
   }
   const cost = getWarehouseUpgradeCost(resId);
   if (state.money < cost) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`) };
+    return { ok: false, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(cost)}`, `Need ${getCurrencySymbol()}${formatNumber(cost)}`) };
   }
 
   adjustMoney(-cost, 'construction', { warehouseUpgrade: resId, level: lvl + 1 });
@@ -76,7 +76,7 @@ export function upgradeWarehouseStorage(resId) {
   playSfx('service_done');
   pushFloatingFeedback({
     text: `${L('Склад расширен', 'Storage upgraded')} (${L('Ур.', 'Lvl')} ${lvl + 1})`,
-    subtext: `−${formatNumber(cost)} ${getCurrencySymbol()}`,
+    subtext: `−${getCurrencySymbol()}${formatNumber(cost)}`,
     color: '#4ade80'
   });
   emitEvent('warehouse_changed', state.warehouse);
@@ -170,7 +170,7 @@ export function previewSupplyOrder(resId, batchId = 'medium', tierId = null) {
       marketMult,
       deliverySec,
       tierId: tier.id,
-      reason: L(`Нужно ${formatNumber(cost)} ₽`, `Need ${formatNumber(cost)} $`)
+      reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(cost)}`, `Need ${getCurrencySymbol()}${formatNumber(cost)}`)
     };
   }
 
@@ -196,9 +196,7 @@ export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { sil
 
   adjustMoney(-check.cost, category, { resId, amount: check.amount, tierId: check.tierId });
 
-  const rt = getParkRt();
   const hasActiveOrDepartingTruck =
-    (rt.truckDepartingSec || 0) > 0 ||
     state.warehouse.deliveries.some((d) => d.status === 'in_transit' || d.status === 'awaiting_receive');
 
   const delivery = {
@@ -224,7 +222,7 @@ export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { sil
         : `${L('Выехал снабженец:', 'Supply truck dispatched:')} +${formatDecimal(check.amount, 1)} ${L(cfg.unitRu, cfg.unitEn)}`,
       subtext: hasActiveOrDepartingTruck
         ? L('Приедет после отъезда текущего грузовика', 'Dispatches after current truck departs')
-        : `−${formatNumber(check.cost)} ${getCurrencySymbol()}`,
+        : `−${getCurrencySymbol()}${formatNumber(check.cost)}`,
       color: '#38bdf8'
     });
   }
@@ -251,7 +249,7 @@ export function confirmReceiveDelivery(deliveryId) {
   state.warehouse.deliveries.splice(idx, 1);
 
   const rt = getParkRt();
-  rt.truckDepartingSec = 7.0; // Следующий грузовик выедет только когда этот покинет территорию
+  rt.truckDepartingSec = 0; // No 7s blocking pause between supply trucks
 
   const cap = getResourceCapacity(d.resourceId);
   const prevStock = getResourceStock(d.resourceId);
@@ -329,7 +327,7 @@ export function sellDepotSurplus(resId, ratio = 0.5) {
   const cfg = getResourceConfig(resId);
   playSfx('cash');
   pushFloatingFeedback({
-    text: `+${formatNumber(payout)} ${getCurrencySymbol()}`,
+    text: `+${getCurrencySymbol()}${formatNumber(payout)}`,
     subtext: `${L('Биржа:', 'Market sale:')} −${formatNumber(amount)} ${L(cfg.unitRu, cfg.unitEn)}`,
     color: '#4ade80'
   });
@@ -348,6 +346,57 @@ export function fillAllWarehouseToMax({ ratio = 1.0 } = {}) {
     }
   }
   emitEvent('warehouse_changed', state.warehouse);
+}
+
+export function previewRestockAllCost(groupFilter = null) {
+  const state = getState();
+  let totalCost = 0;
+  let missingCount = 0;
+  const discRatio = getWholesaleDiscountRatio();
+  for (const res of Object.values(CONFIG.WAREHOUSE.RESOURCES)) {
+    if (groupFilter && res.group !== groupFilter) continue;
+    const cap = getResourceCapacity(res.id);
+    const cur = getResourceStock(res.id);
+    const need = Math.max(0, cap - cur);
+    if (need > 0.5) {
+      const unitCost = getMarketResourceUnitCost(res.id);
+      totalCost += Math.round(need * unitCost * (1 - discRatio) * 0.92);
+      missingCount += 1;
+    }
+  }
+  const roundedCost = Math.max(0, totalCost);
+  return {
+    ok: missingCount > 0 && state.money >= roundedCost,
+    totalCost: roundedCost,
+    missingCount,
+    orderCount: missingCount
+  };
+}
+
+export function restockAllSuppliesInstant(groupFilter = null) {
+  const state = getState();
+  const { totalCost, missingCount } = previewRestockAllCost(groupFilter);
+  if (missingCount === 0) {
+    return { ok: false, reason: 'Supplies are already at full capacity!' };
+  }
+  if (state.money < totalCost) {
+    return { ok: false, reason: `Need $${formatNumber(totalCost)} to restock` };
+  }
+  if (totalCost > 0) adjustMoney(-totalCost, 'consumables', { reason: 'instant_restock_all', groupFilter });
+  for (const res of Object.values(CONFIG.WAREHOUSE.RESOURCES)) {
+    if (groupFilter && res.group !== groupFilter) continue;
+    state.warehouse.stock[res.id] = getResourceCapacity(res.id);
+    if (state.warehouse.lowAlertSent) state.warehouse.lowAlertSent[res.id] = false;
+  }
+  state.lifetimeStats.supplyOrdersPlaced = (state.lifetimeStats.supplyOrdersPlaced || 0) + 1;
+  playSfx('cash');
+  pushFloatingFeedback({
+    text: `Restocked! −$${formatNumber(totalCost)}`,
+    subtext: 'All bays topped up to 100%',
+    color: '#4ade80'
+  });
+  emitEvent('warehouse_changed', state.warehouse);
+  return { ok: true, totalCost, orderedCount: missingCount };
 }
 
 export function calculateWarehouseValuation() {
@@ -402,22 +451,17 @@ export function tickWarehouse(dtSec, dtGameHours) {
     }
   }
 
-  // 3. Строгая очередь грузовиков снабжения (по одному: приехал -> разгрузили -> уехал -> поехал следующий)
-  if ((rt.truckDepartingSec || 0) > 0) {
-    rt.truckDepartingSec = Math.max(0, rt.truckDepartingSec - dtSec);
-  }
+  // 3. Очередь грузовиков снабжения с авто-разгрузкой (без 7с блокировки)
+  rt.truckDepartingSec = 0;
 
   const deliveries = state.warehouse.deliveries;
   let activeTruck = deliveries.find((d) => d.status === 'awaiting_receive' || d.status === 'in_transit');
 
-  // Если более 1 грузовика оказались in_transit из старого сейва — ставим лишние в очередь
-  if (activeTruck) {
-    for (const d of deliveries) {
-      if (d !== activeTruck && d.status === 'in_transit') {
-        d.status = 'queued';
-      }
-    }
-  } else if ((rt.truckDepartingSec || 0) <= 0) {
+  if (activeTruck && activeTruck.status === 'awaiting_receive') {
+    confirmReceiveDelivery(activeTruck.id);
+    activeTruck = null;
+  }
+  if (!activeTruck) {
     const nextQueued = deliveries.find((d) => d.status === 'queued');
     if (nextQueued) {
       nextQueued.status = 'in_transit';
@@ -426,20 +470,26 @@ export function tickWarehouse(dtSec, dtGameHours) {
     }
   }
 
+  // Optional auto-restock contractor (enabled by player toggle once Day 3+ unlocked)
+  if (state.warehouse.autoRestock && dtSec > 0) {
+    rt.autoRestockAcc = (rt.autoRestockAcc || 0) + dtSec;
+    if (rt.autoRestockAcc >= 8.0) {
+      rt.autoRestockAcc = 0;
+      for (const resId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
+        const ratio = getResourceStock(resId) / Math.max(1, getResourceCapacity(resId));
+        if (ratio < 0.28 && !deliveries.some((d) => d.resourceId === resId)) {
+          placeSupplyOrder(resId, 'medium', 'standard', { silent: true });
+          break;
+        }
+      }
+    }
+  }
+
   if (activeTruck && activeTruck.status === 'in_transit') {
     activeTruck.remainingSec -= dtSec;
     if (activeTruck.remainingSec <= 0) {
       activeTruck.remainingSec = 0;
-      activeTruck.status = 'awaiting_receive';
-      const cfg = getResourceConfig(activeTruck.resourceId);
-      playSfx('horn');
-      pushFloatingFeedback({
-        text: `${L('Груз прибыл:', 'Cargo arrived:')} ${L(cfg.ru, cfg.en)}!`,
-        subtext: L('Подпишите накладную у склада для разгрузки', 'Sign waybill at depot to unload'),
-        color: '#ffb800',
-        worldPos: { x: -12, y: 0, z: -6 }
-      });
-      emitEvent('warehouse_changed', state.warehouse);
+      confirmReceiveDelivery(activeTruck.id);
     }
   }
 

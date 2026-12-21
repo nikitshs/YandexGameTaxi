@@ -61,6 +61,38 @@ export function formatNumber(num) {
   return (currentLang === 'en' ? NF_EN : NF_RU).format(Math.round(Number(num) || 0));
 }
 
+export function formatCompactNumber(num) {
+  const n = Number(num) || 0;
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  const fmt = (val, suffix) => {
+    const rounded = val >= 100 ? Math.round(val) : Math.round(val * 10) / 10;
+    const str = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, '');
+    return `${sign}${str}${suffix}`;
+  };
+  if (abs >= 1e12) return fmt(abs / 1e12, currentLang === 'en' ? 'T' : 'Т');
+  if (abs >= 1e9) return fmt(abs / 1e9, currentLang === 'en' ? 'B' : 'Млрд');
+  if (abs >= 1e6) return fmt(abs / 1e6, currentLang === 'en' ? 'M' : 'М');
+  if (abs >= 1e3) return fmt(abs / 1e3, currentLang === 'en' ? 'K' : 'К');
+  return `${sign}${formatNumber(abs)}`;
+}
+
+export function formatExactUsd(num) {
+  const n = Math.round(Number(num) || 0);
+  const sign = n < 0 ? '-' : '';
+  const formatted = formatNumber(Math.abs(n));
+  return currentLang === 'en' ? `${sign}$${formatted}` : `${sign}${formatted} ₽`;
+}
+
+export function formatCompactUsd(num) {
+  const n = Number(num) || 0;
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs < 1000) return formatExactUsd(n);
+  const compact = formatCompactNumber(abs);
+  return currentLang === 'en' ? `${sign}$${compact}` : `${sign}${compact} ₽`;
+}
+
 export function formatDecimal(num, maxDecimals = 1) {
   const n = Number(num) || 0;
   const factor = Math.pow(10, Math.max(0, maxDecimals));

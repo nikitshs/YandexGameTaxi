@@ -29,8 +29,13 @@ function closeMiniGameModal() {
     rootEl.style.display = 'none';
     rootEl.innerHTML = '';
   }
+  // Smoothly convert unfinished manual rides into auto-trips (never cancel player's order/cash)
   if (prev && prev.kind === 'ride' && !prev.finished && prev.tripId) {
-    cancelManualRide(prev.tripId);
+    const trip = (getState().activeTrips || []).find((t) => t.id === prev.tripId);
+    if (trip) {
+      trip.isManualRide = false;
+      trip.manualBonusMult = 1.0;
+    }
   }
 }
 
@@ -195,12 +200,22 @@ function releaseRefuelNozzle() {
   session.holding = false;
   rootEl?.querySelector('#mg-nozzle-btn')?.classList.remove('active');
 
+  // Credit proportional fuel pumped on early release instead of rejecting the player
+  if (session.pumped > 0.2 && session.pumped < session.minGreen) {
+    session.finished = true;
+    completeCarBayService(session.carId, {
+      manual: true,
+      qualityGrade: 'good',
+      overfillUnits: 0
+    });
+    return;
+  }
   if (session.pumped < session.minGreen) {
     const hintEl = rootEl?.querySelector('#mg-refuel-hint');
     if (hintEl) {
       hintEl.textContent = L(
-        `Долейте до зелёного допуска (${session.minGreen.toFixed(1)}+)`,
-        `Keep holding until the green mark (${session.minGreen.toFixed(1)}+)`
+        'Удерживайте кнопку подачи (или ПРОБЕЛ)',
+        'Hold the dispense trigger (or SPACE)'
       );
     }
     return;
@@ -369,7 +384,7 @@ function tickWashMiniGame(dtSec) {
     ctx.stroke();
   }
 
-  if (cleanRatio >= 0.94 && !session.finished) {
+  if (cleanRatio >= 0.86 && !session.finished) {
     session.finished = true;
     completeCarBayService(session.carId, {
       manual: true,
@@ -517,10 +532,8 @@ export function initMiniGames() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (!session || session.finished) return;
-    const tag = document.activeElement?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!session || session.finished) return;
     if (session.kind === 'ride') {
       if (e.code === 'Escape') {
         closeMiniGameModal();
@@ -1397,7 +1410,7 @@ function renderBuildingEventShell(subtitle, innerHtml) {
       <div class="checker-strip"></div>
       <div class="mg-header">
         <div>
-          <div class="mg-kicker">BUILDING OPERATION • BONUS +$</div>
+          <div class="mg-kicker">${L('ИНТЕРАКТИВ ЗДАНИЯ • НАГРАДА +$', 'BUILDING OPERATION • BONUS +$')}</div>
           <h3>${svgIcon('bolt', 18)} <span>${session.zoneTitle} — ${subtitle}</span></h3>
         </div>
         <button class="icon-ctrl-btn" data-mg-action="close" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>

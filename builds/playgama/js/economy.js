@@ -8,6 +8,8 @@ import {
   archiveAndResetDailyStats,
   setUnpaidUpkeepState,
   applyDirectRatingPenalty,
+  setPauseReason,
+  setDaySummaryReport,
   pushFloatingFeedback,
   forEachUnlockedPark,
   getCityPriceScale,
@@ -149,7 +151,7 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
 
 export function processMidnightUpkeepAndRollover(newDay) {
   const state = getState();
-  const totalUpkeep = calculateDailyUpkeepTotal();
+  const totalUpkeep = newDay <= 2 ? 0 : calculateDailyUpkeepTotal();
 
   if (totalUpkeep > 0) {
     if (state.money >= totalUpkeep) {
@@ -200,7 +202,16 @@ export function processMidnightUpkeepAndRollover(newDay) {
   const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
   const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
 
+  const unlockNotices = {
+    2: L('День 2: открыты Водители, Подарки и Колесо Удачи!', 'Day 2: Drivers, Daily Rewards & Lucky Spin unlocked!'),
+    3: L('День 3: открыты Авто-сервис и Авто-склад!', 'Day 3: Auto-Service & Auto-Restock unlocked!'),
+    4: L('День 4: открыты Сезоны, Шины и Штрафы (1 клик)!', 'Day 4: Seasons, Tires & 1-Click Fines unlocked!'),
+    5: L('День 5: открыты Тендеры, Банк, R&D и Новые города!', 'Day 5: Tenders, Bank, R&D & City Expansion unlocked!')
+  };
+  const unlockedNote = unlockNotices[newDay] || '';
+
   const report = {
+    day: newDay - 1,
     finishedDay: newDay - 1,
     newDay,
     pnl: finishedPnL,
@@ -210,6 +221,8 @@ export function processMidnightUpkeepAndRollover(newDay) {
     valuation: calculateParkValuation(),
     penaltySummary,
     worldEconomy,
+    unlockedNote,
+    doubledByAd: false,
     season: {
       id: season.id,
       ru: season.ru,
@@ -221,10 +234,13 @@ export function processMidnightUpkeepAndRollover(newDay) {
     roadsideClientsToday
   };
 
-  // Balanced Sim: DO NOT pause gameplay at midnight; store report and show non-blocking HUD toast
   state.runtime.latestDayReport = report;
-  state.runtime.dailyToastVisibleUntilMs = Date.now() + 8000;
+  setPauseReason('dayReport', true);
+  setDaySummaryReport(report);
   emitEvent('day_summary_toast', report);
+  if (unlockedNote) {
+    pushFloatingFeedback({ text: unlockedNote, color: '#38bdf8' });
+  }
 }
 
 export function initEconomy() {

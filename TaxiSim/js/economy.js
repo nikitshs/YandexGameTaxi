@@ -1,6 +1,5 @@
 // js/economy.js
-// Экономические расчёты v3: раздельный учёт всех доходов и расходов (ЗП водителей, ЗП базы,
-// топливо, расходники, штрафы, пени, земля, стройка), отчёт в 00:00 с паузой и мировой экономикой
+// Economic calculations: USD compact/exact formatting, fleet valuation, daily P&L, and non-blocking midnight summary toast
 
 import { CONFIG } from './config.js';
 import {
@@ -14,9 +13,10 @@ import {
   pushFloatingFeedback,
   forEachUnlockedPark,
   getCityPriceScale,
-  subscribe
+  subscribe,
+  emitEvent
 } from './state.js';
-import { L, formatNumber, getCurrencySymbol } from './i18n.js';
+import { L, formatExactUsd, formatCompactUsd } from './i18n.js';
 import { calculateCarValuation, countCarsWithWrongSeasonTires, getRequiredTireTypeForSeason } from './cars.js';
 import { calculateZonesValuation, getParkHqBonuses } from './buildings.js';
 import { calculateWarehouseValuation } from './warehouse.js';
@@ -25,10 +25,12 @@ import { processMidnightFinePenalties } from './fines.js';
 import { rollMidnightMarketHeadline } from './market.js';
 import { getCurrentSeasonConfig } from './time.js';
 
-export function formatRubles(amount) {
-  const num = Math.round(Number(amount) || 0);
-  const sign = num < 0 ? '−' : '';
-  return `${sign}${formatNumber(Math.abs(num))} ${getCurrencySymbol()}`;
+export function formatRubles(amount, { exact = false } = {}) {
+  const num = Number(amount) || 0;
+  if (exact || Math.abs(num) < 10000) {
+    return formatExactUsd(num);
+  }
+  return formatCompactUsd(num);
 }
 
 export function isAdRevenueBoostActive(nowTimestamp = Date.now()) {
@@ -40,9 +42,8 @@ export function getAdBoostRemainingSec(nowTimestamp = Date.now()) {
   return remMs > 0 ? Math.ceil(remMs / 1000) : 0;
 }
 
-export function isGreenWaveActive(nowMs = Date.now()) {
-  const st = getState();
-  return Math.max(Number(st.runtime?.greenWaveUntilMs) || 0, Number(st.greenWaveUntilMs) || 0) > nowMs;
+export function isGreenWaveActive(nowTimestamp = Date.now()) {
+  return (getState().runtime?.greenWaveUntilMs || 0) > nowTimestamp;
 }
 
 export function getPrestigeRevenueMultiplier() {
@@ -134,10 +135,10 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
     fines,
     finePenalties,
     loanRepayments,
+    operatingExpenses,
     construction: stats.construction,
     landPurchases,
     carPurchases: stats.carPurchases,
-    operatingExpenses,
     capexExpenses,
     totalExpenses,
     operatingProfit: totalIncome - operatingExpenses,
@@ -150,7 +151,7 @@ export function getDailyPnLSummary(stats = getState().dailyStats) {
 
 export function processMidnightUpkeepAndRollover(newDay) {
   const state = getState();
-  const totalUpkeep = calculateDailyUpkeepTotal();
+  const totalUpkeep = newDay <= 2 ? 0 : calculateDailyUpkeepTotal();
 
   if (totalUpkeep > 0) {
     if (state.money >= totalUpkeep) {
@@ -161,7 +162,7 @@ export function processMidnightUpkeepAndRollover(newDay) {
       setUnpaidUpkeepState(state.unpaidUpkeepDays + 1, true);
       applyDirectRatingPenalty(CONFIG.ECONOMY.UNPAID_UPKEEP_RATING_PENALTY);
       pushFloatingFeedback({
-        text: L('Долг по содержанию автопарка!', 'Unpaid daily fleet upkeep!'),
+        text: L('Неоплачено содержание автопарка!', 'Unpaid daily fleet upkeep!'),
         color: '#ef4444',
         critical: true
       });
@@ -191,19 +192,26 @@ export function processMidnightUpkeepAndRollover(newDay) {
   });
   processMidnightBankRollover();
 
-  // Собираем финальный P&L завершённого дня до архивации
   const finishedPnL = getDailyPnLSummary(state.dailyStats);
   const prevHistory = state.statsHistory[state.statsHistory.length - 1];
   const prevProfit = prevHistory ? getDailyPnLSummary(prevHistory).operatingProfit : null;
 
   archiveAndResetDailyStats(newDay);
 
-  // Обновляем мировую экономику и прогноз для нового дня
   const worldEconomy = rollMidnightMarketHeadline(newDay);
   const season = getCurrentSeasonConfig(state.gameTime.seasonIndex);
   const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
 
+  const unlockNotices = {
+    2: L('День 2: открыты Водители, Подарки и Колесо Удачи!', 'Day 2: Drivers, Daily Rewards & Lucky Spin unlocked!'),
+    3: L('День 3: открыты Авто-сервис и Авто-склад!', 'Day 3: Auto-Service & Auto-Restock unlocked!'),
+    4: L('День 4: открыты Сезоны, Шины и Штрафы (1 клик)!', 'Day 4: Seasons, Tires & 1-Click Fines unlocked!'),
+    5: L('День 5: открыты Тендеры, Банк, R&D и Новые города!', 'Day 5: Tenders, Bank, R&D & City Expansion unlocked!')
+  };
+  const unlockedNote = unlockNotices[newDay] || '';
+
   const report = {
+    day: newDay - 1,
     finishedDay: newDay - 1,
     newDay,
     pnl: finishedPnL,
@@ -213,6 +221,8 @@ export function processMidnightUpkeepAndRollover(newDay) {
     valuation: calculateParkValuation(),
     penaltySummary,
     worldEconomy,
+    unlockedNote,
+    doubledByAd: false,
     season: {
       id: season.id,
       ru: season.ru,
@@ -224,8 +234,13 @@ export function processMidnightUpkeepAndRollover(newDay) {
     roadsideClientsToday
   };
 
+  state.runtime.latestDayReport = report;
   setPauseReason('dayReport', true);
   setDaySummaryReport(report);
+  emitEvent('day_summary_toast', report);
+  if (unlockedNote) {
+    pushFloatingFeedback({ text: unlockedNote, color: '#38bdf8' });
+  }
 }
 
 export function initEconomy() {

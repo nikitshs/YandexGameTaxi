@@ -84,7 +84,7 @@ export function canBuyBuildSlot(slotId) {
   }
   const cost = getBuildSlotPurchaseCost(slotId);
   if (state.money < cost) {
-    return { ok: false, cost, reason: `Need ${getCurrencySymbol()}${formatNumber(cost)}` };
+    return { ok: false, cost, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(cost)}`, `Need ${getCurrencySymbol()}${formatNumber(cost)}`) };
   }
   return { ok: true, cost, reason: '' };
 }
@@ -163,7 +163,7 @@ export function canBuyLandSector(sectorId) {
   }
   const cost = roundCityCost(cfg.cost);
   if (state.money < cost) {
-    return { ok: false, cost, reason: `Need ${getCurrencySymbol()}${formatNumber(cost)}` };
+    return { ok: false, cost, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(cost)}`, `Need ${getCurrencySymbol()}${formatNumber(cost)}`) };
   }
   return { ok: true, cost, reason: '' };
 }
@@ -264,31 +264,31 @@ export function canBuildInSlot(slotId, zoneId, { useFreeToken = false } = {}) {
   const z = getZoneState(zoneId);
 
   if (!slotCfg || !slotSt || !isCityLotEnabled(slotId, cityCfg)) {
-    return { ok: false, reason: L('Lot not found', 'Lot not found') };
+    return { ok: false, reason: L('Участок не найден', 'Lot not found') };
   }
   if (!isSlotOwned(slotId)) {
-    return { ok: false, reason: L('Buy this lot first', 'Buy this lot first') };
+    return { ok: false, reason: L('Сначала купите участок', 'Buy this lot first') };
   }
   if (slotSt.buildingId) {
-    return { ok: false, reason: L('Lot already built', 'Lot already built') };
+    return { ok: false, reason: L('Участок уже застроен', 'Lot already built') };
   }
   if (!zCfg || !z || !isPlacementCompatible(slotCfg.slotType, zCfg.placement)) {
-    return { ok: false, reason: L('Incompatible lot type', 'Incompatible lot type') };
+    return { ok: false, reason: L('Неподходящий тип участка', 'Incompatible lot type') };
   }
   if (zCfg.cityOnly && zCfg.cityOnly !== cityCfg.id) {
-    return { ok: false, reason: L('Belongs to another city', 'Belongs to another city') };
+    return { ok: false, reason: L('Относится к другому городу', 'Belongs to another city') };
   }
   const reqTier = zCfg.minCityTier || 1;
   if ((cityCfg.tier || 1) < reqTier) {
-    return { ok: false, reason: L(`Unlocks at City Tier ${reqTier}+`, `Unlocks at City Tier ${reqTier}+`) };
+    return { ok: false, reason: L(`Откроется на ${reqTier}+ тире города`, `Unlocks at City Tier ${reqTier}+`) };
   }
   if (z.level > 0 || z.isConstructing) {
-    return { ok: false, reason: L('Already built', 'Already built') };
+    return { ok: false, reason: L('Уже построено', 'Already built') };
   }
   const hasFree = useFreeToken && (state.freeUpgradeTokens || 0) > 0;
   const cost = hasFree ? 0 : roundCityCost(zCfg.costs[0] || 0);
   if (!hasFree && state.money < cost) {
-    return { ok: false, cost, reason: L(`Need $${formatNumber(cost)}`, `Need $${formatNumber(cost)}`) };
+    return { ok: false, cost, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(cost)}`, `Need ${getCurrencySymbol()}${formatNumber(cost)}`) };
   }
   return { ok: true, cost, usedFreeToken: hasFree, reason: '' };
 }
@@ -394,8 +394,8 @@ function completeZoneConstruction(z, state = getState()) {
     playSfx('fanfare');
     if (cfg) {
       pushFloatingFeedback({
-        text: `${L(cfg.ru, cfg.en)} — Lvl ${z.level}!`,
-        subtext: L('Construction complete', 'Construction complete'),
+        text: `${L(cfg.ru, cfg.en)} — ${L('Ур.', 'Lvl')} ${z.level}!`,
+        subtext: L('Строительство завершено', 'Construction complete'),
         color: '#4ade80'
       });
     }
@@ -829,17 +829,17 @@ export function canUpgradeZone(zoneId, { useFreeToken = false } = {}) {
   const state = getState();
   const cfg = getZoneConfig(zoneId);
   const z = getZoneState(zoneId);
-  if (!cfg || !z) return { ok: false, reason: L('Zone not found', 'Zone not found') };
-  if (z.isConstructing) return { ok: false, reason: L('Construction in progress', 'Construction in progress') };
-  if (z.level >= cfg.maxLevel) return { ok: false, reason: L('Max level reached', 'Max level reached') };
+  if (!cfg || !z) return { ok: false, reason: L('Здание не найдено', 'Zone not found') };
+  if (z.isConstructing) return { ok: false, reason: L('Идёт строительство', 'Construction in progress') };
+  if (z.level >= cfg.maxLevel) return { ok: false, reason: L('Достигнут макс. уровень', 'Max level reached') };
   if (z.level === 0 && cfg.placement !== 'core') {
-    return { ok: false, reason: L('Choose an open land slot on the map', 'Choose an open land slot on the map') };
+    return { ok: false, reason: L('Выберите свободный участок на карте', 'Choose an open land slot on the map') };
   }
 
   const hasFree = useFreeToken && (state.freeUpgradeTokens || 0) > 0;
   const cost = hasFree ? 0 : getNextZoneUpgradeCost(zoneId);
   if (!hasFree && state.money < cost) {
-    return { ok: false, cost, reason: L(`Need $${formatNumber(cost)}`, `Need $${formatNumber(cost)}`) };
+    return { ok: false, cost, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(cost)}`, `Need ${getCurrencySymbol()}${formatNumber(cost)}`) };
   }
   return { ok: true, cost, usedFreeToken: hasFree, nextLevel: z.level + 1, reason: '' };
 }
@@ -1050,7 +1050,7 @@ export function canUpgradeStaffShift(roleId, shiftKey = 'day') {
   if (slot.level >= 5) return { ok: false, reason: L('Макс. мастерство 5★', 'Max rank 5★') };
   const cost = getStaffUpgradeCost(roleId, shiftKey);
   if (state.money < cost) {
-    return { ok: false, cost, reason: `Need ${getCurrencySymbol()}${formatNumber(cost)}` };
+    return { ok: false, cost, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(cost)}`, `Need ${getCurrencySymbol()}${formatNumber(cost)}`) };
   }
   return { ok: true, cost, nextLevel: slot.level + 1, reason: '' };
 }

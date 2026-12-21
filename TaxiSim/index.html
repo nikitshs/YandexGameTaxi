@@ -63,6 +63,7 @@
     <div id="tire-warning-banner" class="tire-warning-banner" role="alert"></div>
     <div id="incident-alert-banner" class="incident-alert-banner" role="alert" aria-live="assertive"></div>
     <div id="raise-alert-banner" class="raise-alert-banner" role="alert" aria-live="assertive"></div>
+    <div id="daily-toast-banner" class="daily-toast-banner" style="display:none;" role="status" aria-live="polite"></div>
 
     <!-- Снизу: круговые приборные датчики 7 расходников + выдвижное меню на телефоне + Док хабов -->
     <div class="cockpit-bottom">
@@ -115,6 +116,11 @@
 
   <!-- Уведомления статуса -->
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
+
+  <!-- Оверлей загрузки рекламы -->
+  <div id="ad-loading-overlay" class="ad-loading-overlay" style="display:none;">
+    <div class="ad-loading-card">⏳ Загрузка...</div>
+  </div>
 
   <script type="module" src="./js/main.js"></script>
 </body>

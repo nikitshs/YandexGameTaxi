@@ -3,7 +3,7 @@
 // 16 зданий, 2-сменный персонал с событиями отлучек, контроль директора и итоги дня
 
 import { CONFIG } from './config.js';
-import { L, setLang } from './i18n.js';
+import { L, setLang, getLang } from './i18n.js';
 
 const listeners = new Map();
 let uidCounter = 1;
@@ -488,7 +488,7 @@ function createInitialStateObject(preserved = {}) {
       nextCashAdTimestamp: preserved.adBoosts?.nextCashAdTimestamp ?? 0
     },
     settings: preserved.settings
-      ? { ...preserved.settings, lang: 'en' }
+      ? { ...preserved.settings, lang: preserved.settings.lang || 'en' }
       : {
           lang: 'en',
           soundEnabled: true,
@@ -533,6 +533,21 @@ function createInitialStateObject(preserved = {}) {
       greenWaveUntilMs: 0,
       latestDayReport: null,
       dailyToastVisibleUntilMs: 0,
+      sessionPlaySec: 0,
+      rushCombo: 0,
+      rushComboUntilMs: 0,
+      pendingOfflineOffer: null,
+      ordersPopoverOpen: false,
+      menuPopoverOpen: false,
+      sessionTasks: {
+        trips: 0,
+        events: 0,
+        cleanRides: 0,
+        claimed: false
+      },
+      lastShortfallAdAtMs: 0,
+      lastTuneAllAdAtMs: 0,
+      lastBoostPillShown: false,
       stateMapOpen: false,
       settingsOpen: false,
       leaderboardOpen: false,
@@ -548,6 +563,7 @@ function createInitialStateObject(preserved = {}) {
         ad: false,
         modal: false,
         sdkPause: false,
+        sdkVisibility: false,
         authDialog: false,
         dayReport: false,
         naming: false,
@@ -626,6 +642,7 @@ export function emitEvent(eventName, payload = null) {
 
 export function resetStateForNewGame({ preserveMeta = false } = {}) {
   const prevAuth = state?.runtime?.auth ? { ...state.runtime.auth } : null;
+  const activeLang = state?.settings?.lang || getLang() || 'en';
   const preserved = preserveMeta
     ? {
         achievements: state.achievements,
@@ -635,17 +652,16 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
         prestigePoints: state.prestigePoints,
         purchases: state.purchases,
         adBoosts: state.adBoosts,
-        settings: { ...state.settings, lang: 'en' },
+        settings: { ...state.settings, lang: activeLang },
         tutorialCompleted: state.tutorialCompleted
       }
     : {
-        settings: { ...(state?.settings || {}), lang: 'en' }
+        purchases: state.purchases,
+        settings: { ...(state?.settings || {}), lang: activeLang }
       };
 
   state = createInitialStateObject(preserved);
-  if (prevAuth) {
-    state.runtime.auth = prevAuth;
-  }
+  if (prevAuth) state.runtime.auth = prevAuth;
   setLang(state.settings.lang || 'en');
   emitEvent('state_reset', state);
   emitEvent('state_changed', { reason: 'reset' });
@@ -1039,7 +1055,10 @@ export function canUnlockCityPark(cityId) {
     return {
       ok: false,
       cost: cityCfg.unlockCost,
-      reason: `Need $${cityCfg.unlockCost.toLocaleString('en-US')}`
+      reason: L(
+        `Нужно $${cityCfg.unlockCost.toLocaleString('ru-RU')}`,
+        `Need $${cityCfg.unlockCost.toLocaleString('en-US')}`
+      )
     };
   }
   return { ok: true, cost: cityCfg.unlockCost, reason: '' };
@@ -1219,7 +1238,7 @@ export function hydrateStateFromSave(loadedData) {
 
   bindParkToState(activePark);
 
-  setLang('en');
+  setLang(state.settings?.lang || getLang() || 'en');
   emitEvent('state_hydrated', state);
   emitEvent('state_changed', { reason: 'hydrate' });
 }
@@ -1688,6 +1707,112 @@ export function setSelectedCar(carId) {
 export function setDaySummaryReport(reportObj) {
   state.runtime.daySummaryReport = reportObj;
   emitEvent('day_summary_changed', reportObj);
+}
+
+const FEATURE_UNLOCK_DAY = Object.freeze({
+  drivers: 2,
+  bonusRail: 2,
+  driverBreaks: 3,
+  serviceAuto: 3,
+  warehouseAuto: 3,
+  seasons: 4,
+  softTires: 4,
+  fines: 4,
+  raises: 5,
+  incidents: 5,
+  ecoCrises: 5,
+  tenders: 5,
+  marketing: 5,
+  bank: 5,
+  rd: 5,
+  corporate: 5,
+  cities: 5,
+  prestige: 5,
+  waybillManual: 99
+});
+
+export function isFeatureUnlocked(featureId, st = state) {
+  const day = Math.max(1, Number(st?.gameTime?.day) || 1);
+  if (day >= 5 && featureId !== 'waybillManual') return true;
+  if (featureId === 'bonusRail') {
+    return (
+      day >= 2 ||
+      (st?.quest?.claimedUpTo ?? -1) >= 1 ||
+      (st?.runtime?.sessionPlaySec || 0) >= 120 ||
+      (st?.lifetimeStats?.totalTripsCompleted || 0) >= 3
+    );
+  }
+  if (featureId === 'drivers') {
+    return (
+      day >= 2 ||
+      (st?.lifetimeStats?.totalTripsCompleted || 0) >= 2 ||
+      (st?.cars?.length || 0) >= 2 ||
+      (st?.drivers?.length || 0) > 0
+    );
+  }
+  return day >= (FEATURE_UNLOCK_DAY[featureId] ?? 1);
+}
+
+export function getTotalCityVault() {
+  let sum = 0;
+  for (const [cid, park] of Object.entries(state.parks || {})) {
+    if (cid === state.activeCityId) continue;
+    sum += Math.max(0, Math.floor(Number(park?.cityVault) || 0));
+  }
+  return sum;
+}
+
+export function collectCityVault(cityId) {
+  const park = state.parks?.[cityId];
+  if (!park) return 0;
+  const amt = Math.max(0, Math.floor(Number(park.cityVault) || 0));
+  if (amt <= 0) return 0;
+  park.cityVault = 0;
+  adjustMoney(amt, 'bg_passive', { cityId, vault: true });
+  emitEvent('city_vault_changed', { cityId, collected: amt, total: getTotalCityVault() });
+  return amt;
+}
+
+export function collectAllCityVaults() {
+  let total = 0;
+  for (const [cid, park] of Object.entries(state.parks || {})) {
+    const amt = Math.max(0, Math.floor(Number(park?.cityVault) || 0));
+    if (amt > 0) {
+      park.cityVault = 0;
+      total += amt;
+    }
+  }
+  if (total > 0) {
+    adjustMoney(total, 'bg_passive', { allVaults: true });
+    emitEvent('city_vault_changed', { collected: total, total: 0 });
+  }
+  return total;
+}
+
+export function getRushComboMultiplier(nowMs = Date.now()) {
+  const rt = state.runtime || {};
+  if ((rt.rushComboUntilMs || 0) <= nowMs || (rt.rushCombo || 0) <= 0) return 1.0;
+  if (rt.rushCombo >= 4) return 2.0;
+  if (rt.rushCombo >= 2) return 1.5;
+  return 1.2;
+}
+
+export function bumpRushCombo(nowMs = Date.now()) {
+  const rt = state.runtime || {};
+  if ((rt.rushComboUntilMs || 0) <= nowMs) {
+    rt.rushCombo = 1;
+  } else {
+    rt.rushCombo = Math.min(5, (rt.rushCombo || 0) + 1);
+  }
+  rt.rushComboUntilMs = nowMs + 14000;
+  const mult = getRushComboMultiplier(nowMs);
+  emitEvent('rush_combo_changed', { combo: rt.rushCombo, mult, untilMs: rt.rushComboUntilMs });
+  return mult;
+}
+
+export function setPendingOfflineOffer(offerObj) {
+  state.runtime.pendingOfflineOffer = offerObj || null;
+  emitEvent('offline_offer_changed', state.runtime.pendingOfflineOffer);
 }
 
 export function setPendingWaybill(deliveryIdOrNull) {

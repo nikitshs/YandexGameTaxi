@@ -14,7 +14,9 @@ import {
   withCityContext,
   adjustMoney,
   emitEvent,
-  getParkPassiveStatus
+  getParkPassiveStatus,
+  setPendingOfflineOffer,
+  isFeatureUnlocked
 } from './state.js';
 import { tickGameTime } from './time.js';
 import { initAudio, syncAudioMuteState } from './audio.js';
@@ -34,10 +36,10 @@ import {
   syncGameplayApi,
   syncStickyBanner
 } from './sdk.js';
-import { initJuiceFx } from './fx.js';
+import { initJuiceFx, setVehicleScreenPosResolver } from './fx.js';
 import { tickStreetEvents } from './events3d.js';
 import { loadInitialGameSave, saveGame, maybeAutosaveOnTick } from './save.js';
-import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
+import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas, getVehicleScreenPos } from './render.js';
 import { initMiniGames, tickMiniGames } from './minigames.js';
 import { initFinesOverlay, tickLawyerAutoPay } from './fines.js';
 import { initUi, tickUi } from './ui.js';
@@ -133,74 +135,17 @@ function tickInactiveParkPassive(park, cityId, dtGameHours) {
 
   const rt = park._rt || (park._rt = {});
   rt.bgPassiveHourlyRate = status.passivePerHour;
-  rt.bgEfficiencyPct = status.efficiencyPct;
+  rt.bgEfficiencyPct = 100;
 
-  const cars = Array.isArray(park.cars) ? park.cars : [];
-  const drivers = Array.isArray(park.drivers) ? park.drivers : [];
-  const zones = park.zones || {};
-  const stock = park.warehouse?.stock;
-  const opCars = cars.filter((c) => !c.isBroken);
-  const activePairs = Math.max(0, Math.min(opCars.length, Math.max(1, drivers.length)));
-
-  // 1. Silent passive income payout (no active-map floating pills or flying coins)
+  // Positive-only background cities: accumulate passive revenue in cityVault with zero breakdowns
   if (status.passivePerHour > 0) {
-    const cityCfg = CONFIG.CITIES.find((c) => c.id === cityId) || CONFIG.CITIES[0];
-    const threshold = Math.max(80, Math.round(120 * (cityCfg?.fareScale || 1)));
-    rt.bgPassiveAcc = (rt.bgPassiveAcc || 0) + status.passivePerHour * dtGameHours;
-    if (rt.bgPassiveAcc >= threshold) {
-      const payout = Math.floor(rt.bgPassiveAcc);
-      rt.bgPassiveAcc -= payout;
-      adjustMoney(payout, 'bg_passive', { cityId });
-    }
-  }
-
-  // 2. Gradual warehouse depletion requiring occasional restock visits
-  if (stock && activePairs > 0) {
-    let hadLowBefore = status.lowSupplies.length > 0;
-    let iceCount = 0;
-    let evCount = 0;
-    for (const c of opCars) {
-      if (CONFIG.CAR_CATALOG?.[c.modelKey]?.isElectric) evCount += 1;
-      else if (!CONFIG.CAR_CATALOG?.[c.modelKey]?.isHelicopter) iceCount += 1;
-    }
-    const fuelDraw = Math.min(activePairs, iceCount) * 0.42 * dtGameHours;
-    const evDraw = Math.min(activePairs, evCount) * 0.65 * dtGameHours;
-    if (stock.fuel !== undefined && fuelDraw > 0) stock.fuel = Math.max(0, stock.fuel - fuelDraw);
-    if (stock.electric !== undefined && evDraw > 0) stock.electric = Math.max(0, stock.electric - evDraw);
-    if (stock.chem !== undefined && (zones.car_wash?.level || 0) >= 1) {
-      stock.chem = Math.max(0, stock.chem - activePairs * 0.14 * dtGameHours);
-    }
-    if (stock.parts !== undefined && (zones.workshop?.level || 0) >= 1) {
-      stock.parts = Math.max(0, stock.parts - activePairs * 0.08 * dtGameHours);
-    }
-    if (stock.tires !== undefined && (zones.tire_center?.level || 0) >= 1) {
-      stock.tires = Math.max(0, stock.tires - activePairs * 0.03 * dtGameHours);
-    }
-    if (!hadLowBefore && getParkPassiveStatus(cityId)?.lowSupplies.length > 0) {
-      emitEvent('bg_city_alert_changed', { cityId });
-    }
-  }
-
-  // 3. Rare breakdowns in collapsed cities requiring player repair attention
-  rt.bgEventCooldownHours = (rt.bgEventCooldownHours ?? 4.5) - dtGameHours;
-  if (rt.bgEventCooldownHours <= 0) {
-    rt.bgEventCooldownHours = 4.5 + Math.random() * 3.5;
-    const brokenSt = ['fuel_station', 'car_wash', 'workshop'].filter((zId) => (zones[zId]?.level || 0) >= 1 && zones[zId]?.isBroken);
-    const workingSt = ['fuel_station', 'car_wash', 'workshop'].filter((zId) => (zones[zId]?.level || 0) >= 1 && !zones[zId]?.isBroken);
-    if (status.brokenCars < 2 && brokenSt.length < 1 && (opCars.length > 0 || workingSt.length > 0)) {
-      if (opCars.length > 0 && (workingSt.length === 0 || Math.random() < 0.65)) {
-        const pick = opCars[Math.floor(Math.random() * opCars.length)];
-        pick.isBroken = true;
-        pick.condition = Math.min(pick.condition || 45, 35);
-        if (pick.parts) pick.parts.engine = Math.min(pick.parts.engine || 45, 30);
-        pick.status = 'idle';
-        pick.serviceTask = null;
-        emitEvent('bg_city_alert_changed', { cityId });
-      } else if (workingSt.length > 0) {
-        const zId = workingSt[Math.floor(Math.random() * workingSt.length)];
-        zones[zId].isBroken = true;
-        emitEvent('bg_city_alert_changed', { cityId });
-      }
+    const maxVault = Math.max(2500, Math.round(status.passivePerHour * 24));
+    const gain = status.passivePerHour * dtGameHours;
+    const prev = Math.floor(Number(park.cityVault) || 0);
+    const next = Math.min(maxVault, (Number(park.cityVault) || 0) + gain);
+    park.cityVault = next;
+    if (Math.floor(next) - prev >= Math.max(25, Math.round(status.passivePerHour * 0.25))) {
+      emitEvent('city_vault_changed', { cityId, vault: Math.floor(next) });
     }
   }
 }
@@ -276,10 +221,18 @@ function gameLoop(nowMs) {
       }
 
       if (!getState().runtime.isPaused) {
+        state.runtime.sessionPlaySec = (state.runtime.sessionPlaySec || 0) + realDtSec;
+        if (state.runtime.rushComboUntilMs > 0 && Date.now() > state.runtime.rushComboUntilMs) {
+          state.runtime.rushCombo = 0;
+          state.runtime.rushComboUntilMs = 0;
+          emitEvent('rush_combo_changed', { combo: 0, mult: 1, untilMs: 0 });
+        }
         forEachUnlockedPark(() => {
           tickZoneConstructionsRealTime(realDtSec);
         });
-        tickDirectorControl(realDtSec, totalGameHoursThisFrame);
+        if (isFeatureUnlocked('incidents')) {
+          tickDirectorControl(realDtSec, totalGameHoursThisFrame);
+        }
       }
 
       tickEconomyBanner(realDtSec);
@@ -349,12 +302,16 @@ async function bootstrapGame() {
         (bootSt.gameTime?.day || 1) > 1 ||
         (bootSt.cars?.length || 0) > 1)
     );
+    if (saveRes.offlineOffer && saveRes.offlineOffer.amount > 0) {
+      setPendingOfflineOffer(saveRes.offlineOffer);
+    }
     // New players drop straight into the live 3D city with the Guided Tutorial; returning players get the compact PLAY pill
     setMainMenuOpen(hasSave, { hasSave });
 
     initMiniGames();
     initFinesOverlay();
     initJuiceFx();
+  setVehicleScreenPosResolver(getVehicleScreenPos);
     initUi();
     uiReady = true;
     setupLifecycleAndVisibilityHandlers();

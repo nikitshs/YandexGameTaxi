@@ -31,7 +31,7 @@ export const CONFIG = Object.freeze({
     SPEED_MULTIPLIERS: Object.freeze([1, 2, 4]),
     FIXED_STEP_MS: 1000 / 30,
     MAX_FRAME_DELTA_MS: 250,
-    BASE_REAL_SEC_PER_GAME_HOUR: 24,
+    BASE_REAL_SEC_PER_GAME_HOUR: 10.5,
     AUTOSAVE_INTERVAL_SEC: 10,
     IDLE_DIRECTOR_PENALTY_ENABLED: false,
     FIRST_INTERSTITIAL_DELAY_MS: 240000, // 4 min strict minimum before 1st interstitial
@@ -39,7 +39,7 @@ export const CONFIG = Object.freeze({
   }),
 
   INITIAL: Object.freeze({
-    MONEY: 500,
+    MONEY: 1150,
     PARK_RATING: 5.0,
     NOVICE_TRIPS_COUNT: 6,
     RATING_WINDOW_SIZE: 40,
@@ -60,7 +60,7 @@ export const CONFIG = Object.freeze({
       mileage: 24500,
       isUsed: false,
       hasHiddenDefect: false,
-      purchasePrice: 1200
+      purchasePrice: 550
     }),
     PLAYER_DRIVER: Object.freeze({
       id: 'player',
@@ -73,11 +73,11 @@ export const CONFIG = Object.freeze({
   }),
 
   TIME: Object.freeze({
-    REAL_SECONDS_PER_GAME_HOUR: 24,
+    REAL_SECONDS_PER_GAME_HOUR: 10.5,
     MINUTES_PER_HOUR: 60,
     HOURS_PER_DAY: 24,
     MINUTES_PER_DAY: 1440,
-    GAME_MINUTES_PER_REAL_SEC: 2.5,
+    GAME_MINUTES_PER_REAL_SEC: 60 / 10.5,
     DAYS_PER_SEASON: 4,
     SKY_KEYFRAMES: Object.freeze([
       { hour: 0, skyTop: '#0b1124', skyBottom: '#172342', sunIntensity: 0.14, ambientIntensity: 0.36, streetLights: true },
@@ -1098,7 +1098,7 @@ export const CONFIG = Object.freeze({
       heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Air VIP 🚁', isEv: false, isHeli: true, basePrice: 240000, dailyUpkeep: 650, fuelPerKm: 1.0, wearEnginePerKm: 0.09, wearSuspensionPerKm: 0.03, wearTiresPerKm: 0, dirtPerKm: 0.12, color: '#06b6d4' }
     }),
     CATALOG: Object.freeze([
-      { key: 'econ_crown_cab', ru: 'Жёлтое такси Crown', en: 'Crown Yellow Cab', carClass: 'economy', price: 1200, bodyStyle: 'sedan_boxy', bodyRu: 'Городское такси', bodyEn: 'US Yellow Cab' },
+      { key: 'econ_crown_cab', ru: 'Жёлтое такси Crown', en: 'Crown Yellow Cab', carClass: 'economy', price: 550, bodyStyle: 'sedan_boxy', bodyRu: 'Городское такси', bodyEn: 'US Yellow Cab' },
       { key: 'econ_euro_hatch', ru: 'Евро Гольфи Хэтч', en: 'Euro Golfi Hatch', carClass: 'economy', price: 1650, bodyStyle: 'sedan_compact', bodyRu: 'Городской хэтчбек', bodyEn: 'Euro Hatchback' },
       { key: 'econ_civix', ru: 'Хонду Сивикс', en: 'Hondu Civix', carClass: 'economy', price: 2200, bodyStyle: 'sedan_sleek', bodyRu: 'Компактный седан', bodyEn: 'Compact Sedan' },
       { key: 'econ_focus', ru: 'Форза Фокус Универсал', en: 'Forza Focus Wagon', carClass: 'economy', price: 2900, bodyStyle: 'wagon', bodyRu: 'Городской универсал', bodyEn: 'City Wagon' },
@@ -1157,7 +1157,7 @@ export const CONFIG = Object.freeze({
     CANDIDATES_REFRESH_HOURS: 16,
     CANDIDATES_MANUAL_REFRESH_COST: 120,
     PILOT_COOLDOWN_HOURS: 36,
-    HIRE_COST_PER_SKILL: 130,
+    HIRE_COST_PER_SKILL: 95,
     BASE_HOURLY_SALARY: 6.5,
     SALARY_PER_STAT_POINT: 0.9,
     MIN_EFFECTIVE_HOURLY: 7,
@@ -1167,12 +1167,12 @@ export const CONFIG = Object.freeze({
     LOW_STAMINA_THRESHOLD_RATIO: 0.18,
     SKILL_WEAR_REDUCTION_PER_STAR: 0.08,
     SPEED_DURATION_BONUS_PER_STAR: 0.08,
-    BREAK_MIN_GAP_SEC: 95,
-    BREAK_MAX_GAP_SEC: 170,
+    BREAK_MIN_GAP_SEC: 240,
+    BREAK_MAX_GAP_SEC: 360,
     BREAKS: Object.freeze({
-      lunch: { id: 'lunch', ru: 'Кофе-пауза', en: 'Coffee Break', minSec: 12, maxSec: 18 },
-      smoke: { id: 'smoke', ru: 'Разминка', en: 'Stretch Break', minSec: 10, maxSec: 15 },
-      restroom: { id: 'restroom', ru: 'Пит-стоп', en: 'Pit Stop', minSec: 8, maxSec: 12 }
+      lunch: { id: 'lunch', ru: 'Кофе-пауза', en: 'Coffee Break', minSec: 6, maxSec: 10 },
+      smoke: { id: 'smoke', ru: 'Разминка', en: 'Stretch Break', minSec: 5, maxSec: 8 },
+      restroom: { id: 'restroom', ru: 'Пит-стоп', en: 'Pit Stop', minSec: 4, maxSec: 7 }
     }),
     FIRST_NAMES_RU: Object.freeze(['Alex', 'Jordan', 'Maya', 'Liam', 'Chloe', 'Marcus', 'Sofia', 'Ethan', 'Noah', 'Olivia', 'Lucas', 'Emma', 'Mateo', 'Zoe', 'Kai', 'Harper']),
     LAST_NAMES_RU: Object.freeze(['Carter', 'Miller', 'Brooks', 'Hayes', 'Taylor', 'Grant', 'Parker', 'Reed', 'Cole', 'Bennett', 'Morgan', 'Foster', 'Cooper', 'Bailey', 'Price', 'Ward']),
@@ -1769,6 +1769,15 @@ export const CONFIG = Object.freeze({
 
   PROGRESSION: Object.freeze({
     LOGIN_REWARDS_7_DAYS: Object.freeze([600, 800, 2200, 3500, 5400, 8000, 25000]),
+    OFFLINE_MIN_SEC: 180,
+    OFFLINE_MAX_MS: 14400000,
+    OFFLINE_EFFICIENCY: 0.5,
+    SHORTFALL_AD_MAX_RATIO: 0.45,
+    SESSION_TASKS: Object.freeze([
+      { id: 'st_rides5', metric: 'session_trips', target: 5, ru: 'Серия заказов', en: 'Dispatch 5 rides' },
+      { id: 'st_wave', metric: 'session_events', target: 1, ru: 'Поймать событие', en: 'Catch a street event' },
+      { id: 'st_clean3', metric: 'session_clean_rides', target: 3, ru: '3 чистые поездки', en: '3 clean rides' }
+    ]),
     REWARDED_AD: Object.freeze({
       REVENUE_MULTIPLIER: 2.0,
       REVENUE_BOOST_DURATION_MS: 300000, // 5 min 2x boost

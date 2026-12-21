@@ -15,7 +15,8 @@ import {
   isBackgroundSim,
   forEachUnlockedPark,
   getParkRt,
-  emitEvent
+  emitEvent,
+  isFeatureUnlocked
 } from './state.js';
 import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { getCafeBonuses } from './buildings.js';
@@ -392,6 +393,7 @@ export function rollMidnightMarketHeadline(newDay) {
 export function tickMarket(dtGameHours) {
   if (dtGameHours <= 0) return;
   const state = getState();
+  if (!isFeatureUnlocked('ecoCrises', state)) return;
   const m = state.market;
   let changed = false;
 
@@ -841,6 +843,7 @@ export function rejectRaiseDemand(demandId, { timedOut = false } = {}) {
 export function tickRaiseDemands(realDtSec) {
   if (realDtSec <= 0 || isBackgroundSim()) return;
   const state = getState();
+  if (!isFeatureUnlocked('raises', state)) return;
   if (state.runtime?.activeMiniGame) return;
   const rt = getParkRt();
 

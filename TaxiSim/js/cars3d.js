@@ -505,10 +505,23 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     wheels.push(wg);
   }
 
-  // 4. Шашечки такси (классический плафон на экономе, обтекаемый на комфорте/EV, стикер-плашка на VIP)
+  // 4. Taxi roof signs & iconic Western livery accents
   if (isTaxi) {
     const roofTopY = glassTopY + spec.cabinH + 0.03;
-    if (car?.class === 'business') {
+    if (car?.modelKey === 'ev_waybot' || modelCfg?.isAutonomous) {
+      // Autonomous RoboTaxi cyan LiDAR sensor dome + front scanner strip
+      const sensorBase = getLambertMat('#0f172a');
+      const lidarMat = getBasicMat(0x22d3ee);
+      addPart(g, 0.34, 0.08, 0.34, sensorBase, 0, roofTopY, spec.roofZ - 0.05, { castShadow: false });
+      addPart(g, 0.22, 0.12, 0.22, lidarMat, 0, roofTopY + 0.08, spec.roofZ - 0.05, { castShadow: false });
+      addPart(g, 0.56, 0.04, 0.04, lidarMat, 0, spec.sillY + 0.30, -spec.length * 0.5 - 0.035, { castShadow: false });
+    } else if (car?.modelKey === 'ev_cybercab') {
+      // Sleek CyberCab wedge lightbar
+      const cyberLed = getBasicMat(0x22d3ee);
+      addPart(g, spec.width * 0.78, 0.05, 0.06, cyberLed, 0, spec.sillY + 0.32, -spec.length * 0.5 - 0.035, { castShadow: false });
+      addPart(g, 0.58, 0.10, 0.16, getLambertMat('#0f172a'), 0, roofTopY, spec.roofZ - 0.05, { castShadow: false });
+      addPart(g, 0.52, 0.04, 0.10, cyberLed, 0, roofTopY + 0.07, spec.roofZ - 0.05, { castShadow: false });
+    } else if (car?.class === 'business') {
       addPart(g, 0.42, 0.11, 0.20, getLambertMat('#1e293b'), 0, roofTopY, spec.roofZ - 0.1, { castShadow: false });
       addPart(g, 0.36, 0.05, 0.14, getLambertMat('#fbbf24'), 0, roofTopY + 0.09, spec.roofZ - 0.1, {
         castShadow: false
@@ -516,7 +529,18 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     } else if (spec.isEv) {
       addPart(g, 0.56, 0.13, 0.22, getCarMat('#10b981', true), 0, roofTopY, spec.roofZ - 0.05, { castShadow: false });
     } else {
-      addPart(g, 0.50, 0.16, 0.24, getLambertMat('#ffb800'), 0, roofTopY, spec.roofZ - 0.05, { castShadow: false });
+      addPart(g, 0.52, 0.17, 0.25, getLambertMat('#ffb800'), 0, roofTopY, spec.roofZ - 0.05, { castShadow: false });
+      if (car?.modelKey === 'econ_crown_cab') {
+        // Classic NYC/Chicago black-and-white checker side trim
+        const blk = getLambertMat('#0f172a');
+        const wht = getLambertMat('#f8fafc');
+        for (let ci = 0; ci < 5; ci += 1) {
+          const cz = -0.65 + ci * 0.32;
+          const mat = ci % 2 === 0 ? blk : wht;
+          addPart(g, 0.03, 0.11, 0.26, mat, -spec.width * 0.5 - 0.008, spec.sillY + 0.24, cz, { castShadow: false });
+          addPart(g, 0.03, 0.11, 0.26, mat, spec.width * 0.5 + 0.008, spec.sillY + 0.24, cz, { castShadow: false });
+        }
+      }
     }
   }
 

@@ -22,6 +22,7 @@ let lastLoadingProgress = -1;
 let gameplayRunning = false;
 let lastLeaderboardSubmitTs = 0;
 let authSuccessCallback = null;
+let authChangeCallback = null;
 let catalogMap = Object.create(null);
 let catalogLoaded = false;
 let paymentsInitPromise = null;
@@ -386,6 +387,10 @@ export function getSdkDetectedLang() {
 
 export function registerOnAuthSuccess(callback) {
   authSuccessCallback = callback;
+}
+
+export function registerOnAuthChange(callback) {
+  authChangeCallback = typeof callback === 'function' ? callback : null;
 }
 
 export function isSdkAvailable() {

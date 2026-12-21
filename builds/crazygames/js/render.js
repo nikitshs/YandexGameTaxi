@@ -17,7 +17,8 @@ import {
   setSelectedSector,
   setSelectedCar,
   setHoveredPick,
-  subscribe
+  subscribe,
+  emitEvent
 } from './state.js';
 import { L, onLangChange } from './i18n.js';
 import { svgIcon } from './icons.js';
@@ -6105,7 +6106,8 @@ function handleSceneClick(clientX, clientY) {
     }
   }
 
-  // 4. Empty 3D map tap -> activate Nitro on a driving cab!
+  // 4. Empty 3D map tap -> close side-console & activate Nitro on a driving cab
+  emitEvent('empty_scene_click', { x: clientX, y: clientY });
   const nowMs = Date.now();
   const drivingCar =
     state.cars.find((c) => c.status === 'on_trip' && (c.nitroUntilMs || 0) <= nowMs) ||
@@ -6264,6 +6266,12 @@ export function projectWorldToScreen(x, y, z, width = viewportWidth, height = vi
     x: (projVec.x * 0.5 + 0.5) * width,
     y: (-projVec.y * 0.5 + 0.5) * height
   };
+}
+
+export function getVehicleScreenPos(carId) {
+  const actor = taxiActors.get(carId);
+  if (!actor || !actor.group?.visible || !camera) return null;
+  return projectWorldToScreen(actor.group.position.x, actor.group.position.y + 1.85, actor.group.position.z, viewportWidth, viewportHeight);
 }
 
 const seenMarkerKeys = new Set();
@@ -6698,37 +6706,55 @@ function renderSceneDomMarkers(state = getState()) {
     );
   }
 
-  // 6. Active 3D Street & Sky Bonus Events (purely visual non-clickable beacons; click 3D mesh directly)
+  // 6. Active 3D Street & Sky Bonus Events (with off-screen edge arrows)
   const evSnap = getActive3DEventsSnapshot();
-  if (evSnap.cashVan) {
-    const pt = projectWorldToScreen(evSnap.cashVan.x, 3.2, evSnap.cashVan.z, width, height);
-    if (pt) {
-      upsertMarker(
-        'ev3d:van',
-        'div',
-        'event-3d-beacon event-van',
-        {},
-        Math.round(pt.x),
-        Math.round(pt.y),
-        `evvan:${evSnap.cashVan.id}`,
-        () => `<span class="ev-beacon-icon">💰</span><span>CASH VAN</span><span class="ev-beacon-arrow">▼</span>`
-      );
+  const clampEdgePt = (pt, fallbackDir) => {
+    const padX = 46;
+    const padY = 82;
+    if (!pt) {
+      return { x: fallbackDir > 0 ? padX : width - padX, y: Math.round(height * 0.42), off: true, dir: fallbackDir > 0 ? '◀' : '▶' };
     }
+    const offLeft = pt.x < padX;
+    const offRight = pt.x > width - padX;
+    const offTop = pt.y < padY;
+    const offBot = pt.y > height - padY;
+    if (!offLeft && !offRight && !offTop && !offBot) {
+      return { x: Math.round(pt.x), y: Math.round(pt.y), off: false, dir: '▼' };
+    }
+    return {
+      x: Math.round(clamp(pt.x, padX, width - padX)),
+      y: Math.round(clamp(pt.y, padY, height - padY)),
+      off: true,
+      dir: offLeft ? '◀' : offRight ? '▶' : offTop ? '▲' : '▼'
+    };
+  };
+  if (evSnap.cashVan) {
+    const rawPt = projectWorldToScreen(evSnap.cashVan.x, 3.2, evSnap.cashVan.z, width, height);
+    const ePt = clampEdgePt(rawPt, evSnap.cashVan.x < 0 ? 1 : -1);
+    upsertMarker(
+      'ev3d:van',
+      'div',
+      `event-3d-beacon event-van${ePt.off ? ' offscreen-edge' : ''}`,
+      {},
+      ePt.x,
+      ePt.y,
+      `evvan:${evSnap.cashVan.id}:${ePt.dir}`,
+      () => `<span class="ev-beacon-icon">💰</span><span>CASH VAN</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
+    );
   }
   if (evSnap.skyBlimp) {
-    const pt = projectWorldToScreen(evSnap.skyBlimp.x, evSnap.skyBlimp.y - 2.6, evSnap.skyBlimp.z, width, height);
-    if (pt) {
-      upsertMarker(
-        'ev3d:blimp',
-        'div',
-        'event-3d-beacon event-blimp',
-        {},
-        Math.round(pt.x),
-        Math.round(pt.y),
-        `evblimp:${evSnap.skyBlimp.id}`,
-        () => `<span class="ev-beacon-icon">🎈</span><span>2× 5m</span><span class="ev-beacon-arrow">▼</span>`
-      );
-    }
+    const rawPt = projectWorldToScreen(evSnap.skyBlimp.x, evSnap.skyBlimp.y - 2.6, evSnap.skyBlimp.z, width, height);
+    const ePt = clampEdgePt(rawPt, evSnap.skyBlimp.x < 0 ? 1 : -1);
+    upsertMarker(
+      'ev3d:blimp',
+      'div',
+      `event-3d-beacon event-blimp${ePt.off ? ' offscreen-edge' : ''}`,
+      {},
+      ePt.x,
+      ePt.y,
+      `evblimp:${evSnap.skyBlimp.id}:${ePt.dir}`,
+      () => `<span class="ev-beacon-icon">🎈</span><span>2× 5m</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
+    );
   }
   if (evSnap.microSpot) {
     const pt = projectWorldToScreen(evSnap.microSpot.x, 2.55, evSnap.microSpot.z, width, height);
@@ -6745,6 +6771,36 @@ function renderSceneDomMarkers(state = getState()) {
         `evmicro:${m.id}`,
         () => `<span>${lbl}</span><span class="ev-beacon-arrow">▼</span>`
       );
+    }
+  }
+
+  // 7. Subtle spatial goal hologram over the next logical empty slot/building (Days 1-3)
+  if ((state.gameTime?.day || 1) <= 3 && !state.runtime?.guidedTutorial?.active) {
+    let bestSlot = null;
+    for (const sid of getCityLotIds()) {
+      if (state.buildSlots?.[sid]?.buildingId) continue;
+      const cfg = getSlotConfig(sid);
+      if (!cfg || !isLandSectorOwned(cfg.sectorId)) continue;
+      const cost = isSlotOwned(sid) ? 0 : getBuildSlotPurchaseCost(sid);
+      if (!bestSlot || cost < bestSlot.cost) {
+        bestSlot = { sid, cfg, cost };
+      }
+    }
+    if (bestSlot) {
+      const pt = projectWorldToScreen(bestSlot.cfg.x, 2.1, bestSlot.cfg.z, width, height);
+      if (pt && pt.x > 40 && pt.x < width - 40 && pt.y > 60 && pt.y < height - 70) {
+        const goalLbl = bestSlot.cost > 0 ? `$${bestSlot.cost}` : L('Построить', 'Build');
+        upsertMarker(
+          'goal:slot',
+          'button',
+          'spatial-goal-holo',
+          { 'data-action': 'inspect-slot', 'data-slot': bestSlot.sid },
+          Math.round(pt.x),
+          Math.round(pt.y),
+          `goal:${bestSlot.sid}:${goalLbl}`,
+          () => `${svgIcon('building', 12)}<span>${escapeMarkerHtml(goalLbl)}</span>`
+        );
+      }
     }
   }
 

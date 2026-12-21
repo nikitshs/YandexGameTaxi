@@ -27,7 +27,10 @@ import {
   incrementDailyTripCounters,
   pushFloatingFeedback,
   emitEvent,
-  computeOverallCondition
+  computeOverallCondition,
+  getRushComboMultiplier,
+  bumpRushCombo,
+  isFeatureUnlocked
 } from './state.js';
 import { L, getLang } from './i18n.js';
 import {
@@ -145,64 +148,57 @@ export function estimateOrderDurationSec(distanceKm, speedFactor = 1.14, isHeli 
   return Math.max(7.5, Math.round(raw * 10) / 10);
 }
 
+const CLASS_RANK = Object.freeze({ economy: 1, comfort: 2, comfort_plus: 2, electro: 3, business: 4, heli: 5 });
+
 export function canCarTakeOrderClass(car, order) {
   if (!car || !order) return { allowed: false, reason: L('Некорректные данные', 'Invalid data') };
 
   if (order.orderClass === 'heli') {
     return isHelicopter(car)
-      ? { allowed: true, reason: '' }
+      ? { allowed: true, upgraded: false, reason: '' }
       : { allowed: false, reason: L('Для Авиа VIP заказа нужен вертолёт 🚁', 'Heli VIP order requires a helicopter 🚁') };
   }
   if (isHelicopter(car)) {
-    return { allowed: false, reason: L('Вертолёт выполняет только Авиа VIP заказы 🚁', 'Helicopter only takes Heli VIP orders 🚁') };
+    if (order.isVip || order.orderClass === 'business') {
+      return { allowed: true, upgraded: true, reason: '' };
+    }
+    return { allowed: false, reason: L('Вертолёт выполняет только Авиа VIP и VIP заказы 🚁', 'Helicopter takes Heli VIP & VIP orders 🚁') };
   }
 
-  if (order.isVip) {
-    if (!['comfort', 'business', 'electro'].includes(car.class)) {
-      return { allowed: false, reason: L('VIP доступен для Комфорт, Бизнес и Электро EV', 'VIP requires Comfort, Business or EV') };
-    }
-    if (
-      car.class === 'comfort' &&
-      (car.condition < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CONDITION ||
-        car.cleanliness < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CLEANLINESS)
-    ) {
-      return { allowed: false, reason: L('Для VIP нужна чистота ≥60% и исправность ≥65%', 'VIP needs ≥60% clean & ≥65% condition') };
-    }
+  const carRank = CLASS_RANK[car.class] || 1;
+  const orderRank = CLASS_RANK[order.orderClass] || 1;
+
+  if (order.isVip && carRank < 2) {
+    return { allowed: false, reason: L('VIP доступен для Комфорт, Бизнес и Электро EV', 'VIP requires Comfort, Business or EV') };
+  }
+  if (order.isVip && car.class === 'comfort' && (
+    car.condition < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CONDITION ||
+    car.cleanliness < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CLEANLINESS
+  )) {
+    return { allowed: false, reason: L('Для VIP нужна чистота ≥60% и исправность ≥65%', 'VIP needs ≥60% clean & ≥65% condition') };
+  }
+
+  if (order.orderClass === 'comfort_plus' && car.class === 'comfort' && (
+    car.condition < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CONDITION ||
+    car.cleanliness < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CLEANLINESS
+  )) {
+    return { allowed: false, reason: L('Нужна чистота ≥60% и исправность ≥65%', 'Needs ≥60% clean & ≥65% condition') };
+  }
+
+  if (carRank >= orderRank) {
+    const isExact = car.class === order.orderClass || (order.orderClass === 'comfort_plus' && car.class === 'comfort');
+    return { allowed: true, upgraded: !isExact && carRank > orderRank, reason: '' };
   }
 
   switch (order.orderClass) {
-    case 'economy':
-      return car.class === 'economy'
-        ? { allowed: true, reason: '' }
-        : { allowed: false, reason: L('Авто выше классом не возит Эконом', 'Higher class cars skip Economy') };
-
     case 'comfort':
-      return car.class === 'comfort' || car.class === 'electro'
-        ? { allowed: true, reason: '' }
-        : { allowed: false, reason: L('Нужен класс Комфорт или Электро EV', 'Needs Comfort or Electro EV') };
-
+      return { allowed: false, reason: L('Нужен класс Комфорт или выше', 'Needs Comfort or higher') };
     case 'comfort_plus':
-      if (car.class === 'comfort' || car.class === 'electro' || car.class === 'business') {
-        if (
-          car.condition < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CONDITION ||
-          car.cleanliness < CONFIG.CARS.THRESHOLDS.COMFORT_PLUS_MIN_CLEANLINESS
-        ) {
-          return { allowed: false, reason: L('Нужна чистота ≥60% и исправность ≥65%', 'Needs ≥60% clean & ≥65% condition') };
-        }
-        return { allowed: true, reason: '' };
-      }
       return { allowed: false, reason: L('Нужен ухоженный Комфорт / EV / Бизнес', 'Needs clean Comfort, EV or Business') };
-
     case 'electro':
-      return car.class === 'electro'
-        ? { allowed: true, reason: '' }
-        : { allowed: false, reason: L('Нужен электромобиль (Электро EV)', 'Requires Electro EV taxi') };
-
+      return { allowed: false, reason: L('Нужен электромобиль (Электро EV)', 'Requires Electro EV taxi') };
     case 'business':
-      return car.class === 'business'
-        ? { allowed: true, reason: '' }
-        : { allowed: false, reason: L('Нужен класс Бизнес', 'Requires Business class') };
-
+      return { allowed: false, reason: L('Нужен класс Бизнес', 'Requires Business class') };
     default:
       return { allowed: false, reason: L('Неизвестный тариф', 'Unknown tariff') };
   }
@@ -253,22 +249,48 @@ export function checkOrderAcceptability(order) {
   const matchingCars = state.cars.filter((c) => canCarTakeOrderClass(c, order).allowed);
   if (matchingCars.length === 0) {
     const cls = getOrderClassConfig(order.orderClass);
-    return { ok: false, reason: L(`Нет подходящего авто «${cls.ru}»`, `No eligible ${cls.en} car`) };
+    const targetCls = order.orderClass === 'comfort_plus' ? 'comfort' : order.orderClass;
+    const catCar = (CONFIG.CARS.CATALOG || [])
+      .filter((c) => c.carClass === targetCls)
+      .sort((a, b) => (a.price || 0) - (b.price || 0))[0];
+    return {
+      ok: false,
+      reason: L(`Нет подходящего авто «${cls.ru}»`, `No eligible ${cls.en} car`),
+      quickFix: catCar
+        ? { kind: 'buy_car', orderClass: targetCls, carKey: catCar.modelKey || catCar.id, cost: catCar.price || 0, label: L(`Купить ${cls.ru}`, `Buy ${cls.en}`) }
+        : { kind: 'open_fleet', label: L('Открыть гараж', 'Open Fleet') }
+    };
   }
 
   for (const car of matchingCars) {
     const ready = checkCarReadyForTrip(car);
-    if (!ready.ready) return { ok: false, reason: `${getCarDisplayName(car)}: ${ready.reason}` };
+    if (!ready.ready) {
+      return {
+        ok: false,
+        reason: `${getCarDisplayName(car)}: ${ready.reason}`,
+        quickFix: { kind: car.isBroken ? 'repair_car' : 'service_car', carId: car.id, label: L('В бокс', 'Send to Bay') }
+      };
+    }
     const drv = car.isAutonomous
       ? { id: 'ai_pilot', name: 'WayBot AI', isPlayer: false, skill: 5, politeness: 5, speed: 5 }
       : getDriverAssignedToCar(car.id, true);
-    if (!drv) return { ok: false, reason: L('Нет водителя на смене (выйдите на линию)', 'No driver on shift (go online)') };
+    if (!drv) {
+      return {
+        ok: false,
+        reason: L('Нет водителя на смене (выйдите на линию)', 'No driver on shift (go online)'),
+        quickFix: { kind: 'hire_driver', carId: car.id, cost: Math.round((CONFIG.DRIVERS.HIRE_COST_PER_SKILL || 95) * 3), label: L('Нанять водителя', 'Hire Driver') }
+      };
+    }
     if (!drv.isPlayer && !isDriverAvailableForDispatch(drv)) {
       const brLbl = getDriverBreakLabel(drv) || L('отдыхает', 'is resting');
       return { ok: false, reason: `${drv.name}: ${brLbl}` };
     }
     if (!drv.isPlayer && isDriverSuspendedByFines(drv.id)) {
-      return { ok: false, reason: L(`${drv.name} отстранён (неоплаченные штрафы ГИБДД)`, `${drv.name} suspended (unpaid fines)`) };
+      return {
+        ok: false,
+        reason: L(`${drv.name} отстранён (неоплаченные штрафы ГИБДД)`, `${drv.name} suspended (unpaid fines)`),
+        quickFix: { kind: 'pay_fines', label: L('Оплатить штрафы', 'Pay Fines') }
+      };
     }
   }
   return { ok: false, reason: L('Все экипажи заняты', 'All crews busy') };
@@ -281,7 +303,9 @@ function pickSpawnOrderClass() {
   }
 
   const ownedClasses = new Set(state.cars.map((c) => c.class));
-  if (Math.random() < 0.72 && ownedClasses.size > 0) {
+  const maxOwnedRank = state.cars.reduce((mx, c) => Math.max(mx, CLASS_RANK[c.class] || 1), 1);
+  const hasHigherBait = state.orders.some((o) => o.orderClass !== 'heli' && (CLASS_RANK[o.orderClass] || 1) > maxOwnedRank);
+  if (Math.random() < 0.78 && ownedClasses.size > 0) {
     const pool = [];
     if (ownedClasses.has('economy')) pool.push('economy', 'economy');
     if (ownedClasses.has('comfort')) pool.push('comfort', 'comfort', 'comfort_plus');
@@ -298,7 +322,9 @@ function pickSpawnOrderClass() {
 
   const weighted = entries.map((e) => {
     let w = e.weight;
+    const rank = CLASS_RANK[e.id] || 1;
     if (e.id === 'heli' && !ownedClasses.has('heli')) w = 0;
+    else if (rank > maxOwnedRank && (hasHigherBait || rank > maxOwnedRank + 1)) w = 0;
     if (evClassMults[e.id]) w *= evClassMults[e.id];
     if (localClassMults[e.id]) w *= localClassMults[e.id];
     if (promoFocus !== 'balanced' && (promoFocus === e.id || (promoFocus === 'comfort' && e.id === 'comfort_plus'))) {
@@ -308,6 +334,7 @@ function pickSpawnOrderClass() {
   });
 
   const totalWeight = weighted.reduce((s, e) => s + e.w, 0);
+  if (totalWeight <= 0) return 'economy';
   let roll = Math.random() * totalWeight;
   for (const e of weighted) {
     roll -= e.w;
@@ -399,11 +426,14 @@ export function spawnSingleOrder({ silent = false, isFlash = false } = {}) {
   const toRu = toRuArr[toIdx];
   const toEn = toEnArr[toIdx % toEnArr.length];
 
+  const maxOwnedRank = state.cars.reduce((mx, c) => Math.max(mx, CLASS_RANK[c.class] || 1), 1);
+  const isBaitHigherClass = orderClass !== 'heli' && (CLASS_RANK[orderClass] || 1) > maxOwnedRank;
   const order = {
     id: generateId('ord'),
     orderClass,
     isVip: isVip || isFlash,
     isFlash: Boolean(isFlash),
+    isBaitHigherClass,
     isHeli: isHeliOrder,
     fromRu,
     fromEn,
@@ -412,7 +442,7 @@ export function spawnSingleOrder({ silent = false, isFlash = false } = {}) {
     from: L(fromRu, fromEn),
     to: L(toRu, toEn),
     distanceKm,
-    fare: baseFare,
+    fare: isBaitHigherClass ? Math.round(baseFare * 2) : baseFare,
     ttlSec,
     maxTtlSec: ttlSec,
     isNightUnpleasant
@@ -433,6 +463,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   if (!check.ok) return check;
 
   const { car, driver } = check.crew;
+  const clsFit = canCarTakeOrderClass(car, order);
   removeOrder(orderId);
 
   const speedFactor = getDriverSpeedFactor(driver) * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
@@ -462,6 +493,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
       wasTiredAtStart: isDriverTired(driver)
     },
     isManualRide,
+    isClassUpgrade: Boolean(clsFit.upgraded),
     rideMode,
     departedView: startedAlreadyOut,
     manualMistakes: 0,
@@ -474,7 +506,10 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   };
 
   addActiveTrip(trip);
-  if (manualClick) playSfx('click');
+  if (manualClick) {
+    playSfx('click');
+    bumpRushCombo();
+  }
 
   return {
     ok: true,
@@ -603,6 +638,7 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown,
   }
 
   score += randomRange(-r.NOISE_AMPLITUDE, r.NOISE_AMPLITUDE);
+  if (order?.isClassUpgrade) score += 0.1;
 
   let finalScore = clamp(score, r.MIN_SCORE, r.MAX_SCORE);
   if (brokeDown) finalScore = Math.min(r.MAX_SCORE_ON_BREAKDOWN, finalScore);
@@ -680,7 +716,7 @@ function finalizeTrip(trip) {
   const { score, reasons } = calculatePassengerScore({
     car,
     driverSnapshot: trip.driverSnapshot,
-    order: trip.order,
+    order: trip.isClassUpgrade ? { ...trip.order, isClassUpgrade: true } : trip.order,
     brokeDown: trip.brokeDown,
     manualMistakes: trip.manualMistakes || 0
   });
@@ -688,11 +724,10 @@ function finalizeTrip(trip) {
   pushPassengerRating(score);
 
   if (trip.brokeDown) {
-    const isTireLock = Boolean(trip.tirePenaltyBroke);
     updateCar(car.id, {
       isBroken: true,
-      tirePenaltyBreakdown: isTireLock,
-      hardLockRealSec: isTireLock ? CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC : 0,
+      tirePenaltyBreakdown: false,
+      hardLockRealSec: 0,
       brokenSinceMs: Date.now(),
       status: 'idle',
       inCity: false,
@@ -701,12 +736,8 @@ function finalizeTrip(trip) {
     incrementDailyTripCounters({ broken: true });
     playSfx('breakdown');
     pushFloatingFeedback({
-      text: isTireLock
-        ? L(`ПРОБОЙ ИЗ-ЗА ШИН! ${getCarDisplayName(car)} → СТО 5:00`, `TIRE FAILURE! ${getCarDisplayName(car)} → 5m LOCK`)
-        : `${getCarDisplayName(car)} (${score.toFixed(1)}★)`,
-      subtext: isTireLock
-        ? L('Не переобута резина по сезону! Жёсткий ремонт 5 минут', 'Wrong season tires! 5 min Workshop repair')
-        : L('Поломка! Эвакуация на пост СТО', 'Breakdown! Towed to Workshop'),
+      text: `${getCarDisplayName(car)} (${score.toFixed(1)}★)`,
+      subtext: L('Поломка! Эвакуация на пост СТО', 'Breakdown! Towed to Workshop'),
       color: '#ef4444',
       critical: true
     });
@@ -748,8 +779,9 @@ function finalizeTrip(trip) {
   const parkTake = getParkTakeRateForTrip(trip.driverSnapshot.isPlayer);
   const manualMult = trip.isManualRide ? (trip.manualBonusMult || 1.5) : 1.0;
   const disciplineMult = state.director?.discipline ?? 1.0;
+  const rushMult = getRushComboMultiplier();
   const bgMult = isBackgroundSim() ? CONFIG.NETWORK_SIM.BG_REVENUE_MULT : 1.0;
-  const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult * bgMult));
+  const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult * rushMult * bgMult));
 
   adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });
   const loanRes = applyTripAutoLoanDeduction(payout);
@@ -766,11 +798,14 @@ function finalizeTrip(trip) {
       5.0
     );
     tipAmount = calculateDriverTip(liveDriver.rating, payout, score, trip.order.isNightUnpleasant);
-    if (tipAmount > 0) {
-      adjustMoney(tipAmount, 'tips', { driverId: liveDriver.id, orderId: trip.order.id });
-      liveDriver.tipsEarned = (liveDriver.tipsEarned || 0) + tipAmount;
-      state.lifetimeStats.totalTipsEarned = (state.lifetimeStats.totalTipsEarned || 0) + tipAmount;
-    }
+  }
+  if (trip.isClassUpgrade) {
+    tipAmount += Math.max(15, Math.round(payout * 0.15));
+  }
+  if (tipAmount > 0) {
+    adjustMoney(tipAmount, 'tips', { driverId: liveDriver?.id || 'player', orderId: trip.order.id });
+    if (liveDriver) liveDriver.tipsEarned = (liveDriver.tipsEarned || 0) + tipAmount;
+    state.lifetimeStats.totalTipsEarned = (state.lifetimeStats.totalTipsEarned || 0) + tipAmount;
   }
 
   const season = getCurrentSeasonConfig();
@@ -779,34 +814,45 @@ function finalizeTrip(trip) {
     distanceKm: trip.order.distanceKm,
     winterOnWinterTires: season.id === 'winter' && !isHelicopter(car) && car.tires.type === 'winter'
   });
+  if (!isBackgroundSim() && state.runtime?.sessionTasks) {
+    state.runtime.sessionTasks.trips = (state.runtime.sessionTasks.trips || 0) + 1;
+    if (car.cleanliness >= 60) {
+      state.runtime.sessionTasks.cleanRides = (state.runtime.sessionTasks.cleanRides || 0) + 1;
+    }
+  }
 
   checkAllAchievements();
   playSfx('cash');
+  const upgLabel = trip.isClassUpgrade ? ` · ${L('Повышение класса!', 'Class Upgrade!')}` : '';
   const bonusLabel = trip.isManualRide ? ` (×${manualMult.toFixed(1)})` : '';
   const tipLabel = tipAmount > 0 ? ` (+${formatRubles(tipAmount)} ${L('чаевые', 'tip')})` : '';
   const loanLabel = loanRes.deducted > 0 ? ` · −${formatRubles(loanRes.deducted)} ${L('кредит', 'loan')}` : '';
   const priceBadge = !isBackgroundSim() ? evaluatePostOrderPriceVerdict(trip.order.orderClass) : null;
   pushFloatingFeedback({
     text: `+${formatRubles(payout)}${bonusLabel}${tipLabel}${loanLabel} • ${score.toFixed(1)}★`,
-    subtext: reasons.length > 0 ? reasons[0] : getCarDisplayName(car),
+    subtext: `${reasons.length > 0 ? reasons[0] : getCarDisplayName(car)}${upgLabel}`,
     color: score >= 4.5 ? '#4ade80' : score >= 3.5 ? '#fbbf24' : '#f87171',
     priceBadge,
     worldPos: stayInCityWithOperator ? null : { x: 2.5, y: 0, z: 10.5 }
   });
-  emitEvent('trip_completed', { trip, payout, score, priceBadge });
+  emitEvent('trip_completed', { trip, carId: car.id, isClassUpgrade: Boolean(trip.isClassUpgrade), payout, score, priceBadge });
 
   if (!trip.driverSnapshot.isPlayer && liveDriver) {
-    rollAndIssueFineForTrip({
-      driver: liveDriver,
-      car,
-      order: trip.order,
-      wasTired: trip.driverSnapshot.wasTiredAtStart
-    });
+    if (isFeatureUnlocked('fines', state)) {
+      rollAndIssueFineForTrip({
+        driver: liveDriver,
+        car,
+        order: trip.order,
+        wasTired: trip.driverSnapshot.wasTiredAtStart
+      });
+    }
     if (liveDriver.pendingQuit) {
       removeDriver(liveDriver.id);
     }
   }
-  recordTripForCorporateTender(trip.order.orderClass);
+  if (isFeatureUnlocked('tenders', state)) {
+    recordTripForCorporateTender(trip.order.orderClass);
+  }
 }
 
 function tryAutoDispatchOrders() {

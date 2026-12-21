@@ -163,9 +163,8 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
 
   const lawyerSt = getLawyerStatus();
   const lawyerCfg = CONFIG.STAFF_ROLES.lawyer;
-  const settleChance = lawyerCfg?.autoSettleChanceByLevel?.[lawyerSt.level || 1] ?? 0.55;
-  // Грубые нарушения (severity >= 3) и часть обычных протоколов требуют личной подписи директора
-  const requiresDirectorSign = viol.severity >= 3 || Math.random() >= settleChance;
+  // When a lawyer is hired on shift, fines settle/contest automatically without forcing manual clicks
+  const requiresDirectorSign = !lawyerSt.isAvailable && viol.severity >= 3;
 
   const fine = {
     id: generateId('fine'),
@@ -219,7 +218,7 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
 
   playSfx('warning');
   pushFloatingFeedback({
-    text: L(`Штраф ГИБДД: ${formatRubles(fine.amount)}`, `Traffic Fine: ${formatRubles(fine.amount)}`),
+    text: L(`Дорожный штраф: ${formatRubles(fine.amount)}`, `Traffic Fine: ${formatRubles(fine.amount)}`),
     subtext: `${driver.name} • ${L(viol.articleRu, viol.articleEn)}`,
     color: '#ef4444',
     critical: viol.severity >= 3
@@ -247,10 +246,7 @@ export function tickLawyerAutoPay(dtSec) {
   for (let i = 0; i < state.fines.length; i += 1) {
     const f = state.fines[i];
     if (f.id === activeFineId) continue;
-    if (typeof f.requiresDirectorSign !== 'boolean') {
-      f.requiresDirectorSign = (f.severity || 1) >= 3 || Math.random() >= settleChance;
-    }
-    if (f.requiresDirectorSign) continue;
+    f.requiresDirectorSign = false;
 
     const baseAmt = Math.max(100, Math.round(((f.baseAmount ?? f.amount) * (1 - discRatio)) / 50) * 50);
     const penAmt = f.penaltyAmount || 0;
@@ -324,11 +320,11 @@ export function processMidnightFinePenalties(newDay) {
 export function payFineWithSignature(fineId, _opts = {}) {
   const state = getState();
   const fine = (state.fines || []).find((f) => f.id === fineId);
-  if (!fine) return { ok: false, reason: 'Ticket already paid' };
+  if (!fine) return { ok: false, reason: L('Штраф уже оплачен', 'Ticket already paid') };
   if (state.money < fine.amount) {
     return {
       ok: false,
-      reason: `Need ${formatRubles(fine.amount)}`
+      reason: L(`Нужно ${formatRubles(fine.amount)}`, `Need ${formatRubles(fine.amount)}`)
     };
   }
 
@@ -344,8 +340,8 @@ export function payFineWithSignature(fineId, _opts = {}) {
 
   playSfx('cash');
   pushFloatingFeedback({
-    text: `Ticket paid: −${formatRubles(fine.amount)}`,
-    subtext: `Citation #${fine.protocolNo}`,
+    text: L(`Штраф оплачен: −${formatRubles(fine.amount)}`, `Ticket paid: −${formatRubles(fine.amount)}`),
+    subtext: L(`Постановление №${fine.protocolNo}`, `Citation #${fine.protocolNo}`),
     color: '#4ade80'
   });
   return { ok: true, fine };
@@ -354,7 +350,7 @@ export function payFineWithSignature(fineId, _opts = {}) {
 export function payAllFinesInstant() {
   const state = getState();
   const list = [...(state.fines || [])];
-  if (list.length === 0) return { ok: false, reason: 'No open traffic tickets' };
+  if (list.length === 0) return { ok: false, reason: L('Нет неоплаченных штрафов', 'No open traffic tickets') };
   let paidCount = 0;
   let paidTotal = 0;
   for (const fine of list) {
@@ -366,7 +362,10 @@ export function payAllFinesInstant() {
     }
   }
   if (paidCount === 0) {
-    return { ok: false, reason: `Need ${formatRubles(list[0].amount)} to pay ticket` };
+    return {
+      ok: false,
+      reason: L(`Нужно ${formatRubles(list[0].amount)} для оплаты штрафа`, `Need ${formatRubles(list[0].amount)} to pay ticket`)
+    };
   }
   return { ok: true, paidCount, paidTotal };
 }
@@ -385,10 +384,13 @@ function updateSignatureUiState() {
   if (statusEl) {
     if (!canAfford) {
       statusEl.className = 'fine-sig-status err';
-      statusEl.textContent = `Insufficient funds (need ${formatRubles(fine?.amount || 0)})`;
+      statusEl.textContent = L(
+        `Недостаточно средств (нужно ${formatRubles(fine?.amount || 0)})`,
+        `Insufficient funds (need ${formatRubles(fine?.amount || 0)})`
+      );
     } else {
       statusEl.className = 'fine-sig-status ok';
-      statusEl.textContent = 'Ready for 1-click ticket settlement';
+      statusEl.textContent = L('Готово к мгновенной оплате в 1 клик', 'Ready for 1-click ticket settlement');
     }
   }
 
@@ -541,9 +543,9 @@ export function openFineDocumentModal(fineId) {
 
       <div class="fine-doc-header">
         <div>
-          <div class="fine-doc-agency">DEPARTMENT OF TRANSPORTATION · TRAFFIC TICKET</div>
-          <h3 id="fine-doc-title">CITATION #${escapeHtml(fine.protocolNo)}</h3>
-          <div class="fine-doc-sub">Municipal fleet traffic citation — 1-click settlement</div>
+          <div class="fine-doc-agency">${L('ДЕПАРТАМЕНТ ТРАНСПОРТА · ДОРОЖНЫЙ ШТРАФ', 'DEPARTMENT OF TRANSPORTATION · TRAFFIC TICKET')}</div>
+          <h3 id="fine-doc-title">${L('ПОСТАНОВЛЕНИЕ №', 'CITATION #')}${escapeHtml(fine.protocolNo)}</h3>
+          <div class="fine-doc-sub">${L('Муниципальный штраф автопарка — оплата в 1 клик', 'Municipal fleet traffic citation — 1-click settlement')}</div>
         </div>
         <div class="fine-official-seal" aria-hidden="true">
           <svg width="64" height="64" viewBox="0 0 64 64">
@@ -555,28 +557,28 @@ export function openFineDocumentModal(fineId) {
         </div>
       </div>
 
-      ${overdue ? `<div class="fine-overdue-banner">OVERDUE (${fine.overdueDays || 1}d) — LATE FEES ACCRUING</div>` : ''}
+      ${overdue ? `<div class="fine-overdue-banner">${L(`ПРОСРОЧЕНО (${fine.overdueDays || 1} дн.) — НАЧИСЛЯЮТСЯ ПЕНИ`, `OVERDUE (${fine.overdueDays || 1}d) — LATE FEES ACCRUING`)}</div>` : ''}
 
       <div class="fine-meta-strip">
-        <span><b>Ref:</b> ${escapeHtml(fine.uin)}</span>
-        <span><b>Issued:</b> Day ${fine.day}, ${escapeHtml(fine.timeStr)}</span>
+        <span><b>${L('УИН:', 'Ref:')}</b> ${escapeHtml(fine.uin)}</span>
+        <span><b>${L('Выписан:', 'Issued:')}</b> ${L(`День ${fine.day}`, `Day ${fine.day}`)}, ${escapeHtml(fine.timeStr)}</span>
       </div>
 
       <div class="fine-fields">
         <div class="fine-field-row">
-          <span class="fine-field-lbl">Driver:</span>
+          <span class="fine-field-lbl">${L('Водитель:', 'Driver:')}</span>
           <span class="fine-field-val"><b>${escapeHtml(fine.driverName)}</b> (★ ${Number(fine.driverRating || 3.5).toFixed(2)})</span>
         </div>
         <div class="fine-field-row">
-          <span class="fine-field-lbl">Vehicle:</span>
+          <span class="fine-field-lbl">${L('Автомобиль:', 'Vehicle:')}</span>
           <span class="fine-field-val">${escapeHtml(carTitle)} ${formatPlateBadgeHtml(fine.carPlate)}</span>
         </div>
         <div class="fine-field-row">
-          <span class="fine-field-lbl">Camera / Spot:</span>
+          <span class="fine-field-lbl">${L('Камера / Место:', 'Camera / Spot:')}</span>
           <span class="fine-field-val">${escapeHtml(fine.location)} · ${escapeHtml(fine.cameraId)}</span>
         </div>
         <div class="fine-field-row">
-          <span class="fine-field-lbl">Violation:</span>
+          <span class="fine-field-lbl">${L('Нарушение:', 'Violation:')}</span>
           <span class="fine-field-val"><b>${escapeHtml(article)}</b></span>
         </div>
         <div class="fine-field-desc">${escapeHtml(desc)}</div>
@@ -585,15 +587,15 @@ export function openFineDocumentModal(fineId) {
       <div class="fine-amount-box">
         <div style="width:100%">
           <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;margin-bottom:4px;">
-            <span>Base Ticket:</span>
+            <span>${L('Сумма штрафа:', 'Base Ticket:')}</span>
             <b>${formatRubles(baseAmt)}</b>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:12px;color:${penAmt > 0 ? '#b91c1c' : '#64748b'};margin-bottom:6px;">
-            <span>Late Fee:</span>
+            <span>${L('Пени за просрочку:', 'Late Fee:')}</span>
             <b>+${formatRubles(penAmt)}</b>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px dashed #fca5a5;padding-top:6px;">
-            <span>TOTAL DUE:</span>
+            <span>${L('ИТОГО К ОПЛАТЕ:', 'TOTAL DUE:')}</span>
             <strong>${formatRubles(fine.amount)}</strong>
           </div>
         </div>
@@ -602,11 +604,12 @@ export function openFineDocumentModal(fineId) {
       <div class="fine-sig-status ok" style="margin:8px 0;"></div>
 
       <div class="fine-doc-actions">
-        <button type="button" class="btn ghost" data-fine-action="close">Close</button>
-        <button type="button" class="btn emerald" data-fine-action="pay">${svgIcon('check', 15)} <span>Pay Ticket — ${formatRubles(fine.amount)}</span></button>
+        <button type="button" class="btn ghost" data-fine-action="close">${L('Закрыть', 'Close')}</button>
+        ${getLawyerStatus().isHired ? `<button type="button" class="btn comfort" data-fine-action="contest">${svgIcon('shield', 15)} <span>${L('Оспорить (Юрист)', 'Contest (Lawyer)')}</span></button>` : ''}
+        <button type="button" class="btn emerald" data-fine-action="pay">${svgIcon('check', 15)} <span>${L('Оплатить — ', 'Pay — ')}${formatRubles(fine.amount)}</span></button>
       </div>
 
-      <div class="fine-paid-stamp" aria-hidden="true">PAID IN FULL</div>
+      <div class="fine-paid-stamp" aria-hidden="true">${L('ОПЛАЧЕНО', 'PAID IN FULL')}</div>
     </div>
   `;
 
@@ -630,6 +633,12 @@ export function initFinesOverlay() {
     const action = btn.getAttribute('data-fine-action');
 
     if (action === 'close') {
+      closeFineDocumentModal();
+    } else if (action === 'contest') {
+      if (!activeFineId) return;
+      removeFine(activeFineId);
+      playSfx('fanfare');
+      pushFloatingFeedback({ text: L('Юрист оспорил штраф!', 'Lawyer dismissed the citation!'), color: '#38bdf8' });
       closeFineDocumentModal();
     } else if (action === 'clear') {
       playSfx('click');

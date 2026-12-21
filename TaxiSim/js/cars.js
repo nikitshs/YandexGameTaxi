@@ -125,14 +125,12 @@ export function checkCarReadyForTrip(car) {
   if (state.upkeepHalted) {
     return { ready: false, reason: L('Парк остановлен из-за долга', 'Fleet halted due to unpaid upkeep') };
   }
-  if (car.isBroken || car.tirePenaltyBreakdown || car.accidentBreakdown) {
+  if (car.isBroken || car.accidentBreakdown) {
     return {
       ready: false,
-      reason: car.tirePenaltyBreakdown
-        ? L(`Штрафной ремонт СТО (${Math.ceil(car.hardLockRealSec || 0)}с)`, `Tire breakdown lock (${Math.ceil(car.hardLockRealSec || 0)}s)`)
-        : car.accidentBreakdown
-          ? L(`Ремонт после ДТП (${Math.ceil(car.accidentRepairSec || 0)}с)`, `Crash repair (${Math.ceil(car.accidentRepairSec || 0)}s)`)
-          : L('Сломана — нужен пост СТО', 'Broken — needs Workshop')
+      reason: car.accidentBreakdown
+        ? L(`Ремонт после ДТП (${Math.ceil(car.accidentRepairSec || 0)}с)`, `Crash repair (${Math.ceil(car.accidentRepairSec || 0)}s)`)
+        : L('Сломана — нужен пост СТО', 'Broken — needs Workshop')
     };
   }
   if (car.status === 'on_trip') return { ready: false, reason: L('Уже в рейсе', 'Already on a trip') };
@@ -225,7 +223,7 @@ export function canBuyNewCar(catalogKey) {
     if (heliLvl < 1) {
       return {
         ok: false,
-        reason: L('Сначала постройте Вертолётную VIP-площадку (локация 7+)', 'Build VIP Helipad first (Tier 7+)')
+        reason: L('Сначала постройте VIP-площадку (Тир 5+)', 'Build VIP Helipad first (Tier 5+)')
       };
     }
     const hCap = getHelipadCapacity();
@@ -248,7 +246,7 @@ export function canBuyNewCar(catalogKey) {
   }
   const finalPrice = getEffectiveNewCarPrice(item.price);
   if (state.money < finalPrice) {
-    return { ok: false, price: finalPrice, reason: L(`Нужно ${formatNumber(finalPrice)} ₽`, `Need ${formatNumber(finalPrice)} $`) };
+    return { ok: false, price: finalPrice, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(finalPrice)}`, `Need ${getCurrencySymbol()}${formatNumber(finalPrice)}`) };
   }
   return { ok: true, item, price: finalPrice, reason: '' };
 }
@@ -307,6 +305,59 @@ export function buyNewCar(catalogKey) {
   return { ok: true, car };
 }
 
+export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0 } = {}) {
+  const item = CONFIG.CARS.CATALOG.find((c) => c.key === catalogKey);
+  if (!item) return { ok: false, grantedCash: fallbackCash };
+  const heli = isHelicopter(item);
+  const hasSlot = heli
+    ? getZoneLevel('heli_vip_pad') >= 1 && getHeliCarsCount() < getHelipadCapacity()
+    : getGroundCarsCount() < getParkingCapacity();
+
+  if (!hasSlot) {
+    if (fallbackCash > 0) adjustMoney(fallbackCash, 'bonus', { reason: 'free_car_fallback', modelKey: catalogKey });
+    return { ok: true, asCash: true, grantedCash: fallbackCash, car: null };
+  }
+
+  const classCfg = getCarClassConfig(item.carClass);
+  const seasonTire = getRequiredTireTypeForSeason();
+  const car = {
+    id: generateId('car'),
+    modelKey: item.key,
+    name: item.ru,
+    nameEn: item.en,
+    plate: generateLicensePlate(),
+    class: item.carClass,
+    condition: 100,
+    parts: { engine: 100, suspension: 100 },
+    fuel: 100,
+    cleanliness: 100,
+    tires: { type: seasonTire, condition: 100 },
+    ownedTireSets: { summer: seasonTire === 'summer', winter: seasonTire === 'winter' },
+    mileage: 0,
+    isUsed: false,
+    isAutonomous: Boolean(item.isAutonomous),
+    nitroUntilMs: 0,
+    nitroCombo: 0,
+    nitroLastTapMs: 0,
+    hasHiddenDefect: false,
+    defectRevealed: true,
+    isBroken: false,
+    tirePenaltyBreakdown: false,
+    hardLockRealSec: 0,
+    accidentBreakdown: false,
+    accidentRepairSec: 0,
+    brokenSinceMs: 0,
+    status: 'idle',
+    inCity: false,
+    parkedAtHomeBay: true,
+    serviceTask: null,
+    purchasePrice: item.price,
+    dailyUpkeep: classCfg.dailyUpkeep
+  };
+  addCar(car);
+  return { ok: true, asCash: false, grantedCash: 0, car };
+}
+
 export function canBuyUsedCar(offerId) {
   const state = getState();
   const offer = state.usedCarMarket.offers.find((o) => o.id === offerId);
@@ -317,7 +368,7 @@ export function canBuyUsedCar(offerId) {
     return { ok: false, reason: L(`Нет мест в терминале (${gCount}/${cap})`, `Parking full (${gCount}/${cap})`) };
   }
   if (state.money < offer.price) {
-    return { ok: false, reason: L(`Нужно ${formatNumber(offer.price)} ₽`, `Need ${formatNumber(offer.price)} $`) };
+    return { ok: false, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(offer.price)}`, `Need ${getCurrencySymbol()}${formatNumber(offer.price)}`) };
   }
   return { ok: true, offer, reason: '' };
 }
@@ -347,10 +398,6 @@ export function buyUsedCar(offerId) {
     ownedTireSets: { summer: tType === 'summer', winter: tType === 'winter' },
     mileage: offer.mileage,
     isUsed: true,
-    isAutonomous: false,
-    nitroUntilMs: 0,
-    nitroCombo: 0,
-    nitroLastTapMs: 0,
     hasHiddenDefect: offer.hasHiddenDefect,
     defectRevealed: hasWorkshopDiagnostic() || offer.defectRevealed,
     isBroken: false,
@@ -423,10 +470,6 @@ export function buyUsedCarOnLoan(offerId) {
     ownedTireSets: { summer: tType === 'summer', winter: tType === 'winter' },
     mileage: offer.mileage,
     isUsed: true,
-    isAutonomous: false,
-    nitroUntilMs: 0,
-    nitroCombo: 0,
-    nitroLastTapMs: 0,
     hasHiddenDefect: offer.hasHiddenDefect,
     defectRevealed: hasWorkshopDiagnostic() || offer.defectRevealed,
     isBroken: false,
@@ -460,7 +503,7 @@ export function buyUsedCarOnLoan(offerId) {
   playSfx('achievement');
   pushFloatingFeedback({
     text: `💳 ${getCarDisplayName(car)}`,
-    subtext: L(`Оформлено в кредит (0 ₽ сейчас · ${formatNumber(totalToRepay)} ₽ к выплате)`, `Financed (0 $ down · ${formatNumber(totalToRepay)} $ total)`),
+    subtext: L(`Оформлено в кредит ($0 сейчас · ${getCurrencySymbol()}${formatNumber(totalToRepay)} к выплате)`, `Financed ($0 down · ${getCurrencySymbol()}${formatNumber(totalToRepay)} total)`),
     color: '#38bdf8'
   });
   emitEvent('bank_changed', state.bank);
@@ -473,7 +516,6 @@ export function canSellCar(carId) {
   const car = getCarById(carId);
   if (!car) return { ok: false, reason: L('Авто не найдено', 'Car not found') };
   if (car.status === 'on_trip') return { ok: false, reason: L('Машина в поездке', 'Car is on a trip') };
-  if (car.tirePenaltyBreakdown) return { ok: false, reason: L('Машина на штрафном 5-мин ремонте', 'Car locked in 5m tire repair') };
   if (car.accidentBreakdown) return { ok: false, reason: L('Машина на аварийном ремонте СТО после ДТП', 'Car is in crash repair at Workshop') };
   return { ok: true, price: Math.round(calculateCarValuation(car) * 0.85), reason: '' };
 }
@@ -486,7 +528,7 @@ export function sellCar(carId) {
   adjustMoney(check.price, 'bonus', { reason: 'sell_car', carId });
   playSfx('cash');
   pushFloatingFeedback({
-    text: `+${formatNumber(check.price)} ${getCurrencySymbol()}`,
+    text: `+${getCurrencySymbol()}${formatNumber(check.price)}`,
     subtext: getCarDisplayName(car),
     color: '#fbbf24'
   });
@@ -651,7 +693,7 @@ export function sendCarToBay(
     return { ok: false, reason: L('ТО пока не требуется', 'Maintenance not needed') };
   }
 
-  const isTirePen = Boolean(forceTirePenalty || car.tirePenaltyBreakdown);
+  const isTirePen = false; // Western Balanced Sim: no 5-minute tire lockouts
   const isAccRep = Boolean(!isTirePen && (forceAccidentRepair || car.accidentBreakdown));
   const actualType = isAccRep
     ? 'accident_repair'
@@ -745,36 +787,18 @@ export function sendCarToBay(
     return { ok: true, accidentRepair: true };
   }
 
-  // Штрафная 5-минутная поломка за несвоевременную замену шин
+  // Soft tire-season penalty only: never hard-lock a car on a 5-min real timer
   if (isTirePen) {
-    const lockSec = Math.max(CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC, car.hardLockRealSec || CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC);
     updateCar(car.id, (c) => {
-      c.isBroken = true;
-      c.tirePenaltyBreakdown = true;
-      c.hardLockRealSec = lockSec;
-      c.status = 'in_repair';
-      c.inCity = false;
-      c.parkedAtHomeBay = false;
-      c.serviceTask = {
-        type: 'tire_penalty_repair',
-        zoneId: 'workshop',
-        roleId: 'mechanic',
-        baySlotIndex,
-        remainingSec: lockSec,
-        totalSec: lockSec,
-        targetTireType: getRequiredTireTypeForSeason(),
-        arrivedAtBay: false,
-        resId: null,
-        totalUnitsToConsume: 0,
-        consumedUnits: 0,
-        secondResId: null,
-        secondTotalUnits: 0,
-        secondConsumedUnits: 0,
-        pausedNoStock: false,
-        pausedWorkerAway: false
-      };
+      c.tirePenaltyBreakdown = false;
+      c.hardLockRealSec = 0;
+      c.tires.type = getRequiredTireTypeForSeason();
+      c.tires.condition = 100;
+      c.status = 'idle';
+      c.parkedAtHomeBay = true;
+      c.serviceTask = null;
     });
-    return { ok: true, tirePenalty: true };
+    return { ok: true, tireSwapped: true };
   }
 
   if (shiftStatus.isAvailable) {
@@ -993,7 +1017,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
     state.lifetimeStats.manualServicesDone = (state.lifetimeStats.manualServicesDone || 0) + 1;
     if (qualityGrade === 'perfect') {
       adjustMoney(450, 'bonus', { reason: 'perfect_manual' });
-      feedbackText += ` (+${formatNumber(450)} ${getCurrencySymbol()})`;
+      feedbackText += ` (+${getCurrencySymbol()}${formatNumber(450)})`;
     }
   }
 
@@ -1127,9 +1151,6 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
     if (c.parts.engine <= 0 || c.parts.suspension <= 0 || c.tires.condition <= 0) {
       c.isBroken = true;
       brokeNow = true;
-      if (tireFit.wrongSeason && (state.plotOps?.tireSeasonGraceHours || 0) <= 0) {
-        tirePenaltyBroke = true;
-      }
     }
   });
 
@@ -1145,21 +1166,15 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
         CONFIG.CARS.THRESHOLDS.BREAKDOWN_RISK_START_CONDITION;
       hourlyRisk += sev * CONFIG.CARS.THRESHOLDS.BASE_LOW_CONDITION_BREAKDOWN_PER_HOUR;
     }
-    // Если окно 6 часов на переобувку истекло — огромный риск поломки на 5 минут в СТО
-    const graceOver = (state.plotOps?.tireSeasonGraceHours || 0) <= 0;
-    if (tireFit.wrongSeason && graceOver) {
-      hourlyRisk += CONFIG.CARS.THRESHOLDS.WRONG_SEASON_TIRE_BREAKDOWN_PER_HOUR;
-    }
+    // Wrong-season tires apply soft wear multiplier only (no hard lockout breakdown)
 
     if (hourlyRisk > 0 && Math.random() < hourlyRisk * dtGameHours) {
-      const isTireFail = tireFit.wrongSeason && graceOver;
       updateCar(car.id, (c) => {
         c.isBroken = true;
         c.defectRevealed = true;
-        if (isTireFail) c.tirePenaltyBreakdown = true;
       });
       brokeNow = true;
-      tirePenaltyBroke = isTireFail;
+      tirePenaltyBroke = false;
     }
   }
 
@@ -1355,15 +1370,14 @@ export function tickCars(dtSec, realDtSec = dtSec) {
       }
     }
 
-    // 1. Жёсткий 5-минутный реальный простой на СТО из-за несезонных шин (не зависит от 2x/4x и перерывов)
-    if (car.tirePenaltyBreakdown && car.serviceTask.type === 'tire_penalty_repair') {
-      if (!car.serviceTask.arrivedAtBay) continue;
-      car.hardLockRealSec = Math.max(0, (car.hardLockRealSec || car.serviceTask.remainingSec) - realDtSec);
-      car.serviceTask.remainingSec = car.hardLockRealSec;
-      if (car.hardLockRealSec <= 0) {
+    // Clear legacy tire lockouts immediately so cars never stall on a real-time timer
+    if (car.tirePenaltyBreakdown || car.serviceTask.type === 'tire_penalty_repair') {
+      car.tirePenaltyBreakdown = false;
+      car.hardLockRealSec = 0;
+      if (car.serviceTask.type === 'tire_penalty_repair') {
         completeCarBayService(car.id, { manual: false });
+        continue;
       }
-      continue;
     }
 
     // 1b. Длительный аварийный ремонт СТО после ДТП (идёт в СТО даже если механик временно отошёл)
@@ -1486,64 +1500,11 @@ export function swapAllFleetSeasonalTires() {
     brokenBay,
     reason:
       outOfStockCount > 0 && dispatched === 0
-        ? L('Нет шин на складе! Закажите «Сезонные шины» в Снабжении.', 'Out of tires! Order Season Tires in Supply.')
+        ? L('Закончились шины! Закажите их на Складе.', 'Out of tires! Order Season Tires in Supply.')
         : brokenBay && dispatched === 0
-          ? L('СТО / Шиномонтаж сломан — почините станцию на карте!', 'Workshop / Tire Bay is broken — repair it first!')
+          ? L('СТО или шиномонтаж сломаны — сначала почините пост!', 'Workshop / Tire Bay is broken — repair it first!')
           : ''
   };
-}
-
-export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0 } = {}) {
-  const item = CONFIG.CARS.CATALOG.find((c) => c.key === catalogKey);
-  if (!item) return { ok: false, grantedCash: fallbackCash };
-  const heli = isHelicopter(item);
-  const hasSlot = heli
-    ? getZoneLevel('heli_vip_pad') >= 1 && getHeliCarsCount() < getHelipadCapacity()
-    : getGroundCarsCount() < getParkingCapacity();
-
-  if (!hasSlot) {
-    if (fallbackCash > 0) adjustMoney(fallbackCash, 'bonus', { reason: 'free_car_fallback', modelKey: catalogKey });
-    return { ok: true, asCash: true, grantedCash: fallbackCash, car: null };
-  }
-
-  const classCfg = getCarClassConfig(item.carClass);
-  const seasonTire = getRequiredTireTypeForSeason();
-  const car = {
-    id: generateId('car'),
-    modelKey: item.key,
-    name: item.ru,
-    nameEn: item.en,
-    plate: generateLicensePlate(),
-    class: item.carClass,
-    condition: 100,
-    parts: { engine: 100, suspension: 100 },
-    fuel: 100,
-    cleanliness: 100,
-    tires: { type: seasonTire, condition: 100 },
-    ownedTireSets: { summer: seasonTire === 'summer', winter: seasonTire === 'winter' },
-    mileage: 0,
-    isUsed: false,
-    isAutonomous: Boolean(item.isAutonomous),
-    nitroUntilMs: 0,
-    nitroCombo: 0,
-    nitroLastTapMs: 0,
-    hasHiddenDefect: false,
-    defectRevealed: true,
-    isBroken: false,
-    tirePenaltyBreakdown: false,
-    hardLockRealSec: 0,
-    accidentBreakdown: false,
-    accidentRepairSec: 0,
-    brokenSinceMs: 0,
-    status: 'idle',
-    inCity: false,
-    parkedAtHomeBay: true,
-    serviceTask: null,
-    purchasePrice: item.price,
-    dailyUpkeep: classCfg.dailyUpkeep
-  };
-  addCar(car);
-  return { ok: true, asCash: false, grantedCash: 0, car };
 }
 
 export function activateCarNitro(carId, screenPos = null) {
@@ -1560,7 +1521,7 @@ export function activateCarNitro(carId, screenPos = null) {
   car.nitroLastTapMs = now;
 
   const bonusCash = Math.max(
-    50,
+    15,
     Math.round(cfg.BASE_TAP_BONUS * (1 + (combo - 1) * 0.35) * getCityFareScale())
   );
   adjustMoney(bonusCash, 'bonus', { reason: 'car_nitro', carId: car.id, combo });
@@ -1592,5 +1553,5 @@ export function tuneAllFleetInstant() {
     count += 1;
   }
   emitEvent('cars_changed', { action: 'tune_all', count });
-  return { tunedCount: count };
+  return count;
 }

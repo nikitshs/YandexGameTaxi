@@ -15,14 +15,13 @@ import {
   adjustMoney,
   emitEvent,
   getParkPassiveStatus,
-  toggleInfiniteMoneyCheat
+  setPendingOfflineOffer,
+  isFeatureUnlocked
 } from './state.js';
 import { tickGameTime } from './time.js';
 import { initAudio, syncAudioMuteState } from './audio.js';
 import { initEconomy } from './economy.js';
 import { tickBuildings, tickZoneConstructionsRealTime } from './buildings.js';
-import { initJuiceFx } from './fx.js';
-import { tickStreetEvents } from './events3d.js';
 import { tickWarehouse } from './warehouse.js';
 import { tickBranches } from './tycoon.js';
 import { tickCars, ensureUsedMarketPopulated } from './cars.js';
@@ -30,16 +29,23 @@ import { tickDrivers, ensureDriverCandidatesPopulated } from './drivers.js';
 import { initTasksAndProgression } from './tasks.js';
 import { tickOrdersAndTrips, spawnSingleOrder } from './orders.js';
 import { tickMarket, tickPlotOps, tickRaiseDemands, tickDirectorControl, tickEconomyBanner } from './market.js';
-import { initYandexSdk, notifyLoadingReady, syncStickyBanner } from './sdk.js';
-import { loadInitialGameSave, saveGame } from './save.js';
-import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas } from './render.js';
+import {
+  initYandexSdk,
+  setGameLoadingProgress,
+  notifyLoadingReady,
+  syncGameplayApi,
+  syncStickyBanner
+} from './sdk.js';
+import { initJuiceFx, setVehicleScreenPosResolver } from './fx.js';
+import { tickStreetEvents } from './events3d.js';
+import { loadInitialGameSave, saveGame, maybeAutosaveOnTick } from './save.js';
+import { initRenderer, renderTerritoryFrame, resizeTerritoryCanvas, getVehicleScreenPos } from './render.js';
 import { initMiniGames, tickMiniGames } from './minigames.js';
 import { initFinesOverlay, tickLawyerAutoPay } from './fines.js';
-import { initUi, tickUi, showToast } from './ui.js';
+import { initUi, tickUi } from './ui.js';
 
 let lastFrameTimestamp = 0;
 let accumulatorMs = 0;
-let autosaveTimerSec = 0;
 
 function setupBrowserModerationGuards() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -51,6 +57,7 @@ function setupBrowserModerationGuards() {
     }
   });
   window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.code === 'Space' && tag === 'BUTTON') return;
@@ -63,11 +70,14 @@ function setupBrowserModerationGuards() {
 function setupLifecycleAndVisibilityHandlers() {
   const onActivity = () => {
     recordDirectorActivity();
-    if (typeof document !== 'undefined' && !document.hidden && getState().runtime.pauseReasons.hidden) {
+    const rt = getState().runtime;
+    if (typeof document !== 'undefined' && !document.hidden && (rt.pauseReasons.hidden || rt.pauseReasons.blur)) {
       lastFrameTimestamp = performance.now();
       accumulatorMs = 0;
       setPauseReason('hidden', false);
+      setPauseReason('blur', false);
       syncAudioMuteState();
+      syncGameplayApi();
     }
   };
   window.addEventListener('pointerdown', onActivity, { passive: true });
@@ -77,18 +87,22 @@ function setupLifecycleAndVisibilityHandlers() {
     if (document.hidden) {
       setPauseReason('hidden', true);
       syncAudioMuteState();
+      syncGameplayApi();
       saveGame({ flushCloud: true });
     } else {
       lastFrameTimestamp = performance.now();
       accumulatorMs = 0;
       setPauseReason('hidden', false);
+      setPauseReason('blur', false);
       syncAudioMuteState();
+      syncGameplayApi();
     }
   });
 
   window.addEventListener('blur', () => {
-    setPauseReason('hidden', true);
+    setPauseReason('blur', true);
     syncAudioMuteState();
+    syncGameplayApi();
   });
 
   window.addEventListener('focus', () => {
@@ -96,13 +110,16 @@ function setupLifecycleAndVisibilityHandlers() {
       lastFrameTimestamp = performance.now();
       accumulatorMs = 0;
       setPauseReason('hidden', false);
+      setPauseReason('blur', false);
       syncAudioMuteState();
+      syncGameplayApi();
     }
   });
 
   window.addEventListener('pagehide', () => {
     setPauseReason('hidden', true);
     syncAudioMuteState();
+    syncGameplayApi();
     saveGame({ flushCloud: true });
   });
 
@@ -118,75 +135,17 @@ function tickInactiveParkPassive(park, cityId, dtGameHours) {
 
   const rt = park._rt || (park._rt = {});
   rt.bgPassiveHourlyRate = status.passivePerHour;
-  rt.bgEfficiencyPct = status.efficiencyPct;
+  rt.bgEfficiencyPct = 100;
 
-  const cars = Array.isArray(park.cars) ? park.cars : [];
-  const drivers = Array.isArray(park.drivers) ? park.drivers : [];
-  const zones = park.zones || {};
-  const stock = park.warehouse?.stock;
-  const opCars = cars.filter((c) => !c.isBroken);
-  const activePairs = Math.max(0, Math.min(opCars.length, Math.max(1, drivers.length)));
-
-  // Пассивный доход свёрнутого города (тихо, без эффектов/монет на активной карте)
+  // Positive-only background cities: accumulate passive revenue in cityVault with zero breakdowns
   if (status.passivePerHour > 0) {
-    const cityCfg = CONFIG.CITIES.find((c) => c.id === cityId) || CONFIG.CITIES[0];
-    const threshold = Math.max(80, Math.round(120 * (cityCfg?.fareScale || 1)));
-    rt.bgPassiveAcc = (rt.bgPassiveAcc || 0) + status.passivePerHour * dtGameHours;
-    if (rt.bgPassiveAcc >= threshold) {
-      const payout = Math.floor(rt.bgPassiveAcc);
-      rt.bgPassiveAcc -= payout;
-      adjustMoney(payout, 'bg_passive', { cityId });
-    }
-  }
-
-  // Плавный расход запасов в свёрнутых городах
-  if (stock && activePairs > 0) {
-    const hadLowBefore = status.lowSupplies.length > 0;
-    let iceCount = 0;
-    let evCount = 0;
-    for (const c of opCars) {
-      const tpl = CONFIG.CARS?.CATALOG?.find((m) => m.key === c.modelKey);
-      if (tpl?.isElectric) evCount += 1;
-      else if (!tpl?.isHelicopter) iceCount += 1;
-    }
-    const fuelDraw = Math.min(activePairs, iceCount) * 0.42 * dtGameHours;
-    const evDraw = Math.min(activePairs, evCount) * 0.65 * dtGameHours;
-    if (stock.fuel !== undefined && fuelDraw > 0) stock.fuel = Math.max(0, stock.fuel - fuelDraw);
-    if (stock.electric !== undefined && evDraw > 0) stock.electric = Math.max(0, stock.electric - evDraw);
-    if (stock.chem !== undefined && (zones.car_wash?.level || 0) >= 1) {
-      stock.chem = Math.max(0, stock.chem - activePairs * 0.14 * dtGameHours);
-    }
-    if (stock.parts !== undefined && (zones.workshop?.level || 0) >= 1) {
-      stock.parts = Math.max(0, stock.parts - activePairs * 0.08 * dtGameHours);
-    }
-    if (stock.tires !== undefined && (zones.tire_center?.level || 0) >= 1) {
-      stock.tires = Math.max(0, stock.tires - activePairs * 0.03 * dtGameHours);
-    }
-    if (!hadLowBefore && getParkPassiveStatus(cityId)?.lowSupplies.length > 0) {
-      emitEvent('bg_city_alert_changed', { cityId });
-    }
-  }
-
-  // Редкие поломки в свёрнутых городах, требующие внимания игрока
-  rt.bgEventCooldownHours = (rt.bgEventCooldownHours ?? 4.5) - dtGameHours;
-  if (rt.bgEventCooldownHours <= 0) {
-    rt.bgEventCooldownHours = 4.5 + Math.random() * 3.5;
-    const brokenSt = ['fuel_station', 'car_wash', 'workshop'].filter((zId) => (zones[zId]?.level || 0) >= 1 && zones[zId]?.isBroken);
-    const workingSt = ['fuel_station', 'car_wash', 'workshop'].filter((zId) => (zones[zId]?.level || 0) >= 1 && !zones[zId]?.isBroken);
-    if (status.brokenCars < 2 && brokenSt.length < 1 && (opCars.length > 0 || workingSt.length > 0)) {
-      if (opCars.length > 0 && (workingSt.length === 0 || Math.random() < 0.65)) {
-        const pick = opCars[Math.floor(Math.random() * opCars.length)];
-        pick.isBroken = true;
-        pick.condition = Math.min(pick.condition || 45, 35);
-        if (pick.parts) pick.parts.engine = Math.min(pick.parts.engine || 45, 30);
-        pick.status = 'idle';
-        pick.serviceTask = null;
-        emitEvent('bg_city_alert_changed', { cityId });
-      } else if (workingSt.length > 0) {
-        const zId = workingSt[Math.floor(Math.random() * workingSt.length)];
-        zones[zId].isBroken = true;
-        emitEvent('bg_city_alert_changed', { cityId });
-      }
+    const maxVault = Math.max(2500, Math.round(status.passivePerHour * 24));
+    const gain = status.passivePerHour * dtGameHours;
+    const prev = Math.floor(Number(park.cityVault) || 0);
+    const next = Math.min(maxVault, (Number(park.cityVault) || 0) + gain);
+    park.cityVault = next;
+    if (Math.floor(next) - prev >= Math.max(25, Math.round(status.passivePerHour * 0.25))) {
+      emitEvent('city_vault_changed', { cityId, vault: Math.floor(next) });
     }
   }
 }
@@ -223,9 +182,9 @@ function gameLoop(nowMs) {
     window.requestAnimationFrame(gameLoop);
     return;
   }
-  if (!lastFrameTimestamp) lastFrameTimestamp = nowMs;
-
   try {
+    if (!lastFrameTimestamp) lastFrameTimestamp = nowMs;
+
     let rawDeltaMs = nowMs - lastFrameTimestamp;
     lastFrameTimestamp = nowMs;
 
@@ -262,20 +221,24 @@ function gameLoop(nowMs) {
       }
 
       if (!getState().runtime.isPaused) {
+        state.runtime.sessionPlaySec = (state.runtime.sessionPlaySec || 0) + realDtSec;
+        if (state.runtime.rushComboUntilMs > 0 && Date.now() > state.runtime.rushComboUntilMs) {
+          state.runtime.rushCombo = 0;
+          state.runtime.rushComboUntilMs = 0;
+          emitEvent('rush_combo_changed', { combo: 0, mult: 1, untilMs: 0 });
+        }
         forEachUnlockedPark(() => {
           tickZoneConstructionsRealTime(realDtSec);
         });
-        tickStreetEvents(realDtSec);
-        tickDirectorControl(realDtSec, totalGameHoursThisFrame);
+        if (isFeatureUnlocked('incidents')) {
+          tickDirectorControl(realDtSec, totalGameHoursThisFrame);
+        }
       }
 
       tickEconomyBanner(realDtSec);
+      tickStreetEvents(realDtSec);
       tickFloatingFeedbacks(realDtSec * speedMult);
-      autosaveTimerSec += realDtSec;
-      if (autosaveTimerSec >= CONFIG.SIMULATION.AUTOSAVE_INTERVAL_SEC) {
-        autosaveTimerSec = 0;
-        saveGame({ flushCloud: false });
-      }
+      maybeAutosaveOnTick(realDtSec);
     } else {
       accumulatorMs = 0;
     }
@@ -295,30 +258,24 @@ async function bootstrapGame() {
   let saveRes = { loaded: false, source: 'none' };
 
   try {
-    setupBrowserModerationGuards();
-    initAudio();
-    initEconomy();
-    initJuiceFx();
-
-    if (CONFIG.DEV_CHEATS.ENABLED && typeof window !== 'undefined') {
-      window.cheatMoney = () => {
-        const enabled = toggleInfiniteMoneyCheat();
-        showToast(enabled ? 'DEV ∞ ₽ ON' : 'DEV ∞ ₽ OFF', enabled ? 'good' : 'warn');
-        return enabled;
-      };
-    }
-
+    // Playgama Bridge v2 Plain JS order: 1) initialize Bridge BEFORE any game/SDK methods
     try {
       await initYandexSdk();
     } catch (err) {
       console.error('SDK init failed, falling back to local mode:', err);
     }
 
+    setGameLoadingProgress(10);
+    setupBrowserModerationGuards();
+    initAudio();
+    initEconomy();
+
     try {
       saveRes = await loadInitialGameSave();
     } catch (err) {
       console.error('Save load failed, starting fresh park:', err);
     }
+    setGameLoadingProgress(40);
 
     forEachUnlockedPark(() => {
       ensureUsedMarketPopulated();
@@ -335,6 +292,7 @@ async function bootstrapGame() {
     } catch (err) {
       console.error('3D renderer init failed:', err);
     }
+    setGameLoadingProgress(75);
 
     const bootSt = getState();
     const hasSave = Boolean(
@@ -344,10 +302,16 @@ async function bootstrapGame() {
         (bootSt.gameTime?.day || 1) > 1 ||
         (bootSt.cars?.length || 0) > 1)
     );
-    setMainMenuOpen(true, { hasSave });
+    if (saveRes.offlineOffer && saveRes.offlineOffer.amount > 0) {
+      setPendingOfflineOffer(saveRes.offlineOffer);
+    }
+    // New players drop straight into the live 3D city with the Guided Tutorial; returning players get the compact PLAY pill
+    setMainMenuOpen(hasSave, { hasSave });
 
     initMiniGames();
     initFinesOverlay();
+    initJuiceFx();
+  setVehicleScreenPosResolver(getVehicleScreenPos);
     initUi();
     uiReady = true;
     setupLifecycleAndVisibilityHandlers();
@@ -358,6 +322,7 @@ async function bootstrapGame() {
     } catch (err) {
       console.error('Initial 3D frame render failed:', err);
     }
+    setGameLoadingProgress(100);
 
     const hideBootLoader = () => {
       const bootLoader = document.getElementById('boot-loader');
@@ -370,6 +335,7 @@ async function bootstrapGame() {
 
     hideBootLoader();
     notifyLoadingReady();
+    syncGameplayApi();
     syncStickyBanner();
     lastFrameTimestamp = performance.now();
     window.requestAnimationFrame(gameLoop);
@@ -380,7 +346,7 @@ async function bootstrapGame() {
       const box = bootLoader.querySelector('.boot-box');
       if (box) {
         const msg = String(err?.message || err || 'Unknown error');
-        const title = L('Симулятор таксопарка', 'Taxi Park 3D');
+        const title = L('Таксопарк 3D: Империя', 'Taxi Empire 3D');
         const errLbl = L('Ошибка запуска:', 'Startup error:');
         const reloadLbl = L('Перезагрузить', 'Reload');
         box.innerHTML = `

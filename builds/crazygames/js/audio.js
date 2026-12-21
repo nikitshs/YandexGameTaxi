@@ -17,7 +17,7 @@ function canPlaySound() {
   if (typeof document !== 'undefined' && document.hidden) return false;
   const state = getState();
   const pr = state.runtime?.pauseReasons || {};
-  const hardMuted = Boolean(pr.hidden || pr.blur || pr.ad || pr.sdkPause || pr.authDialog || state.runtime?.platformAudioMuted);
+  const hardMuted = Boolean(pr.hidden || pr.blur || pr.ad || pr.sdkPause || pr.sdkVisibility || pr.authDialog || state.runtime?.platformAudioMuted);
   return Boolean(state.settings?.soundEnabled && !state.runtime?.isBackgroundSim && !hardMuted);
 }
 
@@ -172,6 +172,15 @@ function playToneSequence(notes) {
   }
 }
 
+const CASH_STREAK_WINDOW_MS = 9500;
+let cashStreakCount = 0;
+let lastCashStreakMs = 0;
+let lastCashRate = 1.0;
+
+export function getLastCashPlaybackRate() {
+  return lastCashRate;
+}
+
 export function playSfx(kind) {
   const nowMs = performance.now();
   const prevTs = lastSfxTsByKind[kind] || 0;
@@ -209,12 +218,18 @@ export function playSfx(kind) {
       ]);
       break;
     case 'coin':
-    case 'cash':
+    case 'cash': {
+      cashStreakCount = lastCashStreakMs > 0 && nowMs - lastCashStreakMs <= CASH_STREAK_WINDOW_MS
+        ? Math.min(8, cashStreakCount + 1)
+        : 1;
+      lastCashStreakMs = nowMs;
+      lastCashRate = Math.min(1.4, Math.round((1 + (cashStreakCount - 1) * 0.06) * 1000) / 1000);
       playToneSequence([
-        { freq: 880, duration: 0.055, type: 'sine', volume: 0.32, delay: 0 },
-        { freq: 1175, duration: 0.095, type: 'triangle', volume: 0.36, delay: 0.045 }
+        { freq: 880 * lastCashRate, duration: 0.055, type: 'sine', volume: 0.32, delay: 0 },
+        { freq: 1175 * lastCashRate, duration: 0.095, type: 'triangle', volume: 0.36, delay: 0.045 }
       ]);
       break;
+    }
     case 'nitro':
       playToneSequence([
         { freq: 220, endFreq: 760, duration: 0.18, type: 'sawtooth', volume: 0.22, delay: 0 },

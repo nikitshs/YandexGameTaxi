@@ -4,7 +4,7 @@
 // - Instant Free Click micro-events: Lost Cash Briefcase, VIP Curbside Hail, Green Wave (45% speed boost)
 
 import { CONFIG } from './config.js';
-import { getState, adjustMoney, emitEvent, pushFloatingFeedback, setAdRevenueBoost } from './state.js';
+import { getState, adjustMoney, emitEvent, pushFloatingFeedback, setAdRevenueBoost, bumpRushCombo, subscribe } from './state.js';
 import { getCityFareScale } from './state.js';
 import { formatRubles } from './economy.js';
 import { showRewardedVideoAd, isRewardedAdSupported, getServerTimestamp, notifyHappyTime } from './sdk.js';
@@ -16,10 +16,23 @@ let activeCashVan = null;    // { id, dir, x, z, ttlSec, maxTtlSec }
 let activeSkyBlimp = null;   // { id, dir, x, y, z, ttlSec, maxTtlSec }
 let activeMicroSpot = null;  // { id, kind: 'briefcase'|'vip_hail'|'green_wave', x, z, ttlSec, maxTtlSec, reward }
 
-let nextVanTimerSec = 52;
-let nextBlimpTimerSec = 95;
-let nextMicroTimerSec = 22;
+let nextVanTimerSec = 38;
+let nextBlimpTimerSec = 70;
+let nextMicroTimerSec = 999;
+let firstMicroScheduled = false;
+let microSubBound = false;
 let evCounter = 1;
+
+function ensureFirstMicroSubscription() {
+  if (microSubBound) return;
+  microSubBound = true;
+  subscribe('trip_completed', () => {
+    if (!firstMicroScheduled && !activeMicroSpot) {
+      firstMicroScheduled = true;
+      nextMicroTimerSec = 5 + Math.random() * 3;
+    }
+  });
+}
 
 export function getActive3DEventsSnapshot() {
   return {
@@ -36,8 +49,8 @@ export function spawnCashVanNow() {
     dir,
     x: dir > 0 ? -56 : 56,
     z: dir > 0 ? 27.6 : 24.4,
-    ttlSec: 22,
-    maxTtlSec: 22
+    ttlSec: 35,
+    maxTtlSec: 35
   };
   emitEvent('street_events_changed', getActive3DEventsSnapshot());
   return activeCashVan;
@@ -51,8 +64,8 @@ export function spawnSkyBlimpNow() {
     x: dir > 0 ? -58 : 58,
     y: 19,
     z: -4,
-    ttlSec: 26,
-    maxTtlSec: 26
+    ttlSec: 35,
+    maxTtlSec: 35
   };
   emitEvent('street_events_changed', getActive3DEventsSnapshot());
   return activeSkyBlimp;
@@ -89,8 +102,13 @@ export function spawnStreetMicroSpotNow(forcedKind = null) {
 }
 
 export function tickStreetEvents(dtSec) {
+  ensureFirstMicroSubscription();
   const st = getState();
   if (st.runtime.isPaused || st.runtime.mainMenuOpen || st.runtime.guidedTutorial?.active) return;
+  if (!firstMicroScheduled && (st.lifetimeStats?.totalTripsCompleted || 0) >= 1) {
+    firstMicroScheduled = true;
+    nextMicroTimerSec = 5 + Math.random() * 3;
+  }
 
   if (activeCashVan) {
     activeCashVan.ttlSec -= dtSec;
@@ -146,6 +164,9 @@ export async function claimCashVanReward() {
 
   activeCashVan = null;
   adjustMoney(amount, 'bonus', { reason: 'armored_cash_van' });
+  bumpRushCombo();
+  const st = getState();
+  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
   playSfx('cash');
   notifyHappyTime();
   pushFloatingFeedback({
@@ -167,6 +188,9 @@ export async function claimSkyBlimpReward() {
   const now = getServerTimestamp();
   const baseTime = Math.max(now, getState().adBoosts.untilTimestamp || 0);
   setAdRevenueBoost(baseTime + (CONFIG.PROGRESSION.REWARDED_AD.REVENUE_BOOST_DURATION_MS || 300000));
+  bumpRushCombo();
+  const st = getState();
+  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
   playSfx('fanfare');
   notifyHappyTime();
   pushFloatingFeedback({
@@ -186,6 +210,11 @@ export function claimStreetMicroSpot(screenPos = null) {
   if (ev.kind === 'green_wave') {
     const st = getState();
     st.runtime.greenWaveUntilMs = Date.now() + 20000;
+    bumpRushCombo();
+    if (st.runtime?.sessionTasks) {
+      st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
+      st.runtime.sessionTasks.greenWave = true;
+    }
     playSfx('nitro');
     pushFloatingFeedback({
       text: L('ЗЕЛЁНАЯ ВОЛНА! +45% к скорости (20 с)!', 'GREEN WAVE! +45% Fleet Speed (20s)!'),
@@ -201,6 +230,9 @@ export function claimStreetMicroSpot(screenPos = null) {
     scaleProgressionCash((ev.baseRoll || 160) * (ev.kind === 'vip_hail' ? 1.45 : 1))
   );
   adjustMoney(liveReward, 'bonus', { reason: `micro_${ev.kind}` });
+  bumpRushCombo();
+  const st = getState();
+  if (st.runtime?.sessionTasks) st.runtime.sessionTasks.events = (st.runtime.sessionTasks.events || 0) + 1;
   playSfx('cash');
   pushFloatingFeedback({
     text: `${ev.kind === 'vip_hail' ? L('VIP-заказ', 'VIP Hail Bonus') : L('Найден кейс', 'Found Cash Case')}: +${formatRubles(liveReward)}!`,

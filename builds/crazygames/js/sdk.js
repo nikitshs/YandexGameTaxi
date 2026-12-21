@@ -69,6 +69,29 @@ export function getPlatformDriver() {
   return platformDriver;
 }
 
+export function isAuthSupported() {
+  if (platformDriver !== 'crazygames') return false;
+  return Boolean(cgSdk?.user?.isUserAccountAvailable);
+}
+
+export function isRewardedAdSupported() {
+  return platformDriver === 'local' || Boolean(cgSdk?.ad?.requestAd);
+}
+
+export function isExternalLinksAllowed() {
+  return false;
+}
+
+export function getLeaderboardMode() {
+  return 'league';
+}
+
+export function openNativeLeaderboardPopup() {
+  return Promise.resolve(false);
+}
+
+export function setGameLoadingProgress() {}
+
 function applyLocalModeAuthState(sdkAvailable = false, name = 'Local Player') {
   const next = {
     sdkAvailable: Boolean(sdkAvailable),

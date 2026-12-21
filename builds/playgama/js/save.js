@@ -4,6 +4,7 @@
 import { CONFIG } from './config.js';
 import {
   getState,
+  clamp,
   syncCurrentParkFromState,
   hydrateStateFromSave,
   setLoginStreakState,
@@ -31,6 +32,11 @@ import {
   registerOnAuthSuccess
 } from './sdk.js';
 import { grantEntitlementFromProduct } from './tasks.js';
+
+const isCloudOnlyStorage = () => {
+  const d = getPlatformDriver();
+  return d === 'playgama' || d === 'crazygames';
+};
 
 const PLAYGAMA_AUTOSAVE_THROTTLE_SEC = 45;
 let saveDirty = false;
@@ -63,7 +69,7 @@ function ensureDirtyTrackingBound() {
     subscribe(evName, markSaveDirty);
   }
   subscribe('zone_completed', () => {
-    if (getPlatformDriver() === 'playgama') {
+    if (isCloudOnlyStorage() || getPlatformDriver() === 'yandex') {
       saveGame({ flushCloud: true });
     }
   });
@@ -120,9 +126,11 @@ function buildRawSaveObject(state = getState()) {
   const maxStatsDays = CONFIG.PROGRESSION?.MAX_STATS_HISTORY_DAYS || 60;
   const maxRatings = CONFIG.INITIAL?.RATING_WINDOW_SIZE || 40;
 
+  const tsNow = getServerTimestamp();
   return {
     version: CONFIG.SAVE_VERSION,
-    savedAtTimestamp: getServerTimestamp(),
+    savedAtTimestamp: tsNow,
+    lastActiveAt: tsNow,
     money: persistMoney,
     parkRating: state.parkRating,
     lastRatings: Array.isArray(state.lastRatings) ? state.lastRatings.slice(-maxRatings) : [],
@@ -283,36 +291,72 @@ export function evaluateCalendarLoginOnBoot() {
   });
 }
 
+export function computeOfflineEarningsOffer(savedObj, nowMs = getServerTimestamp()) {
+  if (!savedObj || typeof savedObj !== 'object') return null;
+  const lastAt = Number(savedObj.lastActiveAt || savedObj.savedAtTimestamp) || 0;
+  if (!lastAt) return null;
+  const minMs = (CONFIG.PROGRESSION?.OFFLINE_MIN_SEC ?? 180) * 1000;
+  const maxMs = CONFIG.PROGRESSION?.OFFLINE_MAX_MS ?? 14400000;
+  const eff = CONFIG.PROGRESSION?.OFFLINE_EFFICIENCY ?? 0.5;
+  const dtMs = clamp(nowMs - lastAt, 0, maxMs);
+  if (dtMs < minMs) return null;
+
+  const dtHours = dtMs / 3600000;
+  let totalHourly = 0;
+  let activeParks = 0;
+  for (const [cityId, park] of Object.entries(savedObj.parks || {})) {
+    if (!park || !Array.isArray(park.cars) || !Array.isArray(park.drivers) || park.drivers.length === 0) continue;
+    const cityCfg = CONFIG.CITIES?.find((c) => c.id === cityId);
+    const fareScale = cityCfg?.fareScale || 1;
+    const staffed = Math.min(park.cars.length, park.drivers.length);
+    if (staffed <= 0) continue;
+    const basePerDriver = (CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 12000 : 180;
+    totalHourly += staffed * basePerDriver * fareScale;
+    activeParks += 1;
+  }
+  const amount = Math.round(totalHourly * dtHours * eff);
+  if (amount <= 0 || activeParks <= 0) return null;
+  return { amount, elapsedSec: Math.floor(dtMs / 1000), activeParks, efficiency: eff };
+}
+
 export async function saveGame({ flushCloud = false } = {}) {
   const st = getState();
   const val = calculateParkValuation();
   st.personalBestValuation = Math.max(st.personalBestValuation || 0, val);
   const saveObj = buildRawSaveObject();
 
-  const onPlaygama = getPlatformDriver() === 'playgama';
-  if (onPlaygama) {
-    // Write strictly once to bridge.storage (never touch window.localStorage)
+  const driver = getPlatformDriver();
+  const cloudOnly = isCloudOnlyStorage();
+  if (cloudOnly) {
+    // Write strictly once to platform cloud storage (never touch window.localStorage)
     const ok = await pushCloudSaveObject(saveObj, flushCloud);
     if (ok) {
       saveDirty = false;
       autosaveTimerSec = 0;
     }
-    await submitParkValuationLeaderboard(val);
+    if (driver === 'playgama') {
+      await submitParkValuationLeaderboard(val);
+    }
   } else {
     writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(saveObj));
-    setAuthRuntimeState({ cloudSyncState: 'local', lastSavedAt: Date.now() });
+    if (driver === 'yandex') {
+      if (flushCloud) await pushCloudSaveObject(saveObj, true);
+      await submitParkValuationLeaderboard(val);
+    } else {
+      setAuthRuntimeState({ cloudSyncState: 'local', lastSavedAt: Date.now() });
+    }
     saveDirty = false;
     autosaveTimerSec = 0;
   }
 
-  emitEvent('game_saved', { timestamp: Date.now(), cloud: onPlaygama });
+  emitEvent('game_saved', { timestamp: Date.now(), cloud: cloudOnly || driver === 'yandex' });
   return true;
 }
 
 export function maybeAutosaveOnTick(realDtSec) {
   if (realDtSec <= 0) return;
   autosaveTimerSec += realDtSec;
-  if (getPlatformDriver() === 'playgama') {
+  if (isCloudOnlyStorage()) {
     if (saveDirty && autosaveTimerSec >= PLAYGAMA_AUTOSAVE_THROTTLE_SEC) {
       autosaveTimerSec = 0;
       saveGame({ flushCloud: false });
@@ -347,7 +391,7 @@ export async function syncProgressAfterYandexAuth() {
       finishedOffline += reconcileOfflineZoneConstructions(getServerTimestamp(), chosen.savedAtTimestamp || 0);
     });
     evaluateCalendarLoginOnBoot();
-    if (getPlatformDriver() !== 'playgama') {
+    if (!isCloudOnlyStorage()) {
       writeLocalRaw(CONFIG.STORAGE_KEY, JSON.stringify(buildRawSaveObject()));
     }
     pushFloatingFeedback({
@@ -366,20 +410,29 @@ export async function loadInitialGameSave() {
   ensureDirtyTrackingBound();
   registerOnAuthSuccess(syncProgressAfterYandexAuth);
 
-  const onPlaygama = getPlatformDriver() === 'playgama';
+  const driver = getPlatformDriver();
+  const cloudOnly = isCloudOnlyStorage();
   let chosen = null;
   let source = 'none';
 
-  if (onPlaygama) {
+  if (cloudOnly) {
     chosen = migrateSaveData(await fetchCloudSaveObject());
     source = chosen ? 'cloud' : 'none';
+  } else if (driver === 'yandex') {
+    const localSave = readAndMigrateLocalSave();
+    const cloudSave = migrateSaveData(await fetchCloudSaveObject());
+    const best = chooseBestSave(localSave, cloudSave);
+    chosen = best.chosen;
+    source = best.source;
   } else {
     chosen = readAndMigrateLocalSave();
     source = chosen ? 'local' : 'none';
   }
 
   const platformLang = normalizeLangCode(getSdkDetectedLang());
+  let offlineOffer = null;
   if (chosen) {
+    offlineOffer = computeOfflineEarningsOffer(chosen, getServerTimestamp());
     hydrateStateFromSave(chosen);
     let finishedOffline = 0;
     forEachUnlockedPark(() => {
@@ -416,5 +469,5 @@ export async function loadInitialGameSave() {
     submitParkValuationLeaderboard(calculateParkValuation(), { force: true }).catch(() => {});
   }
 
-  return { loaded: Boolean(chosen), source };
+  return { loaded: Boolean(chosen), source, offlineOffer };
 }

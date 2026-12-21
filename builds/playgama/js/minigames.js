@@ -29,8 +29,13 @@ function closeMiniGameModal() {
     rootEl.style.display = 'none';
     rootEl.innerHTML = '';
   }
+  // Smoothly convert unfinished manual rides into auto-trips (never cancel player's order/cash)
   if (prev && prev.kind === 'ride' && !prev.finished && prev.tripId) {
-    cancelManualRide(prev.tripId);
+    const trip = (getState().activeTrips || []).find((t) => t.id === prev.tripId);
+    if (trip) {
+      trip.isManualRide = false;
+      trip.manualBonusMult = 1.0;
+    }
   }
 }
 
@@ -195,12 +200,22 @@ function releaseRefuelNozzle() {
   session.holding = false;
   rootEl?.querySelector('#mg-nozzle-btn')?.classList.remove('active');
 
+  // Credit proportional fuel pumped on early release instead of rejecting the player
+  if (session.pumped > 0.2 && session.pumped < session.minGreen) {
+    session.finished = true;
+    completeCarBayService(session.carId, {
+      manual: true,
+      qualityGrade: 'good',
+      overfillUnits: 0
+    });
+    return;
+  }
   if (session.pumped < session.minGreen) {
     const hintEl = rootEl?.querySelector('#mg-refuel-hint');
     if (hintEl) {
       hintEl.textContent = L(
-        `Долейте до зелёного допуска (${session.minGreen.toFixed(1)}+)`,
-        `Keep holding until the green mark (${session.minGreen.toFixed(1)}+)`
+        'Удерживайте кнопку подачи (или ПРОБЕЛ)',
+        'Hold the dispense trigger (or SPACE)'
       );
     }
     return;
@@ -369,7 +384,7 @@ function tickWashMiniGame(dtSec) {
     ctx.stroke();
   }
 
-  if (cleanRatio >= 0.94 && !session.finished) {
+  if (cleanRatio >= 0.86 && !session.finished) {
     session.finished = true;
     completeCarBayService(session.carId, {
       manual: true,

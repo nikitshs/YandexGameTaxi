@@ -730,8 +730,8 @@ export function tickDrivers(dtSec, dtGameHours) {
         continue;
       }
 
-      // Планирование обеда / перекура / туалета (по очереди, никогда не все разом)
-      if (!drv.pendingBreakKind) {
+      // Планирование обеда / перекура / туалета (отключены в Дни 1–2 для мягкого старта)
+      if (!drv.pendingBreakKind && (state.gameTime?.day || 1) >= 3) {
         if (inLunchWindow && !drv.lunchTakenToday && canDriverTakeBreakSlot(state, drv.id)) {
           drv.pendingBreakKind = 'lunch';
           if (car && car.status === 'idle' && car.inCity && !inActiveTrip) {

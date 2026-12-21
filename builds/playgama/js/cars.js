@@ -125,14 +125,12 @@ export function checkCarReadyForTrip(car) {
   if (state.upkeepHalted) {
     return { ready: false, reason: L('Парк остановлен из-за долга', 'Fleet halted due to unpaid upkeep') };
   }
-  if (car.isBroken || car.tirePenaltyBreakdown || car.accidentBreakdown) {
+  if (car.isBroken || car.accidentBreakdown) {
     return {
       ready: false,
-      reason: car.tirePenaltyBreakdown
-        ? L(`Штрафной ремонт СТО (${Math.ceil(car.hardLockRealSec || 0)}с)`, `Tire breakdown lock (${Math.ceil(car.hardLockRealSec || 0)}s)`)
-        : car.accidentBreakdown
-          ? L(`Ремонт после ДТП (${Math.ceil(car.accidentRepairSec || 0)}с)`, `Crash repair (${Math.ceil(car.accidentRepairSec || 0)}s)`)
-          : L('Сломана — нужен пост СТО', 'Broken — needs Workshop')
+      reason: car.accidentBreakdown
+        ? L(`Ремонт после ДТП (${Math.ceil(car.accidentRepairSec || 0)}с)`, `Crash repair (${Math.ceil(car.accidentRepairSec || 0)}s)`)
+        : L('Сломана — нужен пост СТО', 'Broken — needs Workshop')
     };
   }
   if (car.status === 'on_trip') return { ready: false, reason: L('Уже в рейсе', 'Already on a trip') };
@@ -518,7 +516,6 @@ export function canSellCar(carId) {
   const car = getCarById(carId);
   if (!car) return { ok: false, reason: L('Авто не найдено', 'Car not found') };
   if (car.status === 'on_trip') return { ok: false, reason: L('Машина в поездке', 'Car is on a trip') };
-  if (car.tirePenaltyBreakdown) return { ok: false, reason: L('Машина на штрафном 5-мин ремонте', 'Car locked in 5m tire repair') };
   if (car.accidentBreakdown) return { ok: false, reason: L('Машина на аварийном ремонте СТО после ДТП', 'Car is in crash repair at Workshop') };
   return { ok: true, price: Math.round(calculateCarValuation(car) * 0.85), reason: '' };
 }
@@ -790,36 +787,18 @@ export function sendCarToBay(
     return { ok: true, accidentRepair: true };
   }
 
-  // Штрафная 5-минутная поломка за несвоевременную замену шин
+  // Soft tire-season penalty only: never hard-lock a car on a 5-min real timer
   if (isTirePen) {
-    const lockSec = Math.max(CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC, car.hardLockRealSec || CONFIG.CARS.THRESHOLDS.TIRE_PENALTY_REAL_SEC);
     updateCar(car.id, (c) => {
-      c.isBroken = true;
-      c.tirePenaltyBreakdown = true;
-      c.hardLockRealSec = lockSec;
-      c.status = 'in_repair';
-      c.inCity = false;
-      c.parkedAtHomeBay = false;
-      c.serviceTask = {
-        type: 'tire_penalty_repair',
-        zoneId: 'workshop',
-        roleId: 'mechanic',
-        baySlotIndex,
-        remainingSec: lockSec,
-        totalSec: lockSec,
-        targetTireType: getRequiredTireTypeForSeason(),
-        arrivedAtBay: false,
-        resId: null,
-        totalUnitsToConsume: 0,
-        consumedUnits: 0,
-        secondResId: null,
-        secondTotalUnits: 0,
-        secondConsumedUnits: 0,
-        pausedNoStock: false,
-        pausedWorkerAway: false
-      };
+      c.tirePenaltyBreakdown = false;
+      c.hardLockRealSec = 0;
+      c.tires.type = getRequiredTireTypeForSeason();
+      c.tires.condition = 100;
+      c.status = 'idle';
+      c.parkedAtHomeBay = true;
+      c.serviceTask = null;
     });
-    return { ok: true, tirePenalty: true };
+    return { ok: true, tireSwapped: true };
   }
 
   if (shiftStatus.isAvailable) {
@@ -1172,9 +1151,6 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
     if (c.parts.engine <= 0 || c.parts.suspension <= 0 || c.tires.condition <= 0) {
       c.isBroken = true;
       brokeNow = true;
-      if (tireFit.wrongSeason && (state.plotOps?.tireSeasonGraceHours || 0) <= 0) {
-        tirePenaltyBroke = true;
-      }
     }
   });
 
@@ -1190,11 +1166,7 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
         CONFIG.CARS.THRESHOLDS.BREAKDOWN_RISK_START_CONDITION;
       hourlyRisk += sev * CONFIG.CARS.THRESHOLDS.BASE_LOW_CONDITION_BREAKDOWN_PER_HOUR;
     }
-    // Если окно 6 часов на переобувку истекло — огромный риск поломки на 5 минут в СТО
-    const graceOver = (state.plotOps?.tireSeasonGraceHours || 0) <= 0;
-    if (tireFit.wrongSeason && graceOver) {
-      hourlyRisk += CONFIG.CARS.THRESHOLDS.WRONG_SEASON_TIRE_BREAKDOWN_PER_HOUR;
-    }
+    // Wrong-season tires apply soft wear multiplier only (no hard lockout breakdown)
 
     if (hourlyRisk > 0 && Math.random() < hourlyRisk * dtGameHours) {
       updateCar(car.id, (c) => {
@@ -1398,15 +1370,14 @@ export function tickCars(dtSec, realDtSec = dtSec) {
       }
     }
 
-    // 1. Жёсткий 5-минутный реальный простой на СТО из-за несезонных шин (не зависит от 2x/4x и перерывов)
-    if (car.tirePenaltyBreakdown && car.serviceTask.type === 'tire_penalty_repair') {
-      if (!car.serviceTask.arrivedAtBay) continue;
-      car.hardLockRealSec = Math.max(0, (car.hardLockRealSec || car.serviceTask.remainingSec) - realDtSec);
-      car.serviceTask.remainingSec = car.hardLockRealSec;
-      if (car.hardLockRealSec <= 0) {
+    // Clear legacy tire lockouts immediately so cars never stall on a real-time timer
+    if (car.tirePenaltyBreakdown || car.serviceTask.type === 'tire_penalty_repair') {
+      car.tirePenaltyBreakdown = false;
+      car.hardLockRealSec = 0;
+      if (car.serviceTask.type === 'tire_penalty_repair') {
         completeCarBayService(car.id, { manual: false });
+        continue;
       }
-      continue;
     }
 
     // 1b. Длительный аварийный ремонт СТО после ДТП (идёт в СТО даже если механик временно отошёл)

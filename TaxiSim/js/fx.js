@@ -1,5 +1,5 @@
 // js/fx.js
-// Lightweight 2D Canvas Juice FX: flying currency coins into HUD balance + confetti bursts
+// Lightweight 2D Canvas Juice FX: flying USD coins into HUD balance + confetti bursts
 
 import { CONFIG } from './config.js';
 import { subscribe, isBackgroundSim, getCurrentCityConfig } from './state.js';
@@ -10,6 +10,11 @@ let ctx = null;
 let rafId = 0;
 let initialized = false;
 let lastFrameMs = 0;
+let vehicleScreenPosResolver = null;
+
+export function setVehicleScreenPosResolver(fn) {
+  vehicleScreenPosResolver = typeof fn === 'function' ? fn : null;
+}
 
 const confetti = [];
 const coins = [];
@@ -120,7 +125,7 @@ function tickFx(nowMs) {
     ctx.stroke();
 
     ctx.fillStyle = '#451a03';
-    ctx.font = 'bold 11px Rubik, Montserrat, sans-serif';
+    ctx.font = 'bold 11px Fredoka, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(getCurrencySymbol(), 0, 0.5);
@@ -224,8 +229,10 @@ export function initJuiceFx() {
     const fareScale = getCurrentCityConfig()?.fareScale || 1;
     const baseRef = ((CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 650 : 140) * fareScale;
     const ratio = payout / Math.max(1, baseRef);
-    const sx = window.innerWidth * 0.52;
-    const sy = window.innerHeight * 0.56;
+    const pt = p?.screenPos || (p?.carId ? vehicleScreenPosResolver?.(p.carId) : null);
+    const onScreen = pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) && pt.x >= 0 && pt.x <= window.innerWidth && pt.y >= 0 && pt.y <= window.innerHeight;
+    const sx = onScreen ? pt.x : window.innerWidth * 0.52;
+    const sy = onScreen ? pt.y : window.innerHeight * 0.56;
 
     let count = 3;
     let spread = 85;
@@ -263,7 +270,11 @@ export function initJuiceFx() {
   subscribe('quest_changed', (q) => {
     if (isBackgroundSim()) return;
     if (q?.completed) {
-      spawnConfettiBurst(120, 95, 22);
+      const qEl = document.getElementById('quest-pill') || document.querySelector('.quest-pill');
+      const r = qEl?.getBoundingClientRect?.();
+      const qx = r && r.width > 0 ? r.left + r.width * 0.5 : 120;
+      const qy = r && r.height > 0 ? r.top + r.height * 0.5 : 95;
+      spawnConfettiBurst(qx, qy, 22);
     }
   });
 }

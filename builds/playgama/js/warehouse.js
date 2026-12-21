@@ -196,9 +196,7 @@ export function placeSupplyOrder(resId, batchId = 'medium', tierId = null, { sil
 
   adjustMoney(-check.cost, category, { resId, amount: check.amount, tierId: check.tierId });
 
-  const rt = getParkRt();
   const hasActiveOrDepartingTruck =
-    (rt.truckDepartingSec || 0) > 0 ||
     state.warehouse.deliveries.some((d) => d.status === 'in_transit' || d.status === 'awaiting_receive');
 
   const delivery = {
@@ -251,7 +249,7 @@ export function confirmReceiveDelivery(deliveryId) {
   state.warehouse.deliveries.splice(idx, 1);
 
   const rt = getParkRt();
-  rt.truckDepartingSec = 7.0; // Следующий грузовик выедет только когда этот покинет территорию
+  rt.truckDepartingSec = 0; // No 7s blocking pause between supply trucks
 
   const cap = getResourceCapacity(d.resourceId);
   const prevStock = getResourceStock(d.resourceId);
@@ -453,27 +451,37 @@ export function tickWarehouse(dtSec, dtGameHours) {
     }
   }
 
-  // 3. Строгая очередь грузовиков снабжения (по одному: приехал -> разгрузили -> уехал -> поехал следующий)
-  if ((rt.truckDepartingSec || 0) > 0) {
-    rt.truckDepartingSec = Math.max(0, rt.truckDepartingSec - dtSec);
-  }
+  // 3. Очередь грузовиков снабжения с авто-разгрузкой (без 7с блокировки)
+  rt.truckDepartingSec = 0;
 
   const deliveries = state.warehouse.deliveries;
   let activeTruck = deliveries.find((d) => d.status === 'awaiting_receive' || d.status === 'in_transit');
 
-  // Если более 1 грузовика оказались in_transit из старого сейва — ставим лишние в очередь
-  if (activeTruck) {
-    for (const d of deliveries) {
-      if (d !== activeTruck && d.status === 'in_transit') {
-        d.status = 'queued';
-      }
-    }
-  } else if ((rt.truckDepartingSec || 0) <= 0) {
+  if (activeTruck && activeTruck.status === 'awaiting_receive') {
+    confirmReceiveDelivery(activeTruck.id);
+    activeTruck = null;
+  }
+  if (!activeTruck) {
     const nextQueued = deliveries.find((d) => d.status === 'queued');
     if (nextQueued) {
       nextQueued.status = 'in_transit';
       activeTruck = nextQueued;
       emitEvent('warehouse_changed', state.warehouse);
+    }
+  }
+
+  // Optional auto-restock contractor (enabled by player toggle once Day 3+ unlocked)
+  if (state.warehouse.autoRestock && dtSec > 0) {
+    rt.autoRestockAcc = (rt.autoRestockAcc || 0) + dtSec;
+    if (rt.autoRestockAcc >= 8.0) {
+      rt.autoRestockAcc = 0;
+      for (const resId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
+        const ratio = getResourceStock(resId) / Math.max(1, getResourceCapacity(resId));
+        if (ratio < 0.28 && !deliveries.some((d) => d.resourceId === resId)) {
+          placeSupplyOrder(resId, 'medium', 'standard', { silent: true });
+          break;
+        }
+      }
     }
   }
 

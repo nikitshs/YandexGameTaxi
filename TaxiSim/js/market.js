@@ -15,7 +15,8 @@ import {
   isBackgroundSim,
   forEachUnlockedPark,
   getParkRt,
-  emitEvent
+  emitEvent,
+  isFeatureUnlocked
 } from './state.js';
 import { L, formatNumber, getCurrencySymbol } from './i18n.js';
 import { getCafeBonuses } from './buildings.js';
@@ -392,6 +393,7 @@ export function rollMidnightMarketHeadline(newDay) {
 export function tickMarket(dtGameHours) {
   if (dtGameHours <= 0) return;
   const state = getState();
+  if (!isFeatureUnlocked('ecoCrises', state)) return;
   const m = state.market;
   let changed = false;
 
@@ -561,7 +563,7 @@ export function acceptCorporateTender(offerId) {
   playSfx('click');
   pushFloatingFeedback({
     text: L('Взят корпоративный контракт!', 'Corporate contract started!'),
-    subtext: `${L(offer.ru, offer.en)} (+${formatNumber(offer.reward)} ${getCurrencySymbol()})`,
+    subtext: `${L(offer.ru, offer.en)} (+${getCurrencySymbol()}${formatNumber(offer.reward)})`,
     color: '#38bdf8'
   });
   emitEvent('plot_ops_changed', state.plotOps);
@@ -587,7 +589,7 @@ export function recordTripForCorporateTender(orderClass) {
     adjustMoney(reward, 'bonus', { reason: 'corporate_tender', tenderId: active.id });
     playSfx('achievement');
     pushFloatingFeedback({
-      text: `+${formatNumber(reward)} ${getCurrencySymbol()}!`,
+      text: `+${getCurrencySymbol()}${formatNumber(reward)}!`,
       subtext: L('Корпоративный контракт выполнен', 'Corporate contract completed!'),
       color: '#4ade80'
     });
@@ -699,7 +701,7 @@ export function unfreezeAggregatorByDirector() {
   playSfx('service_done');
   pushFloatingFeedback({
     text: L('Доступ к агрегатору восстановлен!', 'Aggregator access restored!'),
-    subtext: fine > 0 ? `−${formatNumber(fine)} ${getCurrencySymbol()}` : '',
+    subtext: fine > 0 ? `−${getCurrencySymbol()}${formatNumber(fine)}` : '',
     color: '#4ade80'
   });
   emitEvent('director_changed', dir);
@@ -712,44 +714,25 @@ export function tickDirectorControl(realDtSec, dtGameHours) {
   const dir = state.director;
   if (!dir) return;
 
-  // 1. Падение дисциплины при бездействии > 2.5 реальных минут
-  const dCfg = CONFIG.DIRECTOR;
-  dir.idleRealSec += realDtSec;
-  if (dir.idleRealSec > dCfg.IDLE_GRACE_REAL_SEC) {
-    const over = dir.idleRealSec - dCfg.IDLE_GRACE_REAL_SEC;
-    const t = clamp(over / dCfg.IDLE_FULL_DECAY_SEC, 0, 1);
-    const nextDisc = Math.round((1.0 - t * (1.0 - dCfg.MIN_DISCIPLINE)) * 100) / 100;
-    if (nextDisc !== dir.discipline) {
-      dir.discipline = nextDisc;
-      emitEvent('director_changed', dir);
-    }
+  // Balanced Sim: disable punishing AFK discipline decay & aggregator freeze
+  if (dir.aggregatorFrozen) dir.aggregatorFrozen = false;
+  if (dir.discipline < 1.0) {
+    dir.discipline = 1.0;
+    emitEvent('director_changed', dir);
   }
+  const dCfg = CONFIG.DIRECTOR;
+  dir.idleRealSec = 0;
 
-  // 2. Срочный инцидент директора с таймером реального времени
   if (dir.activeIncident) {
     if (state.runtime.activeTopNotification === 'incident') {
       dir.activeIncident.remainingSec -= realDtSec;
       if (dir.activeIncident.remainingSec <= 0) {
         dir.activeIncident = null;
-        dir.ignoredCount = (dir.ignoredCount || 0) + 1;
         markPopupBannerClosed(state);
-        applyDirectRatingPenalty(0.08);
-        playSfx('warning');
-        pushFloatingFeedback({
-          text: L(`Пропущен инцидент (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`, `Missed incident (${dir.ignoredCount}/${dCfg.MAX_IGNORED_BEFORE_FREEZE})!`),
-          color: '#ef4444'
-        });
-        if (dir.ignoredCount >= dCfg.MAX_IGNORED_BEFORE_FREEZE) {
-          dir.aggregatorFrozen = true;
-          pushFloatingFeedback({
-            text: L('АГРЕГАТОР ЗАМОРОЖЕН ИЗ-ЗА ПРОГУЛА ДИРЕКТОРА!', 'AGGREGATOR FROZEN — DIRECTOR ABSENT!'),
-            color: '#ef4444'
-          });
-        }
         emitEvent('director_changed', dir);
       }
     }
-  } else if (dtGameHours > 0 && (state.lifetimeStats.totalTripsCompleted || 0) >= 2) {
+  } else if (dtGameHours > 0 && (state.lifetimeStats.totalTripsCompleted || 0) >= 3) {
     dir.nextIncidentInHours -= dtGameHours;
     if (dir.nextIncidentInHours <= 0) {
       if (canSpawnPopupNotification('incident')) {
@@ -860,6 +843,7 @@ export function rejectRaiseDemand(demandId, { timedOut = false } = {}) {
 export function tickRaiseDemands(realDtSec) {
   if (realDtSec <= 0 || isBackgroundSim()) return;
   const state = getState();
+  if (!isFeatureUnlocked('raises', state)) return;
   if (state.runtime?.activeMiniGame) return;
   const rt = getParkRt();
 

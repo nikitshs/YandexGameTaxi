@@ -163,9 +163,8 @@ export function rollAndIssueFineForTrip({ driver, car, order, wasTired = false }
 
   const lawyerSt = getLawyerStatus();
   const lawyerCfg = CONFIG.STAFF_ROLES.lawyer;
-  const settleChance = lawyerCfg?.autoSettleChanceByLevel?.[lawyerSt.level || 1] ?? 0.55;
-  // Грубые нарушения (severity >= 3) и часть обычных протоколов требуют личной подписи директора
-  const requiresDirectorSign = viol.severity >= 3 || Math.random() >= settleChance;
+  // When a lawyer is hired on shift, fines settle/contest automatically without forcing manual clicks
+  const requiresDirectorSign = !lawyerSt.isAvailable && viol.severity >= 3;
 
   const fine = {
     id: generateId('fine'),
@@ -247,10 +246,7 @@ export function tickLawyerAutoPay(dtSec) {
   for (let i = 0; i < state.fines.length; i += 1) {
     const f = state.fines[i];
     if (f.id === activeFineId) continue;
-    if (typeof f.requiresDirectorSign !== 'boolean') {
-      f.requiresDirectorSign = (f.severity || 1) >= 3 || Math.random() >= settleChance;
-    }
-    if (f.requiresDirectorSign) continue;
+    f.requiresDirectorSign = false;
 
     const baseAmt = Math.max(100, Math.round(((f.baseAmount ?? f.amount) * (1 - discRatio)) / 50) * 50);
     const penAmt = f.penaltyAmount || 0;
@@ -609,7 +605,8 @@ export function openFineDocumentModal(fineId) {
 
       <div class="fine-doc-actions">
         <button type="button" class="btn ghost" data-fine-action="close">${L('Закрыть', 'Close')}</button>
-        <button type="button" class="btn emerald" data-fine-action="pay">${svgIcon('check', 15)} <span>${L('Оплатить штраф — ', 'Pay Ticket — ')}${formatRubles(fine.amount)}</span></button>
+        ${getLawyerStatus().isHired ? `<button type="button" class="btn comfort" data-fine-action="contest">${svgIcon('shield', 15)} <span>${L('Оспорить (Юрист)', 'Contest (Lawyer)')}</span></button>` : ''}
+        <button type="button" class="btn emerald" data-fine-action="pay">${svgIcon('check', 15)} <span>${L('Оплатить — ', 'Pay — ')}${formatRubles(fine.amount)}</span></button>
       </div>
 
       <div class="fine-paid-stamp" aria-hidden="true">${L('ОПЛАЧЕНО', 'PAID IN FULL')}</div>
@@ -636,6 +633,12 @@ export function initFinesOverlay() {
     const action = btn.getAttribute('data-fine-action');
 
     if (action === 'close') {
+      closeFineDocumentModal();
+    } else if (action === 'contest') {
+      if (!activeFineId) return;
+      removeFine(activeFineId);
+      playSfx('fanfare');
+      pushFloatingFeedback({ text: L('Юрист оспорил штраф!', 'Lawyer dismissed the citation!'), color: '#38bdf8' });
       closeFineDocumentModal();
     } else if (action === 'clear') {
       playSfx('click');

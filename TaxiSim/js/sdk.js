@@ -41,8 +41,61 @@ let startupAdAttempted = false;
 let startupAdWasShown = false;
 let stickyBannerVisible = false;
 let sdkListenersBound = false;
+let authChangeCallback = null;
 
+const AD_PRE_START_TIMEOUT_MS = 15000;
 const LEADERBOARD_INT32_MAX = 2147483647;
+
+export function getPlatformDriver() {
+  return ysdk ? 'yandex' : 'local';
+}
+
+export function isAuthSupported() {
+  return Boolean(ysdk && typeof ysdk.getPlayer === 'function');
+}
+
+export function isRewardedAdSupported() {
+  return !ysdk || Boolean(ysdk?.adv?.showRewardedVideo);
+}
+
+export function isExternalLinksAllowed() {
+  return false;
+}
+
+export function getLeaderboardMode() {
+  return ysdk ? 'in_game' : 'league';
+}
+
+export function openNativeLeaderboardPopup() {
+  return Promise.resolve(false);
+}
+
+export function setGameLoadingProgress() {}
+
+export function notifyLoadingStart() {}
+
+export function registerOnAuthChange(cb) {
+  authChangeCallback = typeof cb === 'function' ? cb : null;
+}
+
+export function buildTaxiLeagueLeaderboard(valuation = 0) {
+  const st = getState();
+  const bestScore = Math.max(0, Math.floor(Number(valuation) || 0), Math.floor(Number(st.personalBestValuation) || 0));
+  return {
+    entries: [{
+      rank: 1,
+      score: bestScore,
+      name: st.runtime?.auth?.playerName || L('Вы', 'You'),
+      avatar: st.runtime?.auth?.playerPhoto || '',
+      isCurrentUser: true
+    }],
+    userRank: 1
+  };
+}
+
+export async function initPlatformSdk() {
+  return initYandexSdk();
+}
 
 function withTimeout(promise, ms, fallback = null) {
   let timerId = null;
@@ -132,16 +185,6 @@ async function refreshPlayerInstance({ requestProfileScopes = false } = {}) {
   } catch {
     player = null;
     applyLocalModeAuthState(true);
-    return false;
-  }
-}
-
-function isDebugIapEnabled() {
-  try {
-    if (window.__DEBUG_IAP__) return true;
-    const params = new URLSearchParams(window.location.search);
-    return params.get('debugIap') === '1';
-  } catch {
     return false;
   }
 }
@@ -321,27 +364,11 @@ export function getPaymentsDiagnostics() {
 }
 
 export function isPaymentsCatalogAvailable() {
-  if (payments && catalogLoaded) return true;
-  return isDebugIapEnabled();
+  return Boolean(payments && catalogLoaded);
 }
 
 export function getCatalogProductInfo(productId) {
-  if (catalogMap[productId]) return catalogMap[productId];
-  if (isDebugIapEnabled()) {
-    const prod = CONFIG.IAP_PRODUCTS.find((p) => p.id === productId);
-    if (!prod) return null;
-    return {
-      id: prod.id,
-      price: `${prod.priceYan} YAN`,
-      priceValue: String(prod.priceYan),
-      priceCurrencyCode: 'YAN',
-      currencyIcon: '',
-      imageURI: prod.image || '',
-      title: L(prod.ru, prod.en),
-      description: L(prod.descRu, prod.descEn)
-    };
-  }
-  return null;
+  return catalogMap[productId] || null;
 }
 
 export async function consumeYandexPurchase(purchaseToken) {
@@ -766,13 +793,21 @@ export function showRewardedVideoAd() {
   }
 
   adInFlight = true;
+  setPauseReason('ad', true);
+  syncAudioMuteState();
+  syncGameplayApi();
 
   return new Promise((resolve) => {
     let isRewarded = false;
     let settled = false;
+    let preStartTimer = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      if (preStartTimer !== null) {
+        clearTimeout(preStartTimer);
+        preStartTimer = null;
+      }
       adInFlight = false;
       setPauseReason('ad', false);
       syncAudioMuteState();
@@ -780,10 +815,18 @@ export function showRewardedVideoAd() {
       resolve(result);
     };
 
+    preStartTimer = setTimeout(() => {
+      finish({ rewarded: isRewarded, reason: isRewarded ? '' : L('Время загрузки рекламы истекло', 'Rewarded ad timed out') });
+    }, AD_PRE_START_TIMEOUT_MS);
+
     try {
       ysdk.adv.showRewardedVideo({
         callbacks: {
           onOpen: () => {
+            if (preStartTimer !== null) {
+              clearTimeout(preStartTimer);
+              preStartTimer = null;
+            }
             setPauseReason('ad', true);
             syncAudioMuteState();
             syncGameplayApi();
@@ -831,12 +874,20 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
   }
 
   adInFlight = true;
+  setPauseReason('ad', true);
+  syncAudioMuteState();
+  syncGameplayApi();
 
   return new Promise((resolve) => {
     let settled = false;
+    let preStartTimer = null;
     const finish = (wasShown) => {
       if (settled) return;
       settled = true;
+      if (preStartTimer !== null) {
+        clearTimeout(preStartTimer);
+        preStartTimer = null;
+      }
       adInFlight = false;
       setPauseReason('ad', false);
       syncAudioMuteState();
@@ -844,10 +895,16 @@ export function tryShowInterstitialAd({ trigger = 'default', ignoreCooldown = fa
       resolve(wasShown);
     };
 
+    preStartTimer = setTimeout(() => finish(false), AD_PRE_START_TIMEOUT_MS);
+
     try {
       ysdk.adv.showFullscreenAdv({
         callbacks: {
           onOpen: () => {
+            if (preStartTimer !== null) {
+              clearTimeout(preStartTimer);
+              preStartTimer = null;
+            }
             setLastInterstitialTimestamp(Date.now());
             setPauseReason('ad', true);
             syncAudioMuteState();
