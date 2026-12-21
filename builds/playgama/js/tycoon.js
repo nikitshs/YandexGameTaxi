@@ -194,7 +194,7 @@ export function buyResearchUpgrade(researchId) {
 
   adjustMoney(-cfg.cost, 'construction', { researchId });
   state.research[researchId] = true;
-  playSfx('achievement');
+  emitEvent('upgrade_bought', { kind: 'research', researchId, level: Object.keys(state.research).length });
   pushFloatingFeedback({
     text: `🔬 ${L(cfg.ru, cfg.en)}`,
     subtext: L('Технология внедрена!', 'Research unlocked!'),
@@ -229,7 +229,7 @@ export function upgradeMarketingChannel(channelId) {
 
   adjustMoney(-cost, 'supplies', { marketingChannel: channelId, level: lvl + 1 });
   state.marketing[channelId] = lvl + 1;
-  playSfx('cash');
+  emitEvent('upgrade_bought', { kind: 'marketing', channelId, level: lvl + 1 });
   pushFloatingFeedback({
     text: `📣 ${L(cfg.ru, cfg.en)} → ${L('Ур.', 'Lvl')} ${lvl + 1}`,
     subtext: L('Поток заказов вырос!', 'Order flow increased!'),
@@ -399,7 +399,7 @@ export function upgradeBranch(branchId) {
 
   adjustMoney(-cost, 'construction', { branchId, level: lvl + 1 });
   state.branches[branchId] = lvl + 1;
-  playSfx('achievement');
+  emitEvent('upgrade_bought', { kind: 'branch', branchId, level: lvl + 1 });
   pushFloatingFeedback({
     text: `${cfg.icon} ${L(cfg.ru, cfg.en)} (${L('Ур.', 'Lvl')} ${lvl + 1})`,
     subtext: L('Филиал приносит пассивную прибыль!', 'Branch generating passive income!'),

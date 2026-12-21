@@ -2074,19 +2074,27 @@ export function pushFloatingFeedback({ text, subtext = '', color = '#fbbf24', wo
     finalBadge = null;
   }
 
+  // Stage 4 anti-spam: suppress 3D "Мало ресурса" world popups; cap to max 3 stacked items with short 1.15s TTL
+  if (/Мало ресурса|Low resource/i.test(String(finalText || ''))) return;
   const list = state.runtime.floatingFeedbacks;
-  if (list.length >= 20) list.shift();
+  const nowMs = Date.now();
+  if (!critical && (state.runtime.simSpeed || 1) >= 2 && (state.cars?.length || 0) >= 8) {
+    if (nowMs - (state.runtime.lastFloatAtMs || 0) < 1600) return;
+  }
+  state.runtime.lastFloatAtMs = nowMs;
+  while (list.length >= 3) list.shift();
+  const slotIdx = list.length;
   list.push({
     id: generateId('fb'),
     text: finalText,
-    subtext,
+    subtext: '',
     color,
     worldPos: finalWorldPos,
-    priceBadge: finalBadge,
-    xNorm: 0.36 + Math.random() * 0.28,
-    yNorm: 0.42 + Math.random() * 0.16,
+    priceBadge: null,
+    xNorm: 0.42 + (slotIdx % 3) * 0.08,
+    yNorm: 0.44 + slotIdx * 0.065,
     ageSec: 0,
-    ttlSec: finalBadge ? 3.2 : 2.2
+    ttlSec: critical ? 1.8 : 1.15
   });
   emitEvent('floating_feedback', list[list.length - 1]);
 }

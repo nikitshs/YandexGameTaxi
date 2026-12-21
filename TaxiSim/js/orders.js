@@ -651,7 +651,10 @@ export function applyDriverAccidentToCar(car, liveDriver, { silent = false } = {
   const aCfg = CONFIG.ACCIDENTS;
 
   liveDriver.accidentsCount = (liveDriver.accidentsCount || 0) + 1;
-  liveDriver.lastAccidentDay = state.gameTime?.day || 1;
+  const curDay = state.gameTime?.day || 1;
+  const prevDay = liveDriver.lastAccidentDay || 0;
+  liveDriver.recentAccidentsCount = prevDay > 0 && curDay - prevDay <= 3 ? (liveDriver.recentAccidentsCount || 1) + 1 : 1;
+  liveDriver.lastAccidentDay = curDay;
   liveDriver.rating = clamp(Math.round(((Number(liveDriver.rating) || 3.8) - aCfg.DRIVER_RATING_PENALTY) * 100) / 100, 1.5, 5.0);
 
   applyDirectRatingPenalty(aCfg.PARK_RATING_PENALTY);
@@ -823,19 +826,17 @@ function finalizeTrip(trip) {
 
   checkAllAchievements();
   playSfx('cash');
-  const upgLabel = trip.isClassUpgrade ? ` · ${L('Повышение класса!', 'Class Upgrade!')}` : '';
-  const bonusLabel = trip.isManualRide ? ` (×${manualMult.toFixed(1)})` : '';
-  const tipLabel = tipAmount > 0 ? ` (+${formatRubles(tipAmount)} ${L('чаевые', 'tip')})` : '';
-  const loanLabel = loanRes.deducted > 0 ? ` · −${formatRubles(loanRes.deducted)} ${L('кредит', 'loan')}` : '';
-  const priceBadge = !isBackgroundSim() ? evaluatePostOrderPriceVerdict(trip.order.orderClass) : null;
+  // Stage 4 anti-spam: 1 short line (+$6.9K) over the car, golden tint for big tips / 5.0★; no priceBadge popup above cars
+  const totalEarned = payout + tipAmount;
+  const isGold = score >= 4.95 || tipAmount >= payout * 0.2;
   pushFloatingFeedback({
-    text: `+${formatRubles(payout)}${bonusLabel}${tipLabel}${loanLabel} • ${score.toFixed(1)}★`,
-    subtext: `${reasons.length > 0 ? reasons[0] : getCarDisplayName(car)}${upgLabel}`,
-    color: score >= 4.5 ? '#4ade80' : score >= 3.5 ? '#fbbf24' : '#f87171',
-    priceBadge,
+    text: `+${formatRubles(totalEarned)}`,
+    subtext: '',
+    color: isGold ? '#fbbf24' : '#4ade80',
+    priceBadge: null,
     worldPos: stayInCityWithOperator ? null : { x: 2.5, y: 0, z: 10.5 }
   });
-  emitEvent('trip_completed', { trip, carId: car.id, isClassUpgrade: Boolean(trip.isClassUpgrade), payout, score, priceBadge });
+  emitEvent('trip_completed', { trip, carId: car.id, isClassUpgrade: Boolean(trip.isClassUpgrade), payout: totalEarned, score, priceBadge: null });
 
   if (!trip.driverSnapshot.isPlayer && liveDriver) {
     if (isFeatureUnlocked('fines', state)) {

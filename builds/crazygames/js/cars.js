@@ -240,7 +240,8 @@ export function canBuyNewCar(catalogKey) {
     if (gCount >= cap) {
       return {
         ok: false,
-        reason: L(`Нет мест в терминале (${gCount}/${cap}) — расширьте парковку`, `Parking full (${gCount}/${cap}) — expand Terminal`)
+        reasonCode: 'parking_full',
+        reason: L(`Нет мест (${gCount}/${cap}) · Расширить`, `Full (${gCount}/${cap}) · Expand`)
       };
     }
   }
@@ -296,7 +297,7 @@ export function buyNewCar(catalogKey) {
   };
 
   addCar(car);
-  playSfx('cash');
+  emitEvent('car_bought', { car, isEv: isElectricCar(car), isHeli: isHelicopter(car) });
   pushFloatingFeedback({
     text: `${getCarDisplayName(car)}!`,
     subtext: L(classCfg.ru, classCfg.en),
@@ -365,7 +366,7 @@ export function canBuyUsedCar(offerId) {
   const cap = getParkingCapacity();
   const gCount = getGroundCarsCount();
   if (gCount >= cap) {
-    return { ok: false, reason: L(`Нет мест в терминале (${gCount}/${cap})`, `Parking full (${gCount}/${cap})`) };
+    return { ok: false, reasonCode: 'parking_full', reason: L(`Нет мест (${gCount}/${cap}) · Расширить`, `Full (${gCount}/${cap}) · Expand`) };
   }
   if (state.money < offer.price) {
     return { ok: false, reason: L(`Нужно ${getCurrencySymbol()}${formatNumber(offer.price)}`, `Need ${getCurrencySymbol()}${formatNumber(offer.price)}`) };
@@ -415,7 +416,7 @@ export function buyUsedCar(offerId) {
   };
 
   addCar(car);
-  playSfx('cash');
+  emitEvent('car_bought', { car, isEv: isElectricCar(car), isHeli: isHelicopter(car), isUsed: true });
   pushFloatingFeedback({
     text: `${getCarDisplayName(car)}`,
     subtext: L('Покупка с пробегом', 'Used car acquired'),
@@ -438,7 +439,7 @@ export function canTakeStarterAutoLoan(offerId) {
   const cap = getParkingCapacity();
   const gCount = getGroundCarsCount();
   if (gCount >= cap) {
-    return { ok: false, reason: L(`Нет мест в терминале (${gCount}/${cap})`, `Parking full (${gCount}/${cap})`) };
+    return { ok: false, reasonCode: 'parking_full', reason: L(`Нет мест (${gCount}/${cap}) · Расширить`, `Full (${gCount}/${cap}) · Expand`) };
   }
   return { ok: true, offer, reason: '' };
 }
@@ -500,7 +501,7 @@ export function buyUsedCarOnLoan(offerId) {
   };
 
   addCar(car);
-  playSfx('achievement');
+  emitEvent('car_bought', { car, isEv: isElectricCar(car), isHeli: isHelicopter(car), isUsed: true });
   pushFloatingFeedback({
     text: `💳 ${getCarDisplayName(car)}`,
     subtext: L(`Оформлено в кредит ($0 сейчас · ${getCurrencySymbol()}${formatNumber(totalToRepay)} к выплате)`, `Financed ($0 down · ${getCurrencySymbol()}${formatNumber(totalToRepay)} total)`),

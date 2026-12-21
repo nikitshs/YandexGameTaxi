@@ -4886,12 +4886,19 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
     const lightsActive = (streetLightsOn && !car.parkedAtHomeBay) || isMoving;
     setVehicleLightsVisible(actor, lightsActive, lightsActive, lowGfx);
 
-    if (car.isBroken) {
-      actor.smoke.visible = true;
-      const puff = (animClock * 1.6) % 1;
-      actor.smoke.position.y = 1.2 + puff * 1.1;
-      actor.smoke.scale.setScalar(0.7 + puff * 0.8);
-    } else {
+    if (car.isBroken || car.accidentBreakdown || (actor.wearTier === 3)) {
+      const showSmoke = typeof document === 'undefined' || !document.hidden;
+      actor.smoke.visible = showSmoke;
+      if (showSmoke && actor.smoke.children?.length) {
+        for (let pi = 0; pi < actor.smoke.children.length; pi += 1) {
+          const p = actor.smoke.children[pi];
+          const phase = (animClock * 1.15 + pi * 0.34) % 1;
+          p.position.y = phase * 0.95;
+          p.position.x = Math.sin(animClock * 2.2 + pi * 2.1) * 0.14;
+          p.scale.setScalar(0.55 + phase * 0.72);
+        }
+      }
+    } else if (actor.smoke) {
       actor.smoke.visible = false;
     }
 
@@ -6466,7 +6473,7 @@ function renderSceneDomMarkers(state = getState()) {
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
-        const lbl = 'TO BAY';
+        const lbl = L('НА ПОСТ', 'TO BAY');
         upsertMarker(
           `car:${car.id}`,
           'div',
@@ -6500,7 +6507,7 @@ function renderSceneDomMarkers(state = getState()) {
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
-        const lbl = 'TO BAY';
+        const lbl = L('НА ПОСТ', 'TO BAY');
         upsertMarker(
           `car:${car.id}`,
           'div',
@@ -6696,10 +6703,7 @@ function renderSceneDomMarkers(state = getState()) {
       'static',
       () => {
         const cleanText = String(fb.text || '').replace(/[^\p{L}\p{N}\s+−•★%$.,:!()\[\]-]/gu, '').trim();
-        const badgeHtml = fb.priceBadge
-          ? `<div class="price-verdict-pill ${fb.priceBadge.kind}">${escapeMarkerHtml(fb.priceBadge.label)}</div>`
-          : '';
-        return `<strong>${escapeMarkerHtml(cleanText || fb.text)}</strong>${fb.subtext ? `<small>${escapeMarkerHtml(fb.subtext)}</small>` : ''}${badgeHtml}`;
+        return `<strong>${escapeMarkerHtml(cleanText || fb.text)}</strong>`;
       },
       alpha.toFixed(2),
       fb.color || ''
@@ -7385,14 +7389,23 @@ export function renderTerritoryFrame(realDtSec) {
     const min = minuteFloat;
     const isNight = min < 330 || min > 1230;
     const isGolden = (min >= 330 && min <= 495) || (min >= 1080 && min <= 1230);
-    sunLight.color.setHex(isNight ? 0x8ab4f8 : isGolden ? 0xffcb8c : 0xfffbeb);
+    sunLight.color.setHex(isNight ? 0xb4ccf5 : isGolden ? 0xffcb8c : 0xfffbeb);
     const sunArc = ((clamp(min, 330, 1230) - 330) / 900) * Math.PI - Math.PI * 0.5;
     sunLight.position.set(isNight ? -26 : Math.sin(sunArc) * 44, isNight ? 44 : 36 + Math.cos(sunArc) * 18, 28);
 
     const nightLightsActive = light.streetLights && !lowGfx;
-    if (yardHubLight) yardHubLight.intensity = nightLightsActive ? 1.45 : 0;
-    if (serviceBayLight) serviceBayLight.intensity = nightLightsActive ? 1.35 : 0;
-    if (smokingZoneLight) smokingZoneLight.intensity = nightLightsActive ? 1.1 : 0;
+    if (yardHubLight) {
+      yardHubLight.color.setHex(0xffd28a);
+      yardHubLight.intensity = nightLightsActive ? 2.15 : 0;
+    }
+    if (serviceBayLight) {
+      serviceBayLight.color.setHex(0xffd99e);
+      serviceBayLight.intensity = nightLightsActive ? 1.95 : 0;
+    }
+    if (smokingZoneLight) {
+      smokingZoneLight.color.setHex(0xffc978);
+      smokingZoneLight.intensity = nightLightsActive ? 1.55 : 0;
+    }
 
     if (lastStreetLightsState !== light.streetLights) {
       lastStreetLightsState = light.streetLights;

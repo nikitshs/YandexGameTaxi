@@ -75,11 +75,19 @@ export function calculateDriverAccidentChance(driver, car = null, wasTired = fal
   return clamp(chance, aCfg.MIN_CHANCE, aCfg.MAX_CAPPED_CHANCE);
 }
 
-export function isDriverAccidentProne(driver) {
+export function isDriverAccidentProne(driver, car = null) {
   if (!driver || driver.isPlayer || driver.isPilot) return false;
-  const acc = driver.accidentsCount || 0;
   const rating = Number(driver.rating || 3.8);
-  return acc >= 2 || (acc >= 1 && rating < 3.5) || rating < 2.95;
+  const day = Number(getState()?.gameTime?.day) || 1;
+  const assigned = car || (driver.assignedCarId ? getCarById(driver.assignedCarId) : null);
+  const crashRisk = calculateDriverAccidentChance(driver, assigned, false);
+  const recentAccDay = Number(driver.lastAccidentDay) || 0;
+  const hasRecentCrash = recentAccDay > 0 && day - recentAccDay <= 3;
+  const recentCount = Number(driver.recentAccidentsCount) || (hasRecentCrash ? 1 : 0);
+
+  // Never flag safe high-rating drivers with near-zero live crash risk over ancient lifetime history
+  if (crashRisk < 0.018 && rating >= 4.2 && !hasRecentCrash) return false;
+  return crashRisk >= 0.055 || recentCount >= 2 || (hasRecentCrash && rating < 3.6) || rating < 2.95;
 }
 
 export function generateDriverCandidates() {

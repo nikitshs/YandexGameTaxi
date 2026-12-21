@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Taxi Empire 3D Preview Baker</title>
+</head>
+<body style="margin:0;background:transparent;">
+<canvas id="bake-cvs"></canvas>
+<script type="module">
+import * as THREE from '../builds/playgama/js/vendor/three.module.min.js';
+import { CONFIG } from '../builds/playgama/js/config.js';
+import { CONFIG as YANDEX_CONFIG } from '../TaxiSim/js/config.js';
+import { createDetailedCarMesh, createDetailedHelicopterMesh } from '../builds/playgama/js/cars3d.js';
+import { buildOptionalBuilding3D, buildCoreBuildings3D, getLambertMat, getBasicMat, SHARED_GEOS } from '../builds/playgama/js/buildings3d.js';
+
+const cvs = document.getElementById('bake-cvs');
+const renderer = new THREE.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 0);
+
+const scene = new THREE.Scene();
+const hemi = new THREE.HemisphereLight(0xfffaf0, 0x334155, 1.45);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1d0, 1.55);
+sun.position.set(7, 11, 9);
+scene.add(sun);
+const rim = new THREE.DirectionalLight(0x93c5fd, 0.55);
+rim.position.set(-6, 4, -5);
+scene.add(rim);
+
+const camera = new THREE.PerspectiveCamera(32, 256 / 160, 0.1, 120);
+const pivot = new THREE.Group();
+scene.add(pivot);
+
+function clearPivot() {
+  while (pivot.children.length) pivot.remove(pivot.children[0]);
+}
+
+function fitAndRender(obj, w, h, yaw = 0.72, pitch = 0.42, pad = 1.18, excludeSet = null) {
+  clearPivot();
+  pivot.rotation.set(0, 0, 0);
+  obj.rotation.set(0, 0, 0);
+  obj.position.set(0, 0, 0);
+  if (excludeSet) {
+    for (const ex of excludeSet) {
+      if (ex) ex.visible = false;
+    }
+  }
+  pivot.add(obj);
+  pivot.updateMatrixWorld(true);
+
+  const box = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  obj.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    if (excludeSet && excludeSet.has(o)) return;
+    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!mat) return;
+    if (mat.transparent && mat.opacity === 0) return;
+    if (mat.blending === THREE.AdditiveBlending) return;
+    if (mat.transparent && mat.opacity < 0.45 && o.scale.y <= 1.05 && o.position.y < 0.08) return;
+    tmpBox.setFromObject(o);
+    if (!tmpBox.isEmpty()) box.union(tmpBox);
+  });
+  if (box.isEmpty()) box.setFromObject(obj);
+
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  box.getCenter(center);
+  box.getSize(size);
+  obj.position.sub(center);
+  pivot.rotation.set(0, yaw, 0);
+  pivot.updateMatrixWorld(true);
+
+  // Compute tight view-space bounds after rotation
+  const rotBox = new THREE.Box3();
+  obj.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    if (excludeSet && excludeSet.has(o)) return;
+    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!mat || (mat.transparent && mat.opacity === 0) || mat.blending === THREE.AdditiveBlending) return;
+    tmpBox.setFromObject(o);
+    if (!tmpBox.isEmpty()) rotBox.union(tmpBox);
+  });
+  if (rotBox.isEmpty()) rotBox.copy(box);
+
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+
+  const vFov = (camera.fov * Math.PI) / 180;
+  const hFov = 2 * Math.atan(Math.tan(vFov * 0.5) * camera.aspect);
+  const rotCenter = new THREE.Vector3();
+  const rotSize = new THREE.Vector3();
+  rotBox.getCenter(rotCenter);
+  rotBox.getSize(rotSize);
+
+  const halfW = Math.max(rotSize.x * 0.5, 0.25);
+  const halfH = Math.max((rotSize.y * Math.cos(pitch) + rotSize.z * Math.sin(pitch)) * 0.5, 0.25);
+  const halfD = Math.max(rotSize.z * Math.cos(pitch) + rotSize.y * Math.sin(pitch), 0.35) * 0.5;
+  const distH = halfW / Math.tan(hFov * 0.5);
+  const distV = halfH / Math.tan(vFov * 0.5);
+  const dist = Math.max(distH, distV) * pad + halfD;
+
+  camera.position.set(rotCenter.x, rotCenter.y + Math.sin(pitch) * dist, rotCenter.z + Math.cos(pitch) * dist);
+  camera.lookAt(rotCenter);
+  renderer.render(scene, camera);
+  return cvs.toDataURL('image/webp', 0.86);
+}
+
+function collectCarExcludes(built) {
+  const s = new Set();
+  if (!built) return s;
+  for (const k of ['shadowMesh', 'smoke', 'nitroFlame']) {
+    if (built[k]) {
+      s.add(built[k]);
+      built[k].traverse((o) => s.add(o));
+    }
+  }
+  for (const arr of [built.headlightBeams, built.taillightGlows]) {
+    if (Array.isArray(arr)) {
+      for (const el of arr) {
+        if (el) { s.add(el); el.traverse((o) => s.add(o)); }
+      }
+    }
+  }
+  return s;
+}
+
+function box(p, w, h, d, hex, x = 0, y = 0, z = 0, basic = false) {
+  const m = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, basic ? getBasicMat(hex) : getLambertMat(hex));
+  m.scale.set(w, h, d);
+  m.position.set(x, y + h * 0.5, z);
+  p.add(m);
+  return m;
+}
+
+function makeResourceMesh(resId) {
+  const g = new THREE.Group();
+  if (resId === 'fuel') {
+    box(g, 0.82, 1.05, 0.46, '#ef4444', 0, 0, 0);
+    box(g, 0.24, 0.18, 0.18, '#fbbf24', 0.22, 1.05, 0);
+    box(g, 0.44, 0.16, 0.12, '#7f1d1d', -0.08, 1.05, 0);
+    box(g, 0.52, 0.26, 0.04, '#fde047', 0, 0.42, 0.24, true);
+  } else if (resId === 'energy') {
+    box(g, 0.78, 1.02, 0.52, '#0f172a', 0, 0, 0);
+    box(g, 0.28, 0.14, 0.28, '#cbd5e1', 0, 1.02, 0);
+    box(g, 0.62, 0.72, 0.06, '#22d3ee', 0, 0.15, 0.26, true);
+  } else if (resId === 'chem') {
+    box(g, 0.76, 1.02, 0.50, '#2563eb', 0, 0, 0);
+    box(g, 0.24, 0.16, 0.24, '#f8fafc', 0, 1.02, 0);
+    box(g, 0.54, 0.36, 0.05, '#bae6fd', 0, 0.34, 0.26, true);
+  } else if (resId === 'parts') {
+    box(g, 1.10, 0.78, 0.86, '#b45309', 0, 0, 0);
+    box(g, 1.14, 0.12, 0.90, '#d97706', 0, 0.78, 0);
+    box(g, 0.22, 0.79, 0.91, '#fde68a', 0, 0, 0);
+  } else if (resId === 'tires') {
+    const geo = new THREE.CylinderGeometry(0.46, 0.46, 0.26, 14);
+    for (let i = 0; i < 3; i += 1) {
+      const t = new THREE.Mesh(geo, getLambertMat(i % 2 === 0 ? '#111827' : '#1f2937'));
+      t.position.set(0, 0.13 + i * 0.27, 0);
+      g.add(t);
+    }
+  } else if (resId === 'oil') {
+    const geo = new THREE.CylinderGeometry(0.40, 0.40, 1.05, 14);
+    const drum = new THREE.Mesh(geo, getLambertMat('#d97706'));
+    drum.position.y = 0.525;
+    g.add(drum);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.415, 0.415, 0.24, 14), getLambertMat('#1e293b'));
+    band.position.y = 0.55;
+    g.add(band);
+  } else {
+    // provisions
+    box(g, 0.98, 0.68, 0.72, '#10b981', 0, 0, 0);
+    box(g, 0.58, 0.30, 0.42, '#fbbf24', 0, 0.68, 0);
+    box(g, 0.52, 0.20, 0.04, '#ecfdf5', 0, 0.24, 0.37, true);
+  }
+  return g;
+}
+
+function makeEquipmentMesh(eqId) {
+  const g = new THREE.Group();
+  if (eqId === 'fuel_station') {
+    box(g, 0.9, 0.16, 0.65, '#334155', 0, 0, 0);
+    box(g, 0.68, 1.45, 0.44, '#f8fafc', 0, 0.16, 0);
+    box(g, 0.74, 0.28, 0.50, '#ef4444', 0, 1.38, 0);
+    box(g, 0.48, 0.34, 0.05, '#38bdf8', 0, 0.88, 0.23, true);
+  } else if (eqId === 'car_wash') {
+    box(g, 1.9, 0.14, 1.4, '#334155', 0, 0, 0);
+    box(g, 0.28, 1.5, 0.52, '#0284c7', -0.78, 0.14, 0);
+    box(g, 0.28, 1.5, 0.52, '#0284c7', 0.78, 0.14, 0);
+    box(g, 1.84, 0.34, 0.56, '#38bdf8', 0, 1.45, 0);
+    box(g, 0.44, 0.98, 0.44, '#e0f2fe', -0.45, 0.22, 0);
+    box(g, 0.44, 0.98, 0.44, '#e0f2fe', 0.45, 0.22, 0);
+  } else if (eqId === 'workshop') {
+    box(g, 2.0, 0.14, 1.3, '#334155', 0, 0, 0);
+    box(g, 0.22, 1.8, 0.22, '#f59e0b', -0.82, 0.14, 0);
+    box(g, 0.22, 1.8, 0.22, '#f59e0b', 0.82, 0.14, 0);
+    box(g, 1.65, 0.12, 0.92, '#475569', 0, 0.78, 0);
+  } else if (eqId === 'ev_supercharger') {
+    box(g, 0.8, 0.14, 0.7, '#1e293b', 0, 0, 0);
+    box(g, 0.52, 1.72, 0.36, '#f8fafc', 0, 0.14, 0);
+    box(g, 0.58, 1.32, 0.08, '#10b981', 0, 0.32, 0.18, true);
+  } else if (eqId === 'tire_center') {
+    const geo = new THREE.CylinderGeometry(0.45, 0.45, 0.28, 14);
+    const t = new THREE.Mesh(geo, getLambertMat('#111827'));
+    t.rotation.x = Math.PI * 0.5;
+    t.position.set(0, 0.65, 0);
+    g.add(t);
+    box(g, 0.36, 0.4, 0.5, '#ef4444', -0.58, 0, 0);
+    box(g, 0.58, 0.9, 0.48, '#cbd5e1', 0.55, 0, 0);
+  } else if (eqId === 'dispatch_hub') {
+    box(g, 1.2, 0.9, 0.9, '#1e293b', 0, 0, 0);
+    box(g, 0.95, 0.52, 0.06, '#38bdf8', 0, 0.22, 0.46, true);
+    box(g, 0.10, 0.9, 0.10, '#cbd5e1', 0.36, 0.9, -0.2);
+    box(g, 0.22, 0.12, 0.22, '#22d3ee', 0.36, 1.78, -0.2, true);
+  } else {
+    // park_hq / lawyer desk
+    box(g, 1.5, 0.65, 0.85, '#78350f', 0, 0, 0);
+    box(g, 0.55, 0.08, 0.42, '#f8fafc', -0.25, 0.65, 0);
+    box(g, 0.26, 0.34, 0.26, '#eab308', 0.45, 0.65, -0.1);
+  }
+  return g;
+}
+
+function makeEventMesh(kind) {
+  const g = new THREE.Group();
+  if (kind === 'cash_van') {
+    box(g, 3.2, 0.24, 1.5, '#334155', 0, 0.22, 0);
+    box(g, 2.0, 1.32, 1.52, '#1e3a8a', -0.45, 0.44, 0);
+    box(g, 1.0, 1.05, 1.44, '#1d4ed8', 0.95, 0.44, 0);
+    box(g, 2.04, 0.22, 1.56, '#fbbf24', -0.45, 0.92, 0, true);
+    box(g, 0.16, 0.45, 1.24, '#7dd3fc', 1.40, 0.95, 0, true);
+  } else if (kind === 'sky_blimp') {
+    const hull = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 12), getLambertMat('#fbbf24'));
+    hull.scale.set(2.1, 0.85, 0.85);
+    hull.position.y = 1.2;
+    g.add(hull);
+    box(g, 1.2, 0.45, 0.55, '#1e293b', 0, 0.0, 0);
+    box(g, 0.7, 0.65, 0.1, '#ef4444', -1.8, 1.15, 0);
+  } else if (kind === 'briefcase') {
+    box(g, 1.18, 0.78, 0.34, '#78350f', 0, 0, 0);
+    box(g, 1.22, 0.14, 0.38, '#fbbf24', 0, 0.34, 0, true);
+    box(g, 0.38, 0.18, 0.12, '#451a03', 0, 0.78, 0);
+  } else {
+    // safe_vault
+    box(g, 1.15, 1.25, 0.95, '#334155', 0, 0, 0);
+    box(g, 0.98, 1.08, 0.08, '#475569', 0, 0.08, 0.49);
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 12), getLambertMat('#fbbf24'));
+    wheel.rotation.x = Math.PI * 0.5;
+    wheel.position.set(0, 0.62, 0.55);
+    g.add(wheel);
+  }
+  return g;
+}
+
+function makeCityDiorama(cityCfg) {
+  const g = new THREE.Group();
+  const baseHex = cityCfg.tier >= 5 ? '#d6c49a' : cityCfg.tier >= 4 ? '#334155' : cityCfg.tier >= 2 ? '#475569' : '#6d8b58';
+  box(g, 4.6, 0.24, 3.6, baseHex, 0, 0, 0);
+  const accent = cityCfg.id === 'tokyo' ? '#f43f5e' : cityCfg.id === 'dubai' ? '#fbbf24' : cityCfg.id === 'miami' ? '#22d3ee' : cityCfg.id === 'london' ? '#ef4444' : cityCfg.id === 'nyc' ? '#38bdf8' : '#10b981';
+  box(g, 1.2, 1.2 + cityCfg.tier * 0.35, 1.2, '#e2e8f0', -0.9, 0.24, -0.3);
+  box(g, 1.0, 0.8 + cityCfg.tier * 0.42, 1.0, '#1e293b', 0.85, 0.24, -0.2);
+  box(g, 1.26, 0.16, 1.26, accent, -0.9, 1.44 + cityCfg.tier * 0.35, -0.3, true);
+  box(g, 1.06, 0.14, 1.06, accent, 0.85, 1.04 + cityCfg.tier * 0.42, -0.2, true);
+  const cab = createDetailedCarMesh({ modelKey: 'econ_crown_cab', class: 'economy', condition: 100, cleanliness: 100 }, '#fbbf24', true).group;
+  cab.scale.setScalar(0.55);
+  cab.position.set(0, 0.24, 1.05);
+  cab.rotation.y = Math.PI * 0.5;
+  g.add(cab);
+  return g;
+}
+
+window.__BAKE_ALL_PREVIEWS = () => {
+  const out = {};
+
+  // 1. All catalog cars across BOTH Playgama/CrazyGames AND Yandex configs (new + used)
+  const carMap = new Map();
+  for (const cfg of [CONFIG, YANDEX_CONFIG]) {
+    for (const item of cfg.CARS.CATALOG) {
+      if (!carMap.has(item.key)) {
+        carMap.set(item.key, {
+          item,
+          paint: cfg.CARS.CLASSES[item.carClass]?.color || '#f59e0b'
+        });
+      }
+    }
+  }
+  for (const { item, paint } of carMap.values()) {
+    const carNew = { modelKey: item.key, class: item.carClass, condition: 100, cleanliness: 100, isUsed: false, isBroken: false };
+    const builtNew = item.carClass === 'heli'
+      ? createDetailedHelicopterMesh(carNew, paint)
+      : createDetailedCarMesh(carNew, paint, true);
+    out[`cars/${item.key}.webp`] = fitAndRender(builtNew.group, 256, 160, 2.48, 0.34, 1.12, collectCarExcludes(builtNew));
+
+    if (item.carClass !== 'heli') {
+      const carUsed = { modelKey: item.key, class: item.carClass, condition: 42, cleanliness: 36, isUsed: true, isBroken: false, mileage: 145000 };
+      const builtUsed = createDetailedCarMesh(carUsed, paint, true);
+      out[`cars/${item.key}_used.webp`] = fitAndRender(builtUsed.group, 256, 160, 2.48, 0.34, 1.12, collectCarExcludes(builtUsed));
+    }
+  }
+
+  // Trophy CyberCab highlight
+  const builtCyber = createDetailedCarMesh({ modelKey: 'ev_cybercab', class: 'electro', condition: 100, cleanliness: 100, isUsed: false }, '#10b981', true);
+  out['misc/cybercab_trophy.webp'] = fitAndRender(builtCyber.group, 256, 160, 2.52, 0.30, 1.08, collectCarExcludes(builtCyber));
+
+  // Order class thumbnails (128x128)
+  for (const [cls, modelKey] of [['economy', 'econ_crown_cab'], ['comfort', 'comf_camry'], ['business', 'biz_merc_e'], ['electro', 'ev_tesla_3'], ['heli', 'heli_skybell']]) {
+    const cObj = { modelKey, class: cls, condition: 100, cleanliness: 100 };
+    const paint = CONFIG.CARS.CLASSES[cls]?.color || '#f59e0b';
+    const built = cls === 'heli' ? createDetailedHelicopterMesh(cObj, paint) : createDetailedCarMesh(cObj, paint, true);
+    out[`misc/class_${cls}.webp`] = fitAndRender(built.group, 128, 128, 2.45, 0.38, 1.14, collectCarExcludes(built));
+  }
+
+  // 2. Buildings (real core + optional 3D geometry from buildings3d.js!)
+  const dummyCtx = { renderer, inflatableAnimators: [], radarDishes: [], spinningBeacons: [], garageDoors: [] };
+  const fakePick = [];
+  const coreRoot = new THREE.Group();
+  buildCoreBuildings3D(coreRoot, {
+    zones: {
+      parking_canopy: { level: 1 }, fuel_station: { level: 1 }, car_wash: { level: 1 }, workshop: { level: 1 }
+    },
+    cars: [],
+    drivers: [],
+    staff: {},
+    plotOps: {},
+    buildSlots: {},
+    landSectors: {},
+    cityId: 'suburb',
+    parkName: 'TAXI'
+  }, { isFuelerAvail: false, isWasherAvail: false, isMechAvail: false }, fakePick, dummyCtx);
+  const coreZoneMeshes = {};
+  for (const id of ['parking_canopy', 'fuel_station', 'car_wash', 'workshop']) {
+    const p = fakePick.find((x) => x.zoneId === id);
+    coreZoneMeshes[id] = p?.mesh?.parent || null;
+  }
+  for (const id of ['parking_canopy', 'fuel_station', 'car_wash', 'workshop']) {
+    const g = coreZoneMeshes[id] ? coreZoneMeshes[id].clone(true) : makeEquipmentMesh(id);
+    // Zero root offset (core groups sit at x/z offsets inside coreRoot) and hide invisible raycast hitboxes
+    g.position.set(0, 0, 0);
+    const ex = new Set();
+    g.traverse((o) => { if (o.material?.transparent && o.material?.opacity === 0) ex.add(o); });
+    out[`buildings/${id}.webp`] = fitAndRender(g, 256, 160, 0.62, 0.44, 1.16, ex);
+  }
+  for (const zId of Object.keys(CONFIG.ZONES)) {
+    if (['parking_canopy', 'fuel_station', 'car_wash', 'workshop'].includes(zId)) continue;
+    const g = new THREE.Group();
+    try {
+      buildOptionalBuilding3D(g, zId, 1, { x: 0, z: 0, rotY: 0, w: 8, d: 6 }, false, [], dummyCtx);
+    } catch {}
+    const ex = new Set();
+    g.traverse((o) => { if (o.material?.transparent && o.material?.opacity === 0) ex.add(o); });
+    const hasMesh = g.children.length > 0;
+    out[`buildings/${zId}.webp`] = fitAndRender(hasMesh ? g : makeEquipmentMesh(zId), 256, 160, 0.62, 0.44, 1.16, ex);
+  }
+
+  // 3. Resources (128x128)
+  for (const rId of Object.keys(CONFIG.WAREHOUSE.RESOURCES)) {
+    out[`resources/${rId}.webp`] = fitAndRender(makeResourceMesh(rId), 128, 128, 0.65, 0.44, 1.22);
+  }
+
+  // 4. Equipment (128x128)
+  for (const eqId of ['fuel_station', 'car_wash', 'workshop', 'tire_center', 'ev_supercharger', 'dispatch_hub', 'park_hq']) {
+    out[`equipment/${eqId}.webp`] = fitAndRender(makeEquipmentMesh(eqId), 128, 128, 0.65, 0.42, 1.2);
+  }
+
+  // 5. Events & Safe vault (128x128)
+  for (const evId of ['cash_van', 'sky_blimp', 'briefcase']) {
+    out[`events/${evId}.webp`] = fitAndRender(makeEventMesh(evId), 128, 128, 0.65, 0.36, 1.16);
+  }
+  out['misc/safe_vault.webp'] = fitAndRender(makeEventMesh('safe_vault'), 128, 128, 0.58, 0.38, 1.22);
+
+  // 6. Cities across BOTH Playgama/CrazyGames AND Yandex configs (256x160)
+  const cityMap = new Map();
+  for (const cfg of [CONFIG, YANDEX_CONFIG]) {
+    for (const city of cfg.CITIES) {
+      if (!cityMap.has(city.id)) cityMap.set(city.id, city);
+    }
+  }
+  for (const city of cityMap.values()) {
+    out[`cities/${city.id}.webp`] = fitAndRender(makeCityDiorama(city), 256, 160, 0.62, 0.52, 1.22);
+  }
+
+  return out;
+};
+</script>
+</body>
+</html>

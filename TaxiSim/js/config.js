@@ -89,13 +89,13 @@ export const CONFIG = Object.freeze({
       { id: 'winter', index: 3, requiredTire: 'winter', ru: 'Зима', en: 'Winter', weatherRu: 'снег и гололёд', weatherEn: 'snow & ice', icon: '❄️', dirtMultiplier: 1.2, fuelMultiplier: 1.22, tireWearMultiplier: 1.65, demandMultiplier: 1.4, distanceMultiplier: 1.05, requiresWinterTires: true, groundColorDay: '#dde5ec', groundColorNight: '#2d3b4e', fogDay: '#dfe7ef', fogNight: '#152033' }
     ]),
     SKY_KEYFRAMES: Object.freeze([
-      { hour: 0, skyTop: '#0b1124', skyBottom: '#172342', sunIntensity: 0.14, ambientIntensity: 0.36, streetLights: true },
-      { hour: 5, skyTop: '#1c2951', skyBottom: '#43537d', sunIntensity: 0.28, ambientIntensity: 0.45, streetLights: true },
+      { hour: 0, skyTop: '#162244', skyBottom: '#263a6b', sunIntensity: 0.28, ambientIntensity: 0.56, streetLights: true },
+      { hour: 5, skyTop: '#243662', skyBottom: '#51638f', sunIntensity: 0.40, ambientIntensity: 0.62, streetLights: true },
       { hour: 7, skyTop: '#5b82b8', skyBottom: '#f2b880', sunIntensity: 0.78, ambientIntensity: 0.68, streetLights: false },
       { hour: 12, skyTop: '#6096d8', skyBottom: '#cde0f5', sunIntensity: 1.12, ambientIntensity: 0.82, streetLights: false },
       { hour: 18, skyTop: '#4c6996', skyBottom: '#eb8c6a', sunIntensity: 0.72, ambientIntensity: 0.64, streetLights: false },
-      { hour: 21, skyTop: '#16213e', skyBottom: '#2b3a63', sunIntensity: 0.2, ambientIntensity: 0.4, streetLights: true },
-      { hour: 24, skyTop: '#0b1124', skyBottom: '#172342', sunIntensity: 0.14, ambientIntensity: 0.36, streetLights: true }
+      { hour: 21, skyTop: '#1f3058', skyBottom: '#354978', sunIntensity: 0.32, ambientIntensity: 0.58, streetLights: true },
+      { hour: 24, skyTop: '#162244', skyBottom: '#263a6b', sunIntensity: 0.28, ambientIntensity: 0.56, streetLights: true }
     ])
   }),
 

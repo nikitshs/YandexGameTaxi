@@ -25,6 +25,7 @@ const SHARED_MODULES = [
   'market.js',
   'minigames.js',
   'orders.js',
+  'preview3d.js',
   'render.js',
   'save.js',
   'state.js',
@@ -61,6 +62,27 @@ for (const rel of ['banner_en.jpg', 'icon_en.jpg', 'favicon_en.png', path.join('
   if (fs.existsSync(src)) {
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(src, dst);
+  }
+}
+
+function copyDirRecursive(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) copyDirRecursive(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+// 2b. Mirror baked 3D WebP previews to TaxiSim and CrazyGames
+const pgPrev = path.join(ROOT, 'builds', 'playgama', 'assets', 'previews');
+if (fs.existsSync(pgPrev)) {
+  for (const t of TARGETS) {
+    if (t.name === 'playgama') continue;
+    const dst = path.join(t.dir, 'assets', 'previews');
+    fs.rmSync(dst, { recursive: true, force: true });
+    copyDirRecursive(pgPrev, dst);
   }
 }
 
