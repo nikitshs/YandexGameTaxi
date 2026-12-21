@@ -1328,17 +1328,20 @@ export function renderStateMapOverlay() {
   el.innerHTML = `
     <div class="state-map-modal" role="dialog" aria-modal="true">
       <div class="state-map-summary-bar">
-        <div class="smap-sum-metrics">
-          <span>📍 ${L('Точек:', 'Parks:')} <b>${net.unlockedCount}/${net.totalCities}</b></span>
-          <span>·</span>
-          <span>💰 ${L('Касса:', 'Cash:')} <b>${state.runtime?.infiniteMoney ? `${getCurrencySymbol()}∞` : formatRubles(state.money)}</b></span>
-          <span>·</span>
-          <span>🏆 ${L('Капитал:', 'Net Worth:')} <b>${formatRubles(valuation)}</b></span>
+        <div class="smap-sum-top">
+          <div class="smap-sum-metrics">
+            <span>📍 ${L('Точек:', 'Parks:')} <b>${net.unlockedCount}/${net.totalCities}</b></span>
+            <span>·</span>
+            <span>💰 ${L('Касса:', 'Cash:')} <b>${state.runtime?.infiniteMoney ? `${getCurrencySymbol()}∞` : formatRubles(state.money)}</b></span>
+            <span>·</span>
+            <span>🏆 ${L('Капитал:', 'Net Worth:')} <b>${formatRubles(valuation)}</b></span>
+          </div>
+          <div class="smap-sum-actions">
+            ${totalVault > 0 ? `<button class="btn emerald smap-collect-btn smap-collect-desktop" data-action="collect-all-vaults">💰 ${L('Собрать сейфы', 'Collect All')} (+${formatShortRubles(totalVault)})</button>` : ''}
+            <button class="smap-close-btn" data-action="close-state-map" aria-label="${L('Закрыть', 'Close')}">✕</button>
+          </div>
         </div>
-        <div class="btn-row">
-          ${totalVault > 0 ? `<button class="btn emerald" data-action="collect-all-vaults">💰 ${L('Собрать сейфы', 'Collect All')} (+${formatShortRubles(totalVault)})</button>` : ''}
-          <button class="smap-close-btn" data-action="close-state-map" aria-label="${L('Закрыть', 'Close')}">✕</button>
-        </div>
+        ${totalVault > 0 ? `<button class="btn emerald full smap-collect-btn smap-collect-mobile" data-action="collect-all-vaults">💰 ${L('Собрать сейфы', 'Collect All')} (+${formatShortRubles(totalVault)})</button>` : ''}
       </div>
 
       <div class="state-map-canvas">
@@ -2455,11 +2458,13 @@ export function renderHudAll() {
         </button>
         ${finesCount > 0 ? `<button class="hud-mrail-btn fine" data-action="open-hub" data-hub="fines" title="${L('Штрафы', 'Fines')}" aria-label="${L('Штрафы', 'Fines')}"><span>📄</span><span class="hud-mrail-badge">${finesCount}</span></button>` : ''}
         ${showBonusInline ? `
-          <button class="hud-mrail-btn bonus ${dailyCanClaim ? 'ready' : ''}" data-action="open-daily-rewards" title="${L('Ежедневные награды', 'Daily Rewards')}" aria-label="${L('Ежедневные награды', 'Daily Rewards')}">
-            <span>🎁</span>${dailyCanClaim ? '<span class="hud-mrail-dot ready"></span>' : ''}
+          <button class="hud-mrail-btn bonus-fab bonus-fab--daily hud-mrail-bonus ${dailyCanClaim ? 'is-ready' : ''}" data-action="open-daily-rewards" title="${L('Ежедневные награды', 'Daily Rewards')}" aria-label="${L('Ежедневные награды', 'Daily Rewards')}">
+            <span class="bonus-fab-art" aria-hidden="true">${bonusGiftSvg()}</span>
+            ${dailyCanClaim ? '<span class="bonus-fab-badge" aria-hidden="true">!</span>' : ''}
           </button>
-          <button class="hud-mrail-btn bonus ${spinStatus.canFreeSpin ? 'ready' : ''}" data-action="open-lucky-spin" title="${L('Колесо удачи', 'Lucky Spin')}" aria-label="${L('Колесо удачи', 'Lucky Spin')}">
-            <span>🎡</span>${spinStatus.canFreeSpin ? '<span class="hud-mrail-dot ready"></span>' : ''}
+          <button class="hud-mrail-btn bonus-fab bonus-fab--spin hud-mrail-bonus ${spinStatus.canFreeSpin ? 'is-ready' : ''}" data-action="open-lucky-spin" title="${L('Колесо удачи', 'Lucky Spin')}" aria-label="${L('Колесо удачи', 'Lucky Spin')}">
+            <span class="bonus-fab-art" aria-hidden="true">${bonusWheelSvg()}</span>
+            ${spinStatus.canFreeSpin ? '<span class="bonus-fab-badge" aria-hidden="true">1</span>' : ''}
           </button>
         ` : ''}
       </div>
@@ -2623,12 +2628,13 @@ function buildShiftWorkerCardHtml(roleId, shiftKey) {
   const check = canUpgradeStaffShift(roleId, shiftKey);
   const isCurrent = getCurrentShiftKey() === shiftKey;
   const hoursLbl = shiftKey === 'day' ? '08–20' : '20–08';
+  const shiftWord = L('смена', 'shift');
   const sunMoon = shiftKey === 'day' ? '☀' : '☾';
 
   return `
     <div class="post-shift-col ${isCurrent ? 'is-now' : ''}">
       <div class="post-shift-head">
-        <span>${sunMoon} ${hoursLbl}</span>
+        <span>${sunMoon} ${shiftWord} ${hoursLbl}</span>
         ${isCurrent ? `<span class="post-now-dot" title="${escapeHtml(L(shiftCfg.ru, shiftCfg.en))}">●</span>` : ''}
       </div>
       ${
@@ -2979,13 +2985,14 @@ function buildSlotBuilderView() {
         const check = canBuildInSlot(slotId, zCfg.id);
         const durSec = computeBuildDurationSec(zCfg.id, 1, check.cost);
         return `
-          <div class="game-card accent">
-            <div class="card-top">
-              <div class="card-title-row"><span>${zCfg.emoji || '🏗️'} <b>${escapeHtml(L(zCfg.ru, zCfg.en))}</b></span></div>
+          <div class="game-card slot-build-card accent">
+            ${previewImg(`buildings/${zCfg.id}.webp`, L(zCfg.ru, zCfg.en), 'preview-thumb--building')}
+            <div class="card-top" style="margin-top:4px;">
+              <div class="card-title-row"><span><b>${escapeHtml(L(zCfg.ru, zCfg.en))}</b></span></div>
               <span class="price-tag">${formatShortRubles(check.cost ?? zCfg.costs[0])}</span>
             </div>
             ${chipsHtml([{ text: `⏱️ ${formatDurationCompact(durSec)}` }, ...getZonePreviewChips(zCfg, 1)])}
-            <button class="btn amber full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="build-in-slot" data-slot="${slotId}" data-zone="${zCfg.id}">
+            <button class="btn amber full slot-build-btn" ${check.ok ? '' : 'disabled'} data-action="build-in-slot" data-slot="${slotId}" data-zone="${zCfg.id}">
               ${check.ok ? `🔨 ${formatRubles(check.cost)}` : escapeHtml(check.reason)}
             </button>
             ${!check.ok ? buildShortfallAdBtnHtml(check.cost ?? zCfg.costs[0]) : ''}
@@ -2996,9 +3003,10 @@ function buildSlotBuilderView() {
 
   const lockedCards = lockedList.length
     ? lockedList.map((zCfg) => `
-        <div class="game-card" style="opacity:0.65;">
-          <div class="card-top">
-            <div class="card-title-row"><span>${zCfg.emoji || '🔒'} <b>${escapeHtml(L(zCfg.ru, zCfg.en))}</b></span></div>
+        <div class="game-card slot-build-card" style="opacity:0.72;">
+          ${previewImg(`buildings/${zCfg.id}.webp`, L(zCfg.ru, zCfg.en), 'preview-thumb--building')}
+          <div class="card-top" style="margin-top:4px;">
+            <div class="card-title-row"><span><b>${escapeHtml(L(zCfg.ru, zCfg.en))}</b></span></div>
             <span class="pill warn">🔒 ${L('Тир', 'Tier')} ${zCfg.minCityTier}+</span>
           </div>
           ${chipsHtml(getZonePreviewChips(zCfg, 1))}
@@ -3078,48 +3086,37 @@ function buildCarInspectorView() {
               <strong>${escapeHtml(drv.name)}</strong>
               <span class="pill comfort">${L('Владелец · ×1.5', 'Owner · ×1.5')}</span>
             </div>
-            <div class="card-sub">${L('Класс', 'Skill')} ${drv.skill}★ · ${L('Вежл.', 'Polite')} ${drv.politeness}★ · ${L('Скор.', 'Speed')} ${drv.speed}★</div>
           </div>
-          <span class="pill good">${L('Лично за рулём', 'Driving')}</span>
+          <span class="pill good">${L('За рулём', 'Driving')}</span>
         </div>
         <button class="btn ghost full" data-action="toggle-player-online">${L('Сойти с линии', 'Go Off Duty')}</button>
       </div>
     `;
   } else if (drv) {
     const drvRating = Number(drv.rating || 3.8);
-    const ratingCls = drvRating >= 4.4 ? 'good' : drvRating >= 3.6 ? 'warn' : 'bad';
-    const stamPct = Math.round((drv.currentStamina / Math.max(1, drv.staminaMax)) * 100);
-    const finePct = drv.isPilot ? 0 : Math.round(calculateDriverFineChance(drvRating, false) * 100);
-    const crashPct = drv.isPilot ? 0 : Math.round(calculateDriverAccidentChance(drv, car, false) * 100);
-    const badDrv = isDriverAccidentProne(drv);
-    const unpaidFines = getUnpaidFinesForDriver(drv.id).length;
+    const stamPct = Math.max(0, Math.min(100, Math.round((drv.currentStamina / Math.max(1, drv.staminaMax)) * 100)));
+    const badDrv = isDriverAccidentProne(drv, car);
     const brkLabel = getDriverBreakLabel(drv);
+    const online = drv.status === 'working' && !isDriverOnActiveBreak(drv) && !isDriverSuspendedByFines(drv.id);
     const dStatus = isDriverSuspendedByFines(drv.id)
       ? L('ОТСТРАНЁН', 'SUSPENDED')
-      : brkLabel || (drv.status === 'working' ? L('В смене', 'On Shift') : L('Готов', 'Ready'));
+      : brkLabel || (online ? L('В смене', 'On Shift') : L('Готов', 'Ready'));
     driverHtml = `
-      <div class="game-card ${badDrv ? 'broken' : ''}">
-        <div class="card-top">
-          <div>
-            <div class="card-title-row">
-              <strong>${escapeHtml(drv.name)}</strong>
-              ${drv.isPilot ? `<span class="pill heli">🚁 ${L('Пилот', 'Pilot')}</span>` : ''}
-              <span class="pill ${ratingCls}">★ ${drvRating.toFixed(2)}</span>
-              ${badDrv ? `<span class="pill bad">⚠ ${L('Уволить', 'Fire!')}</span>` : ''}
-            </div>
-            <div class="card-sub">${L('Навык', 'Skill')} ${drv.skill}★ · ${L('Вежл.', 'Polite')} ${drv.politeness}★ · ${L('Скор.', 'Speed')} ${drv.speed}★ · <b>${formatRubles(drv.salaryPerHour)}/${L('ч', 'h')}</b></div>
-            <div class="card-sub">${L('Рейсов:', 'Trips:')} ${drv.tripsCompleted || 0} · ${L('Штрафы:', 'Fines:')} ${drv.finesCount || 0} (${L('не опл.', 'unpaid')} ${unpaidFines}) · ${L('ДТП:', 'Crashes:')} <b>${drv.accidentsCount || 0}</b></div>
-            <div class="card-sub">${L('Риск штрафа:', 'Fine risk:')} ${finePct}% · ${L('Риск ДТП:', 'Crash risk:')} ${crashPct}% · ${L('Чаевые:', 'Tips:')} +${formatRubles(drv.tipsEarned || 0)}</div>
-          </div>
-          <span class="pill ${badDrv ? 'bad' : 'good'}">${escapeHtml(dStatus)}</span>
+      <button class="drv-row-card ${badDrv ? 'is-risk' : ''}" data-action="open-car-driver-detail" data-driver-id="${drv.id}">
+        <div class="drv-row-top">
+          <span class="drv-row-name">
+            <span class="drv-status-dot ${online ? 'online' : ''}"></span>
+            <span>${escapeHtml(drv.name)}</span>
+            <span style="color:#fde68a;font-size:11.5px;">★ ${drvRating.toFixed(2)}</span>
+          </span>
+          <span class="pill ${badDrv ? 'bad' : online ? 'good' : ''}" style="font-size:10.5px;">${escapeHtml(dStatus)} ›</span>
         </div>
-        ${barHtml(stamPct, stamPct > 25 ? 'good' : 'bad', L('Выносливость смены', 'Shift Stamina'), `${drv.currentStamina.toFixed(1)}/${drv.staminaMax}${L('ч', 'h')}`)}
-        <div class="btn-row">
-          <button class="btn ghost" data-action="rest-driver" data-driver-id="${drv.id}">${svgIcon('coffee', 14)} <span>${L('Отдых', 'Rest')}</span></button>
-          <button class="btn danger" data-action="fire-driver" data-driver-id="${drv.id}">${svgIcon('close', 14)} <span>${L('Уволить', 'Fire')}</span></button>
-          <button class="btn ghost" data-action="open-hub" data-hub="staff" data-sub="drivers">${L('Все водители', 'All Staff')}</button>
+        <div class="drv-row-meta">
+          <span>${drv.isPilot ? L('Пилот', 'Pilot') : `${drv.skill}★`} · ${formatRubles(drv.salaryPerHour)}/${L('ч', 'h')}</span>
+          <span>${drv.currentStamina.toFixed(1)}/${drv.staminaMax}${L('ч', 'h')}</span>
         </div>
-      </div>
+        <div class="stat-bar-track" style="height:4px;"><div class="stat-bar-fill ${stamPct > 25 ? 'good' : 'bad'}" style="width:${stamPct}%"></div></div>
+      </button>
     `;
   } else {
     const freeCompatible = (state.drivers || []).filter(
@@ -3137,7 +3134,6 @@ function buildCarInspectorView() {
           <strong>${heli ? L('Пилот не назначен', 'No Pilot Assigned') : L('Водитель не закреплён', 'No Driver Assigned')}</strong>
           <span class="pill warn">${L('Свободно', 'Empty')}</span>
         </div>
-        <div class="card-sub">${L('Назначьте сотрудника из резерва или откройте биржу кадров.', 'Assign from reserve or hire in Staff.')}</div>
         <div class="btn-row">
           ${assignSelectHtml}
           <button class="btn ghost" data-action="open-hub" data-hub="staff" data-sub="drivers">${svgIcon('users', 14)} <span>${L('Штат', 'Staff')}</span></button>
@@ -3149,21 +3145,25 @@ function buildCarInspectorView() {
   const skipWorkshopBtn = needsWorkshop && isRewardedAdSupported()
     ? `<button class="btn ad-hero-cta full" data-action="ad-instant-repair" data-car-id="${car.id}">${svgIcon('video', 14)} <span>${L('Пропустить СТО (Видео)', 'Skip Workshop (Ad)')}</span></button>`
     : '';
+  const bonusBadge = getCarClassBonusBadge(car.class);
 
   return {
     icon: 'taxi',
     title: getCarDisplayName(car),
     tabsHtml: '',
     bodyHtml: `
-      <div class="game-card ${car.isBroken || wrongTire ? 'broken' : ''}">
+      <button class="btn ghost" style="align-self:flex-start;" data-action="open-hub" data-hub="garage" data-sub="fleet">← ${L('Назад к автопарку', 'Back to Fleet')}</button>
+      <div id="drv-3d-preview-host" class="drv-preview-box" data-car-id="${escapeHtml(car.id)}"><span class="drv-preview-hint">${L('↻ Тяните', '↻ Drag')}</span></div>
+      <div class="game-card ${car.isBroken || wrongTire ? 'broken' : 'accent'}">
         <div class="card-top">
-          <div>
+          <div style="min-width:0;">
             <div class="card-title-row">
               <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
               <strong>${escapeHtml(car.plate || '—')}</strong>
             </div>
             ${chipsHtml([
-              { text: `${heli ? '🚁' : '🚗'} ${L(catItem?.bodyRu || 'Седан', catItem?.bodyEn || 'Sedan')}` },
+              { text: getCarSeatsAndBodyLabel(car) },
+              bonusBadge,
               { text: `🛣️ ${formatNumber(car.mileage)} ${L('км', 'km')}` },
               { text: `🏷️ ${formatRubles(val)}` },
               heli ? { cls: 'good', text: `🛫 ${L('Площадка H', 'Helipad')}` } : { cls: wrongTire ? 'bad' : 'good', text: `🛞 ${getTireName(car.tires.type)} ${Math.round(car.tires.condition)}%` }
@@ -3257,50 +3257,43 @@ function buildGarageHubView() {
             const drv = getDriverAssignedToCar(car.id, true);
             const ev = isElectricCar(car);
             const heli = isHelicopter(car);
-            const sell = canSellCar(car.id);
             const wrongTire = !heli && car.tires?.type !== reqTire;
-            const statusHtml = getCarStatusBadgeHtml(car);
-            const bonusBadge = getCarClassBonusBadge(car.class);
+            const needsCare = Boolean(car.isBroken || wrongTire || car.fuel < 45 || car.cleanliness < 62 || car.condition < 64);
+            const statusText = car.isBroken
+              ? L('Поломка', 'Broken')
+              : car.status === 'on_trip'
+                ? (heli ? L('В небе', 'Flying') : L('В рейсе', 'On Trip'))
+                : car.status === 'idle' && car.inCity
+                  ? L('В городе', 'In City')
+                  : (car.status === 'in_service' || car.status === 'in_repair' || car.status === 'awaiting_manual')
+                    ? L('На посте', 'At Bay')
+                    : L('На базе', 'Ready');
+            const statusCls = car.isBroken ? 'bad' : car.status === 'on_trip' ? 'comfort' : (car.status === 'in_service' || car.status === 'in_repair' || car.status === 'awaiting_manual') ? 'warn' : 'good';
+            const minPct = Math.min(Math.round(car.fuel), Math.round(car.cleanliness), Math.round(car.condition));
             return `
-              <div class="game-card car-compact-card ${car.isBroken || wrongTire ? 'broken' : ''}">
+              <button class="car-row-card ${car.isBroken || wrongTire ? 'is-broken' : ''}" data-action="inspect-car" data-car-id="${car.id}">
                 <div class="car-compact-head">
                   ${previewImg(getCarPreviewPath(car), getCarDisplayName(car), 'preview-thumb--car-compact')}
                   <div class="car-compact-meta">
-                    <div class="card-top" style="gap:6px;align-items:flex-start;">
+                    <div class="car-row-top">
                       <div class="card-title-row" style="min-width:0;">
                         <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
                         <span class="car-compact-name">${escapeHtml(getCarDisplayName(car))}</span>
                       </div>
-                      ${statusHtml}
+                      <span class="pill ${statusCls}" style="flex-shrink:0;">${statusText} ›</span>
                     </div>
-                    ${chipsHtml([
-                      { text: getCarSeatsAndBodyLabel(car) },
-                      bonusBadge,
-                      { text: `👤 ${drv ? drv.name : (heli ? L('Без пилота', 'No pilot') : L('Без вод.', 'Empty'))}` },
-                      { text: `🛣️ ${formatNumber(car.mileage)} ${L('км', 'km')}` },
-                      heli ? { cls: 'good', text: `🛫 ${L('Площадка H', 'Helipad')}` } : { cls: wrongTire ? 'bad' : 'good', text: `🛞 ${getTireName(car.tires.type)} ${Math.round(car.tires.condition)}%` }
-                    ])}
+                    <div class="car-row-sub">
+                      <span>${drv ? escapeHtml(drv.name) : (heli ? L('Без пилота', 'No pilot') : L('Без вод.', 'No driver'))}</span>
+                      <span>·</span>
+                      <span>${ev ? '⚡' : '⛽'} ${Math.round(car.fuel)}%</span>
+                      <span>·</span>
+                      <span>${Math.round(car.condition)}%</span>
+                      ${wrongTire ? `<span class="pill bad" style="font-size:10px;padding:1px 5px;">${L('Шины', 'Tires')}</span>` : ''}
+                    </div>
+                    <div class="stat-bar-track" style="height:4px;"><div class="stat-bar-fill ${needsCare ? (car.isBroken || minPct < 35 ? 'bad' : 'warn') : 'good'}" style="width:${Math.max(0, Math.min(100, minPct))}%"></div></div>
                   </div>
                 </div>
-                ${barHtml(car.fuel, condClass(car.fuel), ev ? L('Батарея EV', 'EV Battery') : heli ? L('Авиатопливо', 'Aviation Fuel') : L('Топливо', 'Fuel Tank'), `${Math.round(car.fuel)}%`)}
-                ${barHtml(car.cleanliness, condClass(car.cleanliness), heli ? L('Фюзеляж', 'Airframe') : L('Чистота кузова', 'Cleanliness'), `${Math.round(car.cleanliness)}%`)}
-                ${barHtml(car.condition, condClass(car.condition), L('Ресурс узлов', 'Condition'), `${car.condition}%`)}
-                ${
-                  isCarNeedsOrInWorkshop(car) && isRewardedAdSupported()
-                    ? `<button class="btn ad-hero-cta full" data-action="ad-instant-repair" data-car-id="${car.id}">${svgIcon('video', 14)} <span>${L('Пропустить СТО (Видео)', 'Skip Workshop (Ad)')}</span></button>`
-                    : ''
-                }
-                <div class="btn-row">
-                  <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="refuel">${svgIcon(ev ? 'bolt' : 'fuel', 14)} <span>${L('ТРК', 'Fuel')}</span></button>
-                  <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="wash">${svgIcon('droplet', 14)} <span>${L('Мойка', 'Wash')}</span></button>
-                  <button class="btn ghost" data-action="send-car-bay" data-car-id="${car.id}" data-service="maintenance">${svgIcon('wrench', 14)} <span>${car.isBroken ? L('Ремонт', 'Repair') : L('ТО', 'Service')}</span></button>
-                  ${heli ? '' : `<button class="btn amber" data-action="drive-this-car" data-car-id="${car.id}">${svgIcon('beacon', 14)} <span>${L('За руль', 'Drive')}</span></button>`}
-                </div>
-                <div class="btn-row">
-                  ${buildCarTireSwapButtonHtml(car, reqTire, tireStock)}
-                  <button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>
-                </div>
-              </div>
+              </button>
             `;
           })
           .join('')
@@ -3362,13 +3355,14 @@ function buildGarageHubView() {
     const rfCfg = CONFIG.ZONES.roadside_fuel;
     const acrossFuelCardHtml = !acrossSlotUsed && rfCfg
       ? `
-        <div class="game-card accent">
-          <div class="card-top">
-            <div class="card-title-row"><span>⛽ <b>${escapeHtml(L(rfCfg.ru, rfCfg.en))}</b></span></div>
+        <div class="game-card slot-build-card accent">
+          ${previewImg('buildings/roadside_fuel.webp', L(rfCfg.ru, rfCfg.en), 'preview-thumb--building')}
+          <div class="card-top" style="margin-top:4px;">
+            <div class="card-title-row"><span><b>${escapeHtml(L(rfCfg.ru, rfCfg.en))}</b></span></div>
             <span class="pill good">${L('Через дорогу', 'Across Rd')}</span>
           </div>
           ${chipsHtml(getZonePreviewChips(rfCfg, 1))}
-          <button class="btn amber full" style="margin-top:6px;" data-action="open-slot-build" data-slot="slot_across_fuel">
+          <button class="btn amber full slot-build-btn" data-action="open-slot-build" data-slot="slot_across_fuel">
             ⛽ ${L('Построить АЗС', 'Build Fuel Plaza')}
           </button>
         </div>
@@ -3382,12 +3376,13 @@ function buildGarageHubView() {
           const owned = isSlotOwned(sid);
           if (owned) {
             return `
-              <div class="game-card accent">
-                <div class="card-top">
-                  <div class="card-title-row"><span>✅ <b>${escapeHtml(L(sCfg?.ru || sid, sCfg?.en || sid))}</b></span></div>
+              <div class="game-card slot-build-card accent">
+                ${previewImg('misc/lot_open.webp', L(sCfg?.ru || sid, sCfg?.en || sid), 'preview-thumb--lot')}
+                <div class="card-top" style="margin-top:4px;">
+                  <div class="card-title-row"><span><b>${escapeHtml(L(sCfg?.ru || sid, sCfg?.en || sid))}</b></span></div>
                   <span class="pill good">${L('Свободен', 'Open')}</span>
                 </div>
-                <button class="btn amber full" style="margin-top:6px;" data-action="open-slot-build" data-slot="${sid}">
+                <button class="btn amber full slot-build-btn" data-action="open-slot-build" data-slot="${sid}">
                   🏗️ ${L('Построить', 'Build')}
                 </button>
               </div>
@@ -3396,12 +3391,13 @@ function buildGarageHubView() {
           const check = canBuyBuildSlot(sid);
           const cost = check.cost ?? getBuildSlotPurchaseCost(sid);
           return `
-            <div class="game-card">
-              <div class="card-top">
-                <div class="card-title-row"><span>📐 <b>${escapeHtml(L(sCfg?.ru || sid, sCfg?.en || sid))}</b></span></div>
+            <div class="game-card slot-build-card">
+              ${previewImg('misc/lot_buy.webp', L(sCfg?.ru || sid, sCfg?.en || sid), 'preview-thumb--lot')}
+              <div class="card-top" style="margin-top:4px;">
+                <div class="card-title-row"><span><b>${escapeHtml(L(sCfg?.ru || sid, sCfg?.en || sid))}</b></span></div>
                 <span class="pill warn">${formatShortRubles(cost)}</span>
               </div>
-              <button class="btn amber full" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-build-slot" data-slot="${sid}">
+              <button class="btn amber full slot-build-btn" ${check.ok ? '' : 'disabled'} data-action="buy-build-slot" data-slot="${sid}">
                 ${check.ok ? `💰 ${L('Купить', 'Buy')} ${formatShortRubles(cost)}` : escapeHtml(check.reason)}
               </button>
             </div>
@@ -3798,6 +3794,8 @@ function buildStaffHubView() {
             </div>
           `
           : '';
+        const fullDesc = String(L(role.descRu, role.descEn) || '').trim();
+        const shortDesc = fullDesc.split(/(?:\.\s|!\s)/)[0].replace(/\.$/, '').trim();
         return `
           <div class="game-card ${zBuilt ? '' : 'broken'}" style="padding:9px 10px;">
             <div class="card-top">
@@ -3807,6 +3805,7 @@ function buildStaffHubView() {
               </button>
               ${!zBuilt && reqZoneCfg ? `<span class="pill warn">${L('Нет здания', 'Locked')}</span>` : ''}
             </div>
+            ${shortDesc ? `<div class="post-role-desc">${escapeHtml(shortDesc)}</div>` : ''}
             ${detailHtml}
             ${
               !zBuilt && reqZoneCfg
@@ -3852,6 +3851,7 @@ function buildStaffHubView() {
         bodyHtml: `
           <button class="btn ghost" style="align-self:flex-start;" data-action="close-driver-detail">← ${L('Назад к списку', 'Back to Drivers')}</button>
           ${previewContent}
+          ${assignedCarObj ? `<button class="btn ghost full" data-action="inspect-car" data-car-id="${escapeHtml(assignedCarObj.id)}">${svgIcon('taxi', 14)} <span>${L('Открыть машину:', 'Open Car:')} ${escapeHtml(getCarDisplayName(assignedCarObj))} ›</span></button>` : ''}
           <div class="game-card ${suspended || badDrv ? 'broken' : 'accent'}">
             <div class="card-top">
               <div class="card-title-row">
@@ -4732,14 +4732,17 @@ export function renderSideConsole() {
   }
   if (tabSwitched || bodyHtml !== lastConsoleBodyHtml) {
     const prevScroll = tabSwitched ? 0 : bodyEl.scrollTop;
+    const prevFilterScroll = bodyEl.querySelector('.class-filter-bar')?.scrollLeft || 0;
     lastConsoleBodyHtml = bodyHtml;
     bodyEl.innerHTML = bodyHtml;
     bodyEl.scrollTop = prevScroll;
+    const nextFilterBar = bodyEl.querySelector('.class-filter-bar');
+    if (nextFilterBar && prevFilterScroll > 0) nextFilterBar.scrollLeft = prevFilterScroll;
   }
 
-  // Mount/unmount single reusable WebGL 3D car preview strictly inside Driver Detail card
+  // Mount/unmount single reusable WebGL 3D car preview in Driver Detail and Car Detail
   const previewHost = bodyEl.querySelector('#drv-3d-preview-host');
-  if (hubId === 'staff' && runtime.modalSubTab.staff === 'drivers' && previewHost) {
+  if (((hubId === 'staff' && runtime.modalSubTab.staff === 'drivers') || hubId === 'car') && previewHost) {
     const pCarId = previewHost.getAttribute('data-car-id');
     const pCar = getState().cars.find((c) => c.id === pCarId) || null;
     if (pCar) mountDriverCarPreview(previewHost, pCar);
@@ -4802,9 +4805,44 @@ function setupUiEvents() {
     if (e.target.closest?.('#side-console')) {
       pointerDownInConsole = true;
     }
+    const fbar = e.target.closest?.('.class-filter-bar');
+    if (fbar && e.pointerType === 'mouse') {
+      fbar._dragX = e.clientX;
+      fbar._dragScroll = fbar.scrollLeft;
+      fbar._dragMoved = false;
+      fbar._isDragging = true;
+    }
   }, { passive: true });
 
+  document.addEventListener('pointermove', (e) => {
+    const fbar = document.querySelector('#side-console .class-filter-bar');
+    if (!fbar || !fbar._isDragging) return;
+    const dx = e.clientX - (fbar._dragX || 0);
+    if (Math.abs(dx) > 5) fbar._dragMoved = true;
+    if (fbar._dragMoved) fbar.scrollLeft = (fbar._dragScroll || 0) - dx;
+  }, { passive: true });
+
+  document.addEventListener('wheel', (e) => {
+    const fbar = e.target.closest?.('.class-filter-bar');
+    if (!fbar || fbar.scrollWidth <= fbar.clientWidth + 1) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      fbar.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  document.addEventListener('click', (e) => {
+    const fbar = e.target.closest?.('.class-filter-bar');
+    if (fbar?._dragMoved) {
+      fbar._dragMoved = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
   const releaseConsoleDrag = () => {
+    const fbar = document.querySelector('#side-console .class-filter-bar');
+    if (fbar) fbar._isDragging = false;
     if (!pointerDownInConsole) return;
     pointerDownInConsole = false;
     if (consoleDirty) renderSideConsole();
@@ -5309,6 +5347,16 @@ function setupUiEvents() {
         playSfx('click');
         getState().runtime.driverDetailId = el.getAttribute('data-driver-id');
         consoleDirty = true;
+        break;
+      }
+      case 'open-car-driver-detail': {
+        const drvId = el.getAttribute('data-driver-id');
+        if (drvId) {
+          playSfx('click');
+          getState().runtime.driverDetailId = drvId;
+          setActiveModal('staff', 'drivers');
+          consoleDirty = true;
+        }
         break;
       }
       case 'close-driver-detail': {

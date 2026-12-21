@@ -369,6 +369,30 @@ window.__BAKE_ALL_PREVIEWS = () => {
   }
   out['misc/safe_vault.webp'] = fitAndRender(makeEventMesh('safe_vault'), 128, 128, 0.58, 0.38, 1.22);
 
+  // 5b. Vacant building lot previews (open vs for-sale)
+  function makeLotMesh(owned) {
+    const g = new THREE.Group();
+    box(g, 3.8, 0.14, 2.8, owned ? '#27303f' : '#1f2530', 0, 0, 0);
+    box(g, 3.96, 0.08, 2.96, owned ? '#10b981' : '#f59e0b', 0, -0.02, 0);
+    box(g, 3.68, 0.16, 2.68, owned ? '#27303f' : '#1f2530', 0, 0.01, 0);
+    for (const [cx, cz] of [[-1.65, -1.15], [1.65, -1.15], [-1.65, 1.15], [1.65, 1.15]]) {
+      box(g, 0.22, 0.65, 0.22, owned ? '#fbbf24' : '#d97706', cx, 0.14, cz);
+      box(g, 0.26, 0.14, 0.26, owned ? '#34d399' : '#f59e0b', cx, 0.78, cz, true);
+    }
+    if (owned) {
+      box(g, 1.2, 0.06, 0.26, '#34d399', 0, 0.17, 0, true);
+      box(g, 0.26, 0.06, 1.2, '#34d399', 0, 0.17, 0, true);
+    } else {
+      box(g, 1.5, 0.85, 0.14, '#f59e0b', 0, 0.55, -0.1);
+      box(g, 1.32, 0.67, 0.16, '#1e293b', 0, 0.64, -0.1);
+      box(g, 0.12, 0.55, 0.12, '#64748b', -0.48, 0.14, -0.1);
+      box(g, 0.12, 0.55, 0.12, '#64748b', 0.48, 0.14, -0.1);
+    }
+    return g;
+  }
+  out['misc/lot_open.webp'] = fitAndRender(makeLotMesh(true), 256, 160, 0.58, 0.48, 1.08);
+  out['misc/lot_buy.webp'] = fitAndRender(makeLotMesh(false), 256, 160, 0.58, 0.48, 1.08);
+
   // 6. Cities across BOTH Playgama/CrazyGames AND Yandex configs (256x160)
   const cityMap = new Map();
   for (const cfg of [CONFIG, YANDEX_CONFIG]) {
