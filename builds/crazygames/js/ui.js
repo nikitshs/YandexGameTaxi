@@ -594,10 +594,10 @@ function ensureTelemetryPodShell(pod) {
   if (!pod || pod.dataset.shellReady === '1') return;
   pod.dataset.shellReady = '1';
   pod.innerHTML = `
-    <div class="checker-strip"></div>
+    <div class="telemetry-pod-chrome" aria-hidden="true"><div class="checker-strip"></div></div>
     <div class="telemetry-inner telemetry-compact">
       <div class="meter-block meter-money-btn" data-pod-slot="money" data-action="money-pill-click"></div>
-      <div class="meter-block" data-pod-slot="rating"></div>
+      <div class="meter-block meter-rating-slot" data-pod-slot="rating"></div>
       <div class="meter-block meter-clock" data-pod-slot="clock"></div>
       <div class="gearbox-controls" role="group" data-pod-slot="gearbox"></div>
     </div>
@@ -646,27 +646,29 @@ function clearEconomyBannerDom(el) {
   }
 }
 
-export function showToast(message, kind = 'good') {
+export function showToast(message, kind = 'good', { position = 'top', durationMs = null } = {}) {
   const el = document.getElementById('toast-banner');
   if (!el) return;
   const st = getState();
-  const hasBlocking = Boolean(st.runtime.daySummaryReport || st.runtime.mainMenuOpen || st.runtime.settingsOpen);
+  const hasBlocking = Boolean(st.runtime.daySummaryReport || st.runtime.mainMenuOpen || st.runtime.settingsOpen || st.runtime.menuPopoverOpen);
   if (hasBlocking) {
     toastActive = false;
     el.classList.remove('visible');
     return;
   }
   const clean = String(message || '').trim();
+  const isCompact = typeof window !== 'undefined' && (window.innerWidth <= 900 || window.innerHeight <= 520);
+  const ttl = durationMs ?? (isCompact ? 2200 : (CONFIG.NOTIFICATIONS.TOAST_DURATION_MS || 2600));
   toastActive = true;
-  renderTopNotifications();
+  if (position !== 'bottom') renderTopNotifications();
   el.textContent = clean;
-  el.className = `toast-banner visible ${kind}`;
+  el.className = `toast-banner visible ${kind}${position === 'bottom' ? ' toast-banner--bottom' : ''}`;
   if (toastTimeoutId) clearTimeout(toastTimeoutId);
   toastTimeoutId = setTimeout(() => {
     toastActive = false;
-    el.classList.remove('visible');
+    el.classList.remove('visible', 'toast-banner--bottom');
     renderTopNotifications();
-  }, CONFIG.NOTIFICATIONS.TOAST_DURATION_MS || 2800);
+  }, ttl);
 }
 
 export function renderTopNotifications() {
@@ -733,25 +735,14 @@ export function renderTopNotifications() {
 
         ecoEl.className = `economy-event-banner visible scope-${banner.scope} kind-${banner.kind}`;
         ecoEl.innerHTML = `
-          <div class="eco-banner-card">
-            <div class="eco-banner-head">
-              <div class="eco-banner-title-compact">
-                <span>${banner.icon}</span>
-                <strong>${escapeHtml(L(banner.ru, banner.en))}</strong>
-              </div>
-              <div class="eco-banner-ctrls">
-                <span class="eco-timer-sec">${remSec}${L('с', 's')}</span>
-                <button class="eco-close-btn" data-action="dismiss-economy-banner" aria-label="${L('Закрыть', 'Close')}">×</button>
-              </div>
-            </div>
-            <div class="eco-banner-row2">
-              <div class="eco-chips-row">${chipsHtml}</div>
-              <div class="eco-action-row">
-                ${banner.actionTab !== 'warehouse'
-                  ? `<button class="btn amber" data-action="auto-adjust-prices">${svgIcon('bolt', 12)} <span>${L('Авто-цены', 'Auto-Price')}</span></button>`
-                  : `<button class="btn amber" data-action="open-hub" data-hub="${goSub}" data-sub="${goSubTab}">${L('Склад', 'Depot')}</button>`}
-              </div>
-            </div>
+          <div class="eco-banner-pill">
+            <span class="eco-pill-title">${banner.icon} <strong>${escapeHtml(L(banner.ru, banner.en))}</strong></span>
+            <span class="eco-chips-inline">${chipsHtml}</span>
+            <span class="eco-timer-sec">${remSec}${L('с', 's')}</span>
+            ${banner.actionTab !== 'warehouse'
+              ? `<button class="btn amber eco-pill-btn" data-action="auto-adjust-prices">${L('Авто-цены', 'Auto')}</button>`
+              : `<button class="btn amber eco-pill-btn" data-action="open-hub" data-hub="${goSub}" data-sub="${goSubTab}">${L('Склад', 'Depot')}</button>`}
+            <button class="eco-close-btn" data-action="dismiss-economy-banner" aria-label="${L('Закрыть', 'Close')}">×</button>
             <div class="eco-timer-track"><div class="eco-timer-bar" style="width:${pct}%"></div></div>
           </div>
         `;
@@ -765,48 +756,40 @@ export function renderTopNotifications() {
     let tireHtml = '';
     if (slot === 'aggregator_frozen') {
       tireHtml = `
-        <div class="tire-alert-card bad">
-          <strong>${svgIcon('alert', 14)} ${L('Агрегатор заморожен', 'Aggregator Frozen')}</strong>
-          <button class="btn amber" data-action="unfreeze-aggregator">${L('Восстановить', 'Restore')} (−${formatRubles(CONFIG.DIRECTOR.UNFREEZE_FINE)})</button>
+        <div class="tire-alert-pill bad">
+          <span>${svgIcon('alert', 13)} <strong>${L('Агрегатор на паузе', 'Aggregator Frozen')}</strong></span>
+          <button class="btn amber eco-pill-btn" data-action="unfreeze-aggregator">−${formatShortRubles(CONFIG.DIRECTOR.UNFREEZE_FINE)}</button>
         </div>
       `;
     } else if (slot === 'tire_wrong') {
-      const grace = state.plotOps?.tireSeasonGraceHours || 0;
       const reqTire = getRequiredTireTypeForSeason(state.gameTime.seasonIndex);
-      const reqLabel = reqTire === 'winter' ? L('Зимние', 'Winter') : L('Летние', 'Summer');
+      const reqLabel = reqTire === 'winter' ? L('Зимн.', 'Winter') : L('Летн.', 'Summer');
       tireHtml = `
-        <div class="tire-alert-card warn">
-          <div>
-            <strong>${svgIcon('tire', 14)} ${L(`${wrongCount} авто · нужны ${reqLabel}`, `${wrongCount} car(s) · need ${reqLabel}`)}</strong>
-            <div class="card-sub">${grace > 0 ? L(`Окно: ${grace.toFixed(1)}ч`, `Grace: ${grace.toFixed(1)}h`) : L('Окно истекло!', 'Grace expired!')}</div>
-          </div>
-          <div class="tire-alert-actions">
-            <button class="btn emerald" data-action="swap-all-tires">${L('Переобуть', 'Swap All')}</button>
-            <button class="eco-close-btn" data-action="snooze-tire-warning" aria-label="${L('Отложить', 'Snooze')}">×</button>
-          </div>
+        <div class="tire-alert-pill warn">
+          <span>${svgIcon('tire', 13)} <strong>${L(`${wrongCount} авто · ${reqLabel}`, `${wrongCount} · ${reqLabel}`)}</strong></span>
+          <button class="btn emerald eco-pill-btn" data-action="swap-all-tires">${L('Переобуть', 'Swap')}</button>
+          <button class="eco-close-btn" data-action="snooze-tire-warning" aria-label="${L('Отложить', 'Snooze')}">×</button>
         </div>
       `;
     } else if (slot === 'tire_soon') {
       const nextS = getCurrentSeasonConfig((state.gameTime.seasonIndex + 1) % 4);
       tireHtml = `
-        <div class="tire-alert-card info">
-          <strong>${svgIcon('tire', 14)} ${L(`${nextS.ru} через ${Math.ceil(hrsLeft)}ч`, `${nextS.en} in ${Math.ceil(hrsLeft)}h`)}</strong>
-          <div class="tire-alert-actions">
-            <button class="btn ghost" data-action="open-hub" data-hub="supply" data-sub="warehouse">${L('Склад', 'Depot')}</button>
-            <button class="eco-close-btn" data-action="dismiss-tire-soon" aria-label="${L('Закрыть', 'Close')}">×</button>
-          </div>
+        <div class="tire-alert-pill info">
+          <span>${svgIcon('tire', 13)} <strong>${L(`${nextS.ru} · ${Math.ceil(hrsLeft)}ч`, `${nextS.en} · ${Math.ceil(hrsLeft)}h`)}</strong></span>
+          <button class="btn ghost eco-pill-btn" data-action="open-hub" data-hub="supply" data-sub="warehouse">${L('Склад', 'Depot')}</button>
+          <button class="eco-close-btn" data-action="dismiss-tire-soon" aria-label="${L('Закрыть', 'Close')}">×</button>
         </div>
       `;
     } else if (slot === 'bg_city_alert') {
       const topAlert = getInactiveCitiesAlerts()[0];
       if (topAlert) {
+        const cityCfg = CONFIG.CITIES.find((c) => c.id === topAlert.cityId);
+        const shortName = cityCfg ? L(cityCfg.shortRu || cityCfg.ru, cityCfg.shortEn || cityCfg.en) : topAlert.name;
         tireHtml = `
-          <div class="tire-alert-card warn">
-            <strong>${topAlert.emoji} ${escapeHtml(topAlert.name)} · ${topAlert.efficiencyPct}%</strong>
-            <div class="tire-alert-actions">
-              <button class="btn amber" data-action="switch-city" data-city-id="${topAlert.cityId}">${L('Перейти', 'Open')}</button>
-              <button class="eco-close-btn" data-action="snooze-bg-city-alert" aria-label="${L('Отложить', 'Snooze')}">×</button>
-            </div>
+          <div class="tire-alert-pill warn">
+            <span>${topAlert.emoji} <strong>${escapeHtml(shortName)} · ${topAlert.efficiencyPct}%</strong></span>
+            <button class="btn amber eco-pill-btn" data-action="switch-city" data-city-id="${topAlert.cityId}">${L('Перейти', 'Open')}</button>
+            <button class="eco-close-btn" data-action="snooze-bg-city-alert" aria-label="${L('Отложить', 'Snooze')}">×</button>
           </div>
         `;
       }
@@ -1494,11 +1477,11 @@ export function renderGuidedTutorial() {
     desc = L('Нажмите «Заказы», чтобы отправить такси в город.', 'Tap Orders to send your Yellow Cab onto the street.');
     ctaHtml = `<button class="btn ghost" data-action="tutorial-finish">${L('Пропустить', 'Skip')}</button>`;
   } else if (gt.step === 1) {
-    const hasTouch = Boolean(getDeviceProfile?.().isTouch);
+    const hasTouch = Boolean(getDeviceProfile?.().isTouch) || vw <= 900;
     title = L('Ускоряйте поездку Нитро!', 'Boost Trips with Nitro!');
     desc = hasTouch
-      ? L('Тапните в любое пустое место на карте, чтобы включить Нитро и заработать бонус!', 'Tap any empty spot on the 3D map to trigger Nitro and earn bonus cash!')
-      : L('Нажмите в любое пустое место на карте (или Пробел), пока машина едет — ×2.15 скорость + бонус!', 'Click any empty spot on the map (or press Space) while a cab is driving for 2.15× speed + cash!');
+      ? L('Тапните по пустому месту — Нитро + бонус!', 'Tap empty ground for Nitro + bonus!')
+      : L('Кликните пустое место или Пробел — ×2.15 скорость + бонус!', 'Click empty ground or Space for 2.15× speed + cash!');
     ctaHtml = `
       <button class="btn amber" data-action="tutorial-nitro">⚡ Nitro!</button>
       <button class="btn ghost" data-action="tutorial-finish">${L('Пропустить', 'Skip')}</button>
@@ -2172,16 +2155,20 @@ export function renderHudAll() {
           <button class="speed-seg-btn ${!paused && spd === 2 ? 'active' : ''}" data-action="set-speed" data-speed="2">2×</button>
           <button class="speed-seg-btn ${!paused && spd === 4 ? 'active' : ''}" data-action="set-speed" data-speed="4">4×</button>
         </div>
+        <button class="speed-cycle-compact ${paused ? 'paused' : spd >= 2 ? 'fast' : ''}" data-action="cycle-speed-incl-pause" aria-label="${L('Скорость симуляции', 'Simulation speed')}" title="${L('Скорость: 1× → 2× → 4× → Пауза', 'Speed: 1× → 2× → 4× → Pause')}">
+          ${paused ? svgIcon('pause', 11) : `${spd}×`}
+        </button>
       `;
       setHtmlIfChanged(gearSlot, 'pod_gear', `
         ${speedSegHtml}
         <div class="hud-menu-wrap">
           <button class="icon-ctrl-btn hud-menu-btn ${menuOpen ? 'active' : ''}" data-action="toggle-menu-popover" aria-expanded="${menuOpen}" aria-label="${L('Меню и пауза', 'Menu & Pause')}" title="${L('Меню', 'Menu')}">
-            ${svgIcon('menu', 16)}
+            ${svgIcon('menu', 15)}
             ${parkBgAlerts.length > 0 || totalVault > 0 ? '<span class="hub-alert-dot"></span>' : ''}
           </button>
           ${menuOpen ? `
             <div class="hud-menu-popover" role="menu">
+              <div class="hud-pop-rating-row">${svgIcon('star', 13)} <span>${L('Рейтинг парка:', 'Park Rating:')}</span> <b>${state.parkRating.toFixed(2)}</b></div>
               <button class="hud-pop-item" data-action="pause-sim">${svgIcon(paused ? 'play' : 'pause', 14)} <span>${paused ? L('Продолжить', 'Resume') : L('Пауза', 'Pause')}</span></button>
               <button class="hud-pop-item" data-action="toggle-mute">${svgIcon(soundOn ? 'volume' : 'mute', 14)} <span>${soundOn ? L('Звук: ВКЛ', 'Sound: ON') : L('Звук: ВЫКЛ', 'Sound: OFF')}</span></button>
               <button class="hud-pop-item" data-action="open-state-map">${svgIcon('map', 14)} <span>${L('Карта городов', 'City Map')}${totalVault > 0 ? ` (+${formatShortRubles(totalVault)})` : ''}</span></button>
@@ -2306,6 +2293,29 @@ export function renderHudAll() {
     ].filter(Boolean).join('');
 
     setHtmlIfChanged(feed, 'feed', `
+      <div class="hud-left-mobile-rail" aria-label="${L('Быстрые действия', 'Quick Actions')}">
+        <button class="hud-mrail-btn ${popOpen ? 'active' : ''} ${readyOrders > 0 ? 'has-ready' : ''}" data-action="toggle-orders-popover" title="${L('Заказы', 'Orders')}" aria-label="${L('Заказы', 'Orders')}">
+          ${svgIcon('radar', 14)}
+          <span class="hud-mrail-badge">${state.orders.length}</span>
+        </button>
+        <button class="hud-mrail-btn ${quest.completed ? 'ready' : ''}" data-action="quest-card-click" title="${escapeHtml(quest.title)}" aria-label="${L('Квест', 'Quest')}">
+          <span>🎯</span>
+          <span class="hud-mrail-dot ${quest.completed ? 'ready' : ''}"></span>
+        </button>
+        <button class="hud-mrail-btn ${sTasks.allDone && !sTasks.claimed ? 'ready' : ''}" data-action="toggle-session-tasks" title="${L('Задачи смены', 'Shift Tasks')}" aria-label="${L('Задачи', 'Tasks')}">
+          <span>⚡</span>
+          <span class="hud-mrail-badge">${sTasks.doneCount}/${sTasks.totalCount}</span>
+        </button>
+        ${finesCount > 0 ? `<button class="hud-mrail-btn fine" data-action="open-hub" data-hub="fines" title="${L('Штрафы', 'Fines')}" aria-label="${L('Штрафы', 'Fines')}"><span>📄</span><span class="hud-mrail-badge">${finesCount}</span></button>` : ''}
+        ${showBonusInline ? `
+          <button class="hud-mrail-btn bonus ${dailyCanClaim ? 'ready' : ''}" data-action="open-daily-rewards" title="${L('Ежедневные награды', 'Daily Rewards')}" aria-label="${L('Ежедневные награды', 'Daily Rewards')}">
+            <span>🎁</span>${dailyCanClaim ? '<span class="hud-mrail-dot ready"></span>' : ''}
+          </button>
+          <button class="hud-mrail-btn bonus ${spinStatus.canFreeSpin ? 'ready' : ''}" data-action="open-lucky-spin" title="${L('Колесо удачи', 'Lucky Spin')}" aria-label="${L('Колесо удачи', 'Lucky Spin')}">
+            <span>🎡</span>${spinStatus.canFreeSpin ? '<span class="hud-mrail-dot ready"></span>' : ''}
+          </button>
+        ` : ''}
+      </div>
       <div class="hud-left-card">
         <button id="quest-pill" class="hud-quest-row ${quest.completed ? 'ready' : ''}" data-action="quest-card-click" title="${escapeHtml(quest.title)}">
           <div class="hud-quest-head">
@@ -2316,7 +2326,7 @@ export function renderHudAll() {
         </button>
         <div class="hud-left-actions">
           <button class="hud-left-btn orders-pill ${popOpen ? 'active' : ''} ${readyOrders > 0 ? 'has-ready' : ''}" data-action="toggle-orders-popover">
-            ${svgIcon('radar', 13)}
+            ${svgIcon('radar', 12)}
             <span>${L('Заказы', 'Orders')}</span>
             <span class="hud-chip-count">${state.orders.length}</span>
           </button>
@@ -5347,6 +5357,24 @@ function setupUiEvents() {
         consoleDirty = true;
         break;
       }
+      case 'cycle-speed-incl-pause': {
+        playSfx('click');
+        const st = getState();
+        const isPausedNow = Boolean(st.runtime.pauseReasons.manual);
+        const curSpd = st.runtime.simSpeed || 1;
+        if (isPausedNow) {
+          setPauseReason('manual', false);
+          setSimSpeed(1);
+        } else if (curSpd === 1) {
+          setSimSpeed(2);
+        } else if (curSpd === 2) {
+          setSimSpeed(4);
+        } else {
+          setPauseReason('manual', true);
+        }
+        renderHudAll();
+        break;
+      }
       case 'cycle-speed': {
         playSfx('click');
         const st = getState();
@@ -5365,6 +5393,8 @@ function setupUiEvents() {
         if (rt.menuPopoverOpen) {
           rt.ordersPopoverOpen = false;
           rt.sessionTasksOpen = false;
+          toastActive = false;
+          document.getElementById('toast-banner')?.classList.remove('visible', 'toast-banner--bottom');
         }
         renderHudAll();
         break;
@@ -6219,6 +6249,7 @@ export function initUi() {
   });
   subscribe('car_nitro', () => {
     lastNitroUsedAtMs = Date.now();
+    getState().nitroUsedOnce = true;
     markDirty();
     const gt = getState().runtime.guidedTutorial;
     if (gt?.active && gt.step === 1) {
@@ -6479,12 +6510,20 @@ function tickSmartHints(realDtSec) {
     if (opp.needsRestock && canShow('low_supply', 90000)) {
       return { key: 'low_supply', msg: L('⛽ Запасы на Складе заканчиваются — пополните ресурсы!', '⛽ Supply Depot running low — restock fuel & parts!') };
     }
-    if (opp.drivingCarNeedsNitro && canShow('nitro', 95000)) {
+    if (
+      opp.drivingCarNeedsNitro &&
+      !st.nitroUsedOnce &&
+      (st.nitroHintCount || 0) < 2 &&
+      canShow('nitro', 95000)
+    ) {
+      const mobileHint = hasTouch || (typeof window !== 'undefined' && window.innerWidth <= 900);
       return {
         key: 'nitro',
-        msg: hasTouch
-          ? L('⚡ Нажмите в пустое место 3D-карты во время поездки для Нитро + бонуса!', '⚡ Tap empty space on the 3D map while a cab drives for Nitro + bonus cash!')
-          : L('⚡ Нажмите Пробел или кликните пустое место на карте для Нитро-ускорения!', '⚡ Press Space or tap open map during a ride for Nitro boost + bonus!')
+        position: 'bottom',
+        onShow: () => { st.nitroHintCount = (st.nitroHintCount || 0) + 1; },
+        msg: mobileHint
+          ? L('⚡ Тапните по пустому месту — Нитро', '⚡ Tap empty ground for Nitro')
+          : L('⚡ Кликните пустое место или Пробел — Нитро', '⚡ Click empty ground or Space for Nitro')
       };
     }
     if (opp.canUnlockCity && canShow('unlock_city', 110000)) {
@@ -6508,7 +6547,8 @@ function tickSmartHints(realDtSec) {
   const hint = pickHint();
   if (hint) {
     smartHintLastShownMs[hint.key] = now;
-    showToast(hint.msg, 'good');
+    hint.onShow?.();
+    showToast(hint.msg, 'good', { position: hint.position || 'top', durationMs: hint.position === 'bottom' ? 3200 : null });
   }
 }
 

@@ -2943,7 +2943,7 @@ input:focus-visible {
   padding-right: 2px;
 }
 #toast-banner {
-  z-index: 150;
+  z-index: 95;
 }
 .main-menu-bg {
   position: absolute;
@@ -6259,4 +6259,324 @@ body.device-tv [data-action]:focus-visible {
     max-width: min(240px, calc(100vw - 16px)) !important;
   }
   .bonus-rail-inline .bonus-fab.bonus-fab--compact { width: 40px; height: 40px; min-width: 40px; }
+}
+
+/* === 2026-12 RESPONSIVE HEADER CAPSULE, MOBILE ICON RAIL, SINGLE-LINE PILLS & 3D BADGES === */
+.telemetry-pod {
+  position: fixed !important;
+  top: max(8px, env(safe-area-inset-top, 8px)) !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  width: fit-content !important;
+  max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px))) !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  box-sizing: border-box !important;
+  z-index: 120 !important;
+}
+.telemetry-pod-chrome {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.telemetry-pod-chrome > .checker-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  border-radius: 0;
+}
+.telemetry-pod .telemetry-inner.telemetry-compact {
+  position: relative;
+  z-index: 1;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-wrap: nowrap !important;
+  width: auto !important;
+  gap: 0 !important;
+  padding: 7px 8px 5px !important;
+  overflow: visible !important;
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums;
+}
+.telemetry-pod .meter-block {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 0 9px !important;
+  margin: 0 !important;
+  border: none !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.14) !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-variant-numeric: tabular-nums;
+}
+.telemetry-pod .meter-money { font-size: 14px; font-weight: 900; }
+.telemetry-pod .meter-clock { flex-direction: row !important; gap: 5px !important; padding-top: 0 !important; }
+.telemetry-pod .gearbox-controls {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  width: auto !important;
+  gap: 6px !important;
+  padding: 0 0 0 9px !important;
+  border: none !important;
+  border-top: none !important;
+  flex-shrink: 0 !important;
+}
+.telemetry-pod .hud-menu-btn {
+  position: relative;
+  min-width: 28px !important;
+  width: 28px !important;
+  min-height: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  flex-shrink: 0 !important;
+}
+.speed-cycle-compact {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 15, 22, 0.9);
+  color: #fbbf24;
+  font: 800 11px/1 Fredoka, Rubik, Montserrat, sans-serif;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.speed-cycle-compact.fast { border-color: rgba(52, 211, 153, 0.72); color: #6ee7b7; }
+.speed-cycle-compact.paused { border-color: rgba(248, 113, 113, 0.78); color: #fca5a5; }
+.hud-pop-rating-row {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 960px) and (min-width: 641px) and (min-height: 501px) {
+  .telemetry-pod .telemetry-inner.telemetry-compact { padding: 6px 6px 4px !important; }
+  .telemetry-pod .meter-block { padding: 0 6px !important; gap: 4px !important; font-size: 11.5px; }
+  .telemetry-pod .meter-money { font-size: 12.5px; }
+  .telemetry-pod .meter-clock-top { font-size: 11.5px; }
+  .telemetry-pod .gearbox-controls { padding-left: 6px !important; gap: 5px !important; }
+  .telemetry-pod .speed-seg-ctrl { height: 24px; }
+  .telemetry-pod .speed-seg-btn { min-width: 24px; padding: 0 5px; font-size: 10.5px; }
+}
+@media (max-width: 640px), (max-height: 500px) {
+  .telemetry-pod .telemetry-inner.telemetry-compact { padding: 6px 6px 4px !important; }
+  .telemetry-pod .meter-block { padding: 0 6px !important; gap: 3px !important; font-size: 11.5px; }
+  .telemetry-pod .meter-money { font-size: 12px; }
+  .telemetry-pod .meter-clock-top { font-size: 11px; }
+  .telemetry-pod .gearbox-controls { padding-left: 6px !important; gap: 4px !important; }
+  .telemetry-pod .speed-seg-ctrl { display: none !important; }
+  .telemetry-pod .speed-cycle-compact { display: inline-flex !important; }
+}
+@media (max-width: 400px) {
+  .telemetry-pod .meter-rating-slot { display: none !important; }
+  .telemetry-pod .hud-pop-rating-row { display: flex !important; }
+  .telemetry-pod .meter-block { padding: 0 5px !important; }
+  .telemetry-pod .meter-money { font-size: 11.5px; }
+  .telemetry-pod .meter-clock-top { font-size: 10.5px; }
+  .telemetry-pod .meter-mult { display: none !important; }
+}
+
+/* Desktop left HUD ~22% smaller; Mobile/compact collapsed icon rail */
+.hud-left-mobile-rail { display: none; }
+.hud-left-card {
+  min-width: 172px !important;
+  max-width: 224px !important;
+  padding: 6px 8px !important;
+  gap: 5px !important;
+  border-radius: 12px !important;
+}
+.hud-quest-head { font-size: 11.5px !important; }
+.hud-left-btn { height: 26px !important; padding: 0 8px !important; font-size: 11px !important; }
+.bonus-rail-inline .bonus-fab.bonus-fab--compact { width: 38px !important; height: 38px !important; min-width: 38px !important; border-radius: 11px !important; }
+
+@media (max-width: 900px), (max-height: 520px) {
+  #dispatch-feed.dispatch-feed {
+    top: calc(var(--hud-pod-bottom, 48px) + 4px) !important;
+    left: max(8px, env(safe-area-inset-left, 8px)) !important;
+    right: auto !important;
+    max-width: calc(100vw - 16px) !important;
+    z-index: 40 !important;
+  }
+  .hud-left-card, .bonus-rail-inline { display: none !important; }
+  .hud-left-mobile-rail {
+    display: flex !important;
+    align-items: center;
+    gap: 5px;
+    pointer-events: auto;
+  }
+  .hud-mrail-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(18, 22, 30, 0.88);
+    color: #f8fafc;
+    font-size: 14px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    flex-shrink: 0;
+  }
+  .hud-mrail-btn.active, .hud-mrail-btn.has-ready { border-color: rgba(251, 191, 36, 0.72); }
+  .hud-mrail-btn.ready { border-color: rgba(52, 211, 153, 0.75); }
+  .hud-mrail-btn.fine { border-color: rgba(248, 113, 113, 0.78); }
+  .hud-mrail-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: #f59e0b;
+    color: #111215;
+    font: 800 9.5px/15px Fredoka, Rubik, sans-serif;
+    text-align: center;
+  }
+  .hud-mrail-btn.fine .hud-mrail-badge { background: #ef4444; color: #fff; }
+  .hud-mrail-dot {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #64748b;
+  }
+  .hud-mrail-dot.ready { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+}
+
+/* Single-line compact event & alert pills (~32-38px) */
+.economy-event-banner, .tire-warning-banner {
+  width: fit-content !important;
+  max-width: calc(100vw - 20px) !important;
+  max-height: none !important;
+  overflow: visible !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+}
+.eco-banner-pill, .tire-alert-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  max-height: 38px;
+  padding: 4px 8px 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(18, 22, 30, 0.94);
+  color: #f8fafc;
+  font: 700 11.5px/1 Montserrat, Rubik, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.tire-alert-pill.bad { border-color: rgba(248, 113, 113, 0.78); }
+.tire-alert-pill.info { border-color: rgba(56, 189, 248, 0.65); }
+.eco-pill-title { display: inline-flex; align-items: center; gap: 4px; }
+.eco-chips-inline { display: inline-flex; align-items: center; gap: 4px; }
+.eco-chips-inline .eco-impact-chip { padding: 2px 5px; font-size: 10px; border-radius: 6px; }
+.eco-pill-btn {
+  min-height: 24px !important;
+  height: 24px !important;
+  padding: 0 8px !important;
+  font-size: 10.5px !important;
+  border-radius: 999px !important;
+}
+.eco-banner-pill .eco-close-btn, .tire-alert-pill .eco-close-btn {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+.eco-banner-pill .eco-timer-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+}
+@media (max-width: 640px) {
+  .eco-chips-inline { display: none !important; }
+  .eco-banner-pill, .tire-alert-pill { font-size: 11px; gap: 6px; padding: 3px 6px 4px 9px; }
+}
+
+/* Bottom Nitro Hint & compact mobile toasts */
+.toast-banner {
+  z-index: 95 !important;
+}
+.toast-banner.visible.toast-banner--bottom {
+  top: auto !important;
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+  font-size: 11px !important;
+  padding: 5px 12px !important;
+  max-width: calc(100vw - 24px) !important;
+}
+@media (max-width: 900px), (max-height: 520px) {
+  .toast-banner.visible:not(.toast-banner--bottom) {
+    padding: 4px 10px !important;
+    font-size: 11px !important;
+    max-width: calc(100vw - 24px) !important;
+    top: calc(var(--hud-pod-bottom, 48px) + 42px) !important;
+  }
+}
+
+/* Compact 3D scene badges & mobile circular icon-only pins */
+.taxi-beacon-pin {
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+  gap: 3px !important;
+}
+.taxi-beacon-pin.taxi-beacon-pin--icon {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  clip-path: none !important;
+  border-radius: 999px !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.25) !important;
+  justify-content: center !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.48) !important;
+}
+.taxi-beacon-pin.taxi-beacon-pin--icon.nodriver { border-color: rgba(251, 191, 36, 0.85) !important; }
+.taxi-beacon-pin.taxi-beacon-pin--icon.broken-station { border-color: rgba(254, 202, 202, 0.85) !important; }
+.taxi-beacon-pin.taxi-beacon-pin--icon::before,
+.taxi-beacon-pin.taxi-beacon-pin--icon::after { display: none !important; }
+.event-3d-beacon.event-3d-beacon--compact {
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+  gap: 3px !important;
+}
+
+/* Guarantee bottom dock visibility inside 100dvh + safe-area */
+.cockpit-bottom {
+  bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
 }

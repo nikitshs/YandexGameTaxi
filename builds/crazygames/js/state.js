@@ -2054,7 +2054,7 @@ export function getInactiveCitiesAlerts() {
   return alerts;
 }
 
-export function pushFloatingFeedback({ text, subtext = '', color = '#fbbf24', worldPos = null, priceBadge = null, critical = false }) {
+export function pushFloatingFeedback({ text, subtext = '', color = '#fbbf24', worldPos = null, priceBadge = null, critical = false, passiveBuilding = false }) {
   if (state.runtime?.activeMiniGame) return;
   let finalText = text;
   let finalWorldPos = worldPos;
@@ -2074,8 +2074,13 @@ export function pushFloatingFeedback({ text, subtext = '', color = '#fbbf24', wo
     finalBadge = null;
   }
 
-  // Stage 4 anti-spam: suppress 3D "Мало ресурса" world popups; cap to max 3 stacked items with short 1.15s TTL
-  if (/Мало ресурса|Low resource/i.test(String(finalText || ''))) return;
+  // Stage 4 anti-spam: suppress resource/service clutter, hide small passive building floats on phones, strip parenthetical building names
+  const rawStr = String(finalText || '');
+  if (/Мало ресурса|Low resource|Заправлено 100|Кузов сияет 100|Заряжено 100|Refueled 100|Sparkling clean 100|Charged 100/i.test(rawStr)) return;
+  const isCompactVp = typeof window !== 'undefined' && (window.innerWidth <= 900 || window.innerHeight <= 520);
+  if (passiveBuilding && isCompactVp) return;
+  if (!critical) finalText = rawStr.replace(/\s*\([^)]*(?:Закусоч|Кафе|Киоск|АЗС|Пекарн|Бистро|Bistro|Cafe|Kiosk|Fuel|Market|Bakery)[^)]*\)/gi, '').trim();
+  if (isCompactVp && !critical && (passiveBuilding || /^\+[$₽]?\d{1,2}(\s|$)/.test(finalText))) return;
   const list = state.runtime.floatingFeedbacks;
   const nowMs = Date.now();
   if (!critical && (state.runtime.simSpeed || 1) >= 2 && (state.cars?.length || 0) >= 8) {

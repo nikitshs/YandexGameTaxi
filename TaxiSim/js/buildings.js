@@ -1175,9 +1175,10 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
           state.plotOps.roadsideClientsToday = (state.plotOps.roadsideClientsToday || 0) + 1;
           const slotCfg = rFuel.slotId ? getSlotConfig(rFuel.slotId) : null;
           pushFloatingFeedback({
-            text: `+${getCurrencySymbol()}${formatNumber(revenue)} (${L('АЗС-трасса', 'Highway Fuel')})`,
+            text: `+${getCurrencySymbol()}${formatNumber(revenue)}`,
             color: '#34d399',
-            worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
+            worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null,
+            passiveBuilding: true
           });
         }
       }
@@ -1206,9 +1207,10 @@ function tickRoadsideBusinesses(dtSec, dtGameHours) {
             state.plotOps.roadsideClientsToday = (state.plotOps.roadsideClientsToday || 0) + 1;
             const slotCfg = rMarket.slotId ? getSlotConfig(rMarket.slotId) : null;
             pushFloatingFeedback({
-              text: `+${getCurrencySymbol()}${formatNumber(revenue)} (${L(cfg.ru, cfg.en)})`,
+              text: `+${getCurrencySymbol()}${formatNumber(revenue)}`,
               color: '#fbbf24',
-              worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null
+              worldPos: slotCfg ? { x: slotCfg.x, y: 1.5, z: slotCfg.z } : null,
+              passiveBuilding: true
             });
           }
         }

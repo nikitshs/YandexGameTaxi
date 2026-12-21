@@ -6376,14 +6376,43 @@ function renderSceneDomMarkers(state = getState()) {
     return;
   }
 
+  const isCompactHud = width <= 900 || height <= 520;
+  const pinCandidates = [];
+  const queuePin = (prio, key, tag, cls, attrs, x, y, contentKey, iconName, labelText, opts = {}) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const padX = isCompactHud ? 22 : 48;
+    const padTop = isCompactHud ? 58 : 66;
+    const padBot = isCompactHud ? 78 : 88;
+    if (!opts.clampEdge) {
+      if (x < padX || x > width - padX || y < padTop || y > height - padBot) return;
+    }
+    const cx = Math.round(clamp(x, padX, width - padX));
+    const cy = Math.round(clamp(y, padTop, height - padBot));
+    const iconOnly = Boolean(isCompactHud && !opts.keepTextOnMobile);
+    pinCandidates.push({
+      prio,
+      key,
+      tag,
+      cls: iconOnly ? `${cls} taxi-beacon-pin--icon` : cls,
+      attrs,
+      x: cx,
+      y: cy,
+      contentKey: `${iconOnly ? 'i:' : ''}${contentKey}`,
+      renderHtml: opts.renderHtml || (iconOnly
+        ? () => `${svgIcon(iconName, 13)}`
+        : () => `${svgIcon(iconName, 12)}<span>${escapeMarkerHtml(labelText)}</span>`),
+      title: labelText
+    });
+  };
+
   // 1. Всплывающая подсказка наведённого объекта
   const hov = state.runtime.hoveredPick;
   const isAlreadySelectedCar =
     hov?.kind === 'car' && state.runtime.activeModal === 'car' && state.runtime.selectedCarId === hov.carId;
-  if (hov && !isAlreadySelectedCar && !state.runtime.activeMiniGame && !state.runtime.daySummaryReport) {
+  if (hov && !isCompactHud && !isAlreadySelectedCar && !state.runtime.activeMiniGame && !state.runtime.daySummaryReport) {
     const pt = projectWorldToScreen(hov.worldX, hov.worldY ?? 3.6, hov.worldZ, width, height);
     if (pt) {
-      const clickHint = hov.kind === 'car' && hov.sub?.includes('·') ? 'Click to inspect' : 'Click to open';
+      const clickHint = L('Открыть', 'Click to open');
       const tipClass = hov.kind === 'car' && hov.carClass ? `building-hover-tooltip car-cls-${hov.carClass}` : 'building-hover-tooltip';
       const contentKey = `${hov.title}|${hov.sub}|${clickHint}`;
       upsertMarker(
@@ -6406,17 +6435,8 @@ function renderSceneDomMarkers(state = getState()) {
     if (!actor) continue;
     const pt = projectWorldToScreen(actor.x, 2.8, actor.z, width, height);
     if (!pt) continue;
-    const lbl = 'CARGO READY';
-    upsertMarker(
-      `dlv:${d.id}`,
-      'button',
-      'taxi-beacon-pin manual',
-      { 'data-action': 'open-waybill', 'data-id': d.id },
-      Math.round(pt.x),
-      Math.round(pt.y),
-      `waybill:${lbl}`,
-      () => `${svgIcon('box', 15)}<span>${lbl}</span>`
-    );
+    const lbl = L('Груз готов', 'Cargo ready');
+    queuePin(72, `dlv:${d.id}`, 'button', 'taxi-beacon-pin manual', { 'data-action': 'open-waybill', 'data-id': d.id }, pt.x, pt.y, `waybill:${lbl}`, 'box', lbl);
   }
 
   // 3. Маркеры машин: перерыв, ручная подмена, 5-мин штраф СТО, нехватка расходников
@@ -6436,35 +6456,17 @@ function renderSceneDomMarkers(state = getState()) {
       const mm = Math.floor(rem / 60);
       const ss = String(rem % 60).padStart(2, '0');
       const lbl = car.tirePenaltyBreakdown
-        ? `SERVICE ${mm}:${ss}`
-        : `REPAIR ${mm}:${ss}`;
-      upsertMarker(
-        `car:${car.id}`,
-        'button',
-        'taxi-beacon-pin broken-station',
-        { 'data-action': 'inspect-car', 'data-car-id': car.id },
-        Math.round(pt.x),
-        Math.round(pt.y),
-        `lock:${lbl}`,
-        () => `${svgIcon(car.tirePenaltyBreakdown ? 'tire' : 'wrench', 14)}<span>${lbl}</span>`
-      );
+        ? `${L('СТО', 'SERVICE')} ${mm}:${ss}`
+        : `${L('Ремонт', 'Repair')} ${mm}:${ss}`;
+      queuePin(92, `car:${car.id}`, 'button', 'taxi-beacon-pin broken-station', { 'data-action': 'inspect-car', 'data-car-id': car.id }, pt.x, pt.y, `lock:${lbl}`, car.tirePenaltyBreakdown ? 'tire' : 'wrench', lbl);
       continue;
     }
 
     if (car.isBroken && car.status === 'idle') {
       const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
-      const lbl = 'REPAIR QUEUE';
-      upsertMarker(
-        `car:${car.id}`,
-        'button',
-        'taxi-beacon-pin broken-station',
-        { 'data-action': 'inspect-car', 'data-car-id': car.id },
-        Math.round(pt.x),
-        Math.round(pt.y),
-        `bqueue:${lbl}`,
-        () => `${svgIcon('wrench', 13)}<span>${lbl}</span>`
-      );
+      const lbl = L('Поломка', 'Repair');
+      queuePin(96, `car:${car.id}`, 'button', 'taxi-beacon-pin broken-station', { 'data-action': 'inspect-car', 'data-car-id': car.id }, pt.x, pt.y, `bqueue:${lbl}`, 'wrench', lbl);
       continue;
     }
 
@@ -6473,124 +6475,53 @@ function renderSceneDomMarkers(state = getState()) {
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
-        const lbl = L('НА ПОСТ', 'TO BAY');
-        upsertMarker(
-          `car:${car.id}`,
-          'div',
-          'taxi-beacon-pin resting',
-          null,
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `tobay:${iconName}:${lbl}`,
-          () => `${svgIcon(iconName, 13)}<span>${lbl}</span>`
-        );
+        const lbl = L('На пост', 'To bay');
+        queuePin(40, `car:${car.id}`, 'div', 'taxi-beacon-pin resting', null, pt.x, pt.y, `tobay:${iconName}:${lbl}`, iconName, lbl);
       } else {
         const sh = getActiveShiftStatus(car.serviceTask.roleId);
         const reason = sh.isOnBreak
           ? (sh.breakArrived === false
-            ? `WALKING: ${getBreakReasonLabel(sh.breakKind).toUpperCase()}`
-            : `${getBreakReasonLabel(sh.breakKind).toUpperCase()} (${Math.ceil(sh.breakRemainingSec)}s)`)
-          : getManualBayActionLabel(car, { uppercase: true });
-        upsertMarker(
-          `car:${car.id}`,
-          'button',
-          'taxi-beacon-pin manual',
-          { 'data-action': 'open-bay-minigame', 'data-car-id': car.id },
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `manual:${iconName}:${reason}`,
-          () => `${svgIcon(iconName, 15)}<span>${escapeMarkerHtml(reason)}</span>`
-        );
+            ? `${L('Идёт:', 'Walk:')} ${getBreakReasonLabel(sh.breakKind)}`
+            : `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}${L('с', 's')})`)
+          : getManualBayActionLabel(car, { uppercase: false });
+        queuePin(82, `car:${car.id}`, 'button', 'taxi-beacon-pin manual', { 'data-action': 'open-bay-minigame', 'data-car-id': car.id }, pt.x, pt.y, `manual:${iconName}:${reason}`, iconName, reason);
       }
     } else if ((car.status === 'in_service' || car.status === 'in_repair') && car.serviceTask) {
       const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
       const iconName = car.serviceTask.type === 'refuel' ? 'fuel' : car.serviceTask.type === 'wash' ? 'droplet' : car.serviceTask.type === 'tire_change' ? 'tire' : 'wrench';
       if (!car.serviceTask.arrivedAtBay) {
-        const lbl = L('НА ПОСТ', 'TO BAY');
-        upsertMarker(
-          `car:${car.id}`,
-          'div',
-          'taxi-beacon-pin resting',
-          null,
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `tobay:${iconName}:${lbl}`,
-          () => `${svgIcon(iconName, 13)}<span>${lbl}</span>`
-        );
+        const lbl = L('На пост', 'To bay');
+        queuePin(38, `car:${car.id}`, 'div', 'taxi-beacon-pin resting', null, pt.x, pt.y, `tobay:${iconName}:${lbl}`, iconName, lbl);
       } else if (car.serviceTask.pausedNoStock) {
-        const lbl = 'NO SUPPLIES!';
-        upsertMarker(
-          `car:${car.id}`,
-          'button',
-          'taxi-beacon-pin broken-station',
-          { 'data-action': 'open-hub', 'data-hub': 'supply', 'data-sub': 'warehouse' },
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `nostock:${lbl}`,
-          () => `${svgIcon('alert', 14)}<span>${lbl}</span>`
-        );
+        const lbl = L('Нет склада', 'No stock');
+        queuePin(88, `car:${car.id}`, 'button', 'taxi-beacon-pin broken-station', { 'data-action': 'open-hub', 'data-hub': 'supply', 'data-sub': 'warehouse' }, pt.x, pt.y, `nostock:${lbl}`, 'alert', lbl);
       } else if (car.serviceTask.pausedWorkerAway) {
         const sh = getActiveShiftStatus(car.serviceTask.roleId);
         const reason = sh.isOnBreak
-          ? `${getBreakReasonLabel(sh.breakKind)} ${Math.ceil(sh.breakRemainingSec)}s · COVER`
-          : 'SHIFT OFF · FINISH';
-        upsertMarker(
-          `car:${car.id}`,
-          'button',
-          'taxi-beacon-pin manual',
-          { 'data-action': 'open-bay-minigame', 'data-car-id': car.id },
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `away:${iconName}:${reason}`,
-          () => `${svgIcon(iconName, 14)}<span>${escapeMarkerHtml(reason)}</span>`
-        );
+          ? `${getBreakReasonLabel(sh.breakKind)} ${Math.ceil(sh.breakRemainingSec)}${L('с', 's')}`
+          : L('Подмена', 'Cover');
+        queuePin(78, `car:${car.id}`, 'button', 'taxi-beacon-pin manual', { 'data-action': 'open-bay-minigame', 'data-car-id': car.id }, pt.x, pt.y, `away:${iconName}:${reason}`, iconName, reason);
       } else {
         const rem = Math.ceil(car.serviceTask.remainingSec || 0);
         const pct = Math.round(clamp(1 - car.serviceTask.remainingSec / Math.max(0.5, car.serviceTask.totalSec), 0, 1) * 100);
-        upsertMarker(
-          `car:${car.id}`,
-          'div',
-          'taxi-beacon-pin progress',
-          null,
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `prog:${iconName}:${pct}:${rem}`,
-          () => `${svgIcon(iconName, 13)}<span>${pct}% (${rem}s)</span>`
-        );
+        const lbl = `${pct}% (${rem}${L('с', 's')})`;
+        queuePin(45, `car:${car.id}`, 'div', 'taxi-beacon-pin progress', null, pt.x, pt.y, `prog:${iconName}:${pct}:${rem}`, iconName, lbl);
       }
     } else if (car.status === 'idle' && !car.isBroken && (isHelicopter(car) || actor.z <= 21.5) && checkCarReadyForTrip(car).ready) {
       const pt = projectWorldToScreen(actor.x, pinY, actor.z, width, height);
       if (!pt) continue;
       const driver = getDriverAssignedToCar(car.id, true);
       if (!driver) {
-        const lbl = 'NO DRIVER';
-        upsertMarker(
-          `car:${car.id}`,
-          'button',
-          'taxi-beacon-pin nodriver',
-          { 'data-action': 'idle-car-no-driver', 'data-car-id': car.id },
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `nodrv:${lbl}`,
-          () => `${svgIcon('users', 13)}<span>${lbl}</span>`
-        );
+        const lbl = L('Нет водителя', 'No driver');
+        queuePin(85, `car:${car.id}`, 'button', 'taxi-beacon-pin nodriver', { 'data-action': 'idle-car-no-driver', 'data-car-id': car.id }, pt.x, pt.y, `nodrv:${lbl}`, 'users', lbl);
       } else if (!driver.isPlayer && (isDriverOnActiveBreak(driver) || driver.pendingBreakKind)) {
-        const brkLabel = getDriverBreakLabel(driver) || 'RESTING';
+        const brkLabel = getDriverBreakLabel(driver) || L('Отдых', 'Rest');
         const rem = driver.breakKind && driver.breakArrived !== false && !/\d+[сs]\)/.test(brkLabel)
-          ? ` (${Math.ceil(driver.breakRemainingSec || 0)}s)`
+          ? ` (${Math.ceil(driver.breakRemainingSec || 0)}${L('с', 's')})`
           : '';
-        const fullLbl = `${brkLabel.toUpperCase()}${rem}`;
-        upsertMarker(
-          `car:${car.id}`,
-          'button',
-          'taxi-beacon-pin resting',
-          { 'data-action': 'open-hub', 'data-hub': 'staff', 'data-sub': 'drivers' },
-          Math.round(pt.x),
-          Math.round(pt.y),
-          `rest:${fullLbl}`,
-          () => `${svgIcon('coffee', 13)}<span>${escapeMarkerHtml(fullLbl)}</span>`
-        );
+        const fullLbl = `${brkLabel}${rem}`;
+        queuePin(30, `car:${car.id}`, 'button', 'taxi-beacon-pin resting', { 'data-action': 'open-hub', 'data-hub': 'staff', 'data-sub': 'drivers' }, pt.x, pt.y, `rest:${fullLbl}`, 'coffee', fullLbl);
       }
     }
   }
@@ -6601,17 +6532,8 @@ function renderSceneDomMarkers(state = getState()) {
     const b = getZoneScaffoldBounds(stationId, state);
     const pt = projectWorldToScreen(b.cx, 3.6, b.cz + 1.5, width, height);
     if (!pt) continue;
-    const lbl = 'BROKEN • REPAIR';
-    upsertMarker(
-      `brk:${stationId}`,
-      'button',
-      'taxi-beacon-pin broken-station',
-      { 'data-action': 'repair-station', 'data-zone-id': stationId },
-      Math.round(pt.x),
-      Math.round(pt.y),
-      `brk:${lbl}`,
-      () => `${svgIcon('alert', 14)}<span>${lbl}</span>`
-    );
+    const lbl = L('Поломка', 'Repair');
+    queuePin(100, `brk:${stationId}`, 'button', 'taxi-beacon-pin broken-station', { 'data-action': 'repair-station', 'data-zone-id': stationId }, pt.x, pt.y, `brk:${lbl}`, 'alert', lbl);
   }
 
   for (const z of Object.values(state.zones)) {
@@ -6622,20 +6544,11 @@ function renderSceneDomMarkers(state = getState()) {
     const pct = Math.round(clamp(1 - z.buildRemainingSec / Math.max(1, z.buildTotalSec), 0, 1) * 100);
     const rem = Math.max(0, Math.ceil(z.buildRemainingSec));
     const timeStr = `${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}`;
-    const lbl = `BUILD ${pct}% · ${timeStr}`;
-    upsertMarker(
-      `bld:${z.id}`,
-      'button',
-      'taxi-beacon-pin manual',
-      { 'data-action': 'inspect-building', 'data-zone': z.id },
-      Math.round(pt.x),
-      Math.round(pt.y),
-      `bld:${lbl}`,
-      () => `${svgIcon('wrench', 14)}<span>${lbl}</span>`
-    );
+    const lbl = `${L('Стройка', 'Build')} ${pct}% · ${timeStr}`;
+    queuePin(52, `bld:${z.id}`, 'button', 'taxi-beacon-pin manual', { 'data-action': 'inspect-building', 'data-zone': z.id }, pt.x, pt.y, `bld:${lbl}`, 'wrench', lbl);
   }
 
-  // 5. Staff break badges
+  // 5. Staff break badges (lowest priority; icon-only on mobile, clipped strictly inside viewport)
   for (const roleCfg of Object.values(CONFIG.STAFF_ROLES)) {
     if (roleCfg.zoneId && getZoneLevel(roleCfg.zoneId) < 1) continue;
     const sh = getActiveShiftStatus(roleCfg.id);
@@ -6644,18 +6557,9 @@ function renderSceneDomMarkers(state = getState()) {
     const pt = projectWorldToScreen(b.cx, 4.4, b.cz, width, height);
     if (!pt) continue;
     const lbl = sh.breakArrived === false
-      ? `Walking: ${getBreakReasonLabel(sh.breakKind)}`
-      : `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}s)`;
-    upsertMarker(
-      `staffbrk:${roleCfg.id}`,
-      'button',
-      'taxi-beacon-pin resting',
-      { 'data-action': 'inspect-building', 'data-zone': roleCfg.zoneId },
-      Math.round(pt.x),
-      Math.round(pt.y),
-      `sbrk:${lbl}`,
-      () => `${svgIcon('coffee', 13)}<span>${escapeMarkerHtml(lbl)}</span>`
-    );
+      ? `${L('Идёт:', 'Walk:')} ${getBreakReasonLabel(sh.breakKind)}`
+      : `${getBreakReasonLabel(sh.breakKind)} (${Math.ceil(sh.breakRemainingSec)}${L('с', 's')})`;
+    queuePin(25, `staffbrk:${roleCfg.id}`, 'button', 'taxi-beacon-pin resting', { 'data-action': 'inspect-building', 'data-zone': roleCfg.zoneId }, pt.x, pt.y, `sbrk:${lbl}`, 'coffee', lbl);
   }
 
   // 5b. Интерактивные события зданий (активные поручения с наградой)
@@ -6668,16 +6572,22 @@ function renderSceneDomMarkers(state = getState()) {
     const pt = projectWorldToScreen(b.cx, b.h + 1.0, b.cz, width, height);
     if (!pt) continue;
     const lbl = L(spec.eventTitleRu, spec.eventTitleEn);
-    upsertMarker(
-      `bldev:${evZoneId}`,
-      'button',
-      'taxi-beacon-pin manual',
-      { 'data-action': 'building-interact', 'data-zone': evZoneId },
-      Math.round(pt.x),
-      Math.round(pt.y),
-      `bev:${evObj.mode}:${lbl}`,
-      () => `${svgIcon('bolt', 14)}<span>${escapeMarkerHtml(lbl)}</span>`
-    );
+    queuePin(70, `bldev:${evZoneId}`, 'button', 'taxi-beacon-pin manual', { 'data-action': 'building-interact', 'data-zone': evZoneId }, pt.x, pt.y, `bev:${evObj.mode}:${lbl}`, 'bolt', lbl);
+  }
+
+  // Sort by priority (Поломка > Нет водителя > Событие > Перерыв), enforce hard cap + AABB collision dedup
+  pinCandidates.sort((a, b) => b.prio - a.prio);
+  const maxPins = isCompactHud ? 3 : 6;
+  const placedBoxes = [];
+  const boxW = isCompactHud ? 30 : 104;
+  const boxH = isCompactHud ? 30 : 24;
+  for (const cand of pinCandidates) {
+    if (placedBoxes.length >= maxPins) break;
+    const collides = placedBoxes.some((b) => Math.abs(b.x - cand.x) < boxW && Math.abs(b.y - cand.y) < boxH);
+    if (collides) continue;
+    placedBoxes.push({ x: cand.x, y: cand.y });
+    const attrs = cand.attrs ? { ...cand.attrs, title: cand.title } : { title: cand.title };
+    upsertMarker(cand.key, cand.tag, cand.cls, attrs, cand.x, cand.y, cand.contentKey, cand.renderHtml);
   }
 
   // 6. Плавающие фидбеки денег и событий
@@ -6743,7 +6653,7 @@ function renderSceneDomMarkers(state = getState()) {
       ePt.x,
       ePt.y,
       `evvan:${evSnap.cashVan.id}:${ePt.dir}`,
-      () => `<span class="ev-beacon-icon">💰</span><span>CASH VAN</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
+      () => `<span class="ev-beacon-icon">💰</span><span>${L('ФУРГОН', 'CASH VAN')}</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
     );
   }
   if (evSnap.skyBlimp) {
@@ -6764,15 +6674,16 @@ function renderSceneDomMarkers(state = getState()) {
     const pt = projectWorldToScreen(evSnap.microSpot.x, 2.55, evSnap.microSpot.z, width, height);
     if (pt) {
       const m = evSnap.microSpot;
-      const lbl = m.kind === 'green_wave' ? '🟢 WAVE' : m.kind === 'vip_hail' ? '🌟 VIP' : '💼';
+      const lbl = m.kind === 'green_wave' ? `🟢 ${L('Волна', 'Wave')}` : m.kind === 'vip_hail' ? '🌟 VIP' : '💼';
+      const ePt = clampEdgePt(pt, m.x < 0 ? 1 : -1);
       upsertMarker(
         'ev3d:micro',
         'div',
-        'event-3d-beacon event-micro',
+        `event-3d-beacon event-micro${isCompactHud ? ' event-3d-beacon--compact' : ''}`,
         {},
-        Math.round(pt.x),
-        Math.round(pt.y),
-        `evmicro:${m.id}`,
+        ePt.x,
+        ePt.y,
+        `evmicro:${m.id}:${lbl}`,
         () => `<span>${lbl}</span><span class="ev-beacon-arrow">▼</span>`
       );
     }
@@ -6792,7 +6703,7 @@ function renderSceneDomMarkers(state = getState()) {
     }
     if (bestSlot) {
       const pt = projectWorldToScreen(bestSlot.cfg.x, 2.1, bestSlot.cfg.z, width, height);
-      if (pt && pt.x > 40 && pt.x < width - 40 && pt.y > 60 && pt.y < height - 70) {
+      if (pt && pt.x > 40 && pt.x < width - 40 && pt.y > 108 && pt.y < height - 74) {
         const goalLbl = bestSlot.cost > 0 ? `$${bestSlot.cost}` : L('Построить', 'Build');
         upsertMarker(
           'goal:slot',

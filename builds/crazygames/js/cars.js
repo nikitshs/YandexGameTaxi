@@ -951,11 +951,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
       c.serviceTask = null;
     });
     state.lifetimeStats.refuelsDone = (state.lifetimeStats.refuelsDone || 0) + 1;
-    feedbackText = ev
-      ? L('Заряжено 100%!', 'Charged 100%!')
-      : qualityGrade === 'perfect'
-        ? L('Точно в цель! Бак 100%', 'Bullseye! Tank 100%')
-        : L('Заправлено 100%!', 'Refueled 100%!');
+    feedbackText = '✓';
   } else if (task.type === 'wash') {
     updateCar(car.id, (c) => {
       c.cleanliness = 100;
@@ -964,7 +960,7 @@ export function completeCarBayService(carId, { manual = false, qualityGrade = 'g
       c.serviceTask = null;
     });
     state.lifetimeStats.washesDone = (state.lifetimeStats.washesDone || 0) + 1;
-    feedbackText = L('Кузов сияет 100%!', 'Sparkling clean 100%!');
+    feedbackText = '✓';
   } else if (task.type === 'maintenance' || task.type === 'repair' || task.type === 'tire_penalty_repair' || task.type === 'accident_repair') {
     const wasTirePenalty = Boolean(car.tirePenaltyBreakdown);
     const wasAccidentRepair = Boolean(car.accidentBreakdown || task.type === 'accident_repair');
