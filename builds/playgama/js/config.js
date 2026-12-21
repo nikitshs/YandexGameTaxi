@@ -8,7 +8,7 @@ export const CONFIG = Object.freeze({
   LEADERBOARD_NAME: 'parkValuation',
 
   DEV_CHEATS: Object.freeze({
-    ENABLED: true, // temp for testing (set false before portal submission)
+    ENABLED: false,
     INFINITE_BALANCE: 999999999
   }),
 

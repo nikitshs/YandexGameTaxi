@@ -9,7 +9,7 @@ const MAX_ACTIVE_VOICES = 8;
 
 const SFX_COOLDOWN_MS = Object.freeze({
   wheel_tick: 45,
-  click: 60,
+  click: 115,
   nozzle_tick: 80,
   spray: 85,
   wrench: 120,
@@ -44,6 +44,7 @@ let cashStreakCount = 0;
 let lastCashStreakMs = 0;
 let lastCashRate = 1.0;
 let activeVoices = 0;
+let activeClickNode = null;
 const lastSfxTsByKind = Object.create(null);
 const recentSfxLog = [];
 
@@ -56,6 +57,23 @@ export function getLastCashPlaybackRate() {
 
 export function getActiveVoicesCount() {
   return activeVoices;
+}
+
+export function getAudioDebugInfo() {
+  return {
+    state: audioCtx?.state || 'uninitialized',
+    sampleRate: audioCtx?.sampleRate || 0,
+    activeVoices,
+    hasActiveClick: Boolean(activeClickNode),
+    clickCooldownMs: SFX_COOLDOWN_MS.click,
+    compressor: compressorNode ? {
+      threshold: compressorNode.threshold.value,
+      knee: compressorNode.knee.value,
+      ratio: compressorNode.ratio.value,
+      attack: compressorNode.attack.value,
+      release: compressorNode.release.value
+    } : null
+  };
 }
 
 export function getRecentSfxLog() {
@@ -72,9 +90,13 @@ function normalizeSfxKind(kind) {
   return kind;
 }
 
-function recordSfxEvent(kind, meta = null) {
-  recentSfxLog.push({ kind, meta, voices: activeVoices, ts: Date.now() });
+function recordSfxEvent(kind, meta = null, perfMs = performance.now()) {
+  const entry = { kind, meta, voices: activeVoices, perfMs: Math.round(perfMs * 10) / 10, ts: Date.now() };
+  recentSfxLog.push(entry);
   if (recentSfxLog.length > 40) recentSfxLog.shift();
+  if (typeof window !== 'undefined' && window.__SFX_DEBUG__) {
+    console.log('[SFX]', kind, entry.perfMs.toFixed(1), meta || '');
+  }
 }
 
 function safeDisconnect(...nodes) {
@@ -129,7 +151,11 @@ function ensureAudioContext() {
   const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtxClass) return null;
 
-  audioCtx = new AudioCtxClass();
+  try {
+    audioCtx = new AudioCtxClass({ latencyHint: 'playback' });
+  } catch {
+    audioCtx = new AudioCtxClass();
+  }
   masterGain = audioCtx.createGain();
   masterGain.gain.value = canPlaySound() ? MASTER_GAIN : 0.0;
 
@@ -142,11 +168,11 @@ function ensureAudioContext() {
 
   if (typeof audioCtx.createDynamicsCompressor === 'function') {
     compressorNode = audioCtx.createDynamicsCompressor();
-    compressorNode.threshold.value = -6;
-    compressorNode.knee.value = 6;
-    compressorNode.ratio.value = 10;
-    compressorNode.attack.value = 0.002;
-    compressorNode.release.value = 0.09;
+    compressorNode.threshold.value = -8;
+    compressorNode.knee.value = 12;
+    compressorNode.ratio.value = 4;
+    compressorNode.attack.value = 0.008;
+    compressorNode.release.value = 0.16;
     highpassNode.connect(compressorNode);
     compressorNode.connect(audioCtx.destination);
   } else {
@@ -250,6 +276,42 @@ function runWhenAudioReady(fn) {
       }
     }).catch(() => {});
   }
+}
+
+// Strictly monophonic soft UI click: chokes any prior click over ~4ms so fast taps never stack
+function playClickSound(ctx, dest) {
+  if (!ctx || !dest || ctx.state !== 'running') return;
+  const now = ctx.currentTime;
+  if (activeClickNode) {
+    const prev = activeClickNode;
+    activeClickNode = null;
+    try {
+      prev.gain.gain.cancelScheduledValues(now);
+      prev.gain.gain.setTargetAtTime(0.0001, now, 0.002);
+      prev.osc.stop(now + 0.012);
+    } catch {}
+  }
+
+  const releaseVoice = trackVoice(0.08);
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const handle = { osc, gain };
+  activeClickNode = handle;
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(520, now);
+  osc.frequency.exponentialRampToValueAtTime(640, now + 0.032);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.22, now + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.044);
+  osc.connect(gain);
+  gain.connect(dest);
+  osc.onended = () => {
+    if (activeClickNode === handle) activeClickNode = null;
+    safeDisconnect(osc, gain);
+    releaseVoice();
+  };
+  osc.start(now);
+  osc.stop(now + 0.052);
 }
 
 function scheduleNotes(ctx, notes) {
@@ -734,7 +796,12 @@ export function playSfx(kind, opts = null) {
   if (nowMs - prevTs < cdMs) return;
   if (activeVoices >= MAX_ACTIVE_VOICES && LOW_PRIORITY_SFX.has(key)) return;
   lastSfxTsByKind[key] = nowMs;
-  recordSfxEvent(key, opts);
+  recordSfxEvent(key, opts, nowMs);
+
+  if (key === 'click') {
+    runWhenAudioReady((ctx, dest) => playClickSound(ctx, dest));
+    return;
+  }
 
   if (key === 'buy_car') {
     runWhenAudioReady((ctx, dest) => synthBuyCar(ctx, dest, opts || {}));
@@ -758,9 +825,6 @@ export function playSfx(kind, opts = null) {
   }
 
   switch (key) {
-    case 'click':
-      runWhenAudioReady((ctx) => scheduleNotes(ctx, [{ freq: 540, endFreq: 680, duration: 0.055, type: 'triangle', volume: 0.25 }]));
-      break;
     case 'nozzle_tick':
       runWhenAudioReady((ctx) => scheduleNotes(ctx, [{ freq: 390, endFreq: 470, duration: 0.045, type: 'sine', volume: 0.19 }]));
       break;

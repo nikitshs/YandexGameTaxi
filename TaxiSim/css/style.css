@@ -7908,3 +7908,19 @@ body.has-open-modal #scene-markers-layer {
     width: 100%;
   }
 }
+
+/* Cached garage tab panes toggled via hidden to avoid innerHTML teardown on dock switch */
+.console-view-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.console-view-pane[hidden] {
+  display: none !important;
+}
+.console-view-pane > .is-exclusive-card {
+  flex-shrink: 0;
+}
+.console-view-pane > .is-exclusive-card .excl-section-head {
+  flex-wrap: wrap;
+}

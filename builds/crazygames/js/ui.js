@@ -324,6 +324,7 @@ let lastConsoleKey = '';
 let lastConsoleHeadHtml = '';
 let lastConsoleTabsHtml = '';
 let lastConsoleBodyHtml = '';
+let consoleRenderRafId = 0;
 let pointerDownInConsole = false;
 let moneyClickCount = 0;
 let moneyLastClickTs = 0;
@@ -4964,6 +4965,22 @@ function buildFinesHubView() {
   };
 }
 
+// Defer heavy modal DOM rebuilds off the click tick so click audio triggers cleanly without Long Task stutter
+function scheduleSideConsoleRender() {
+  if (consoleRenderRafId) return;
+  consoleRenderRafId = requestAnimationFrame(() => {
+    consoleRenderRafId = 0;
+    if (hudDirty) {
+      hudDirty = false;
+      renderHudAll();
+    }
+    if (consoleDirty) {
+      consoleDirty = false;
+      renderSideConsole();
+    }
+  });
+}
+
 export function renderSideConsole() {
   consoleDirty = false;
   const panel = document.getElementById('side-console');
@@ -5042,7 +5059,43 @@ export function renderSideConsole() {
     lastConsoleTabsHtml = tabsHtml;
     tabsSlot.innerHTML = tabsHtml;
   }
-  if (tabSwitched || bodyHtml !== lastConsoleBodyHtml) {
+  const canCachePane = hubId === 'garage' && (sub === 'fleet' || sub === 'zones' || sub === 'market' || sub === 'exclusive');
+  if (canCachePane) {
+    // Clear any non-pane children from a prior non-garage hub
+    for (const child of [...bodyEl.children]) {
+      if (!child.classList.contains('console-view-pane')) child.remove();
+    }
+    let activePane = null;
+    for (const child of bodyEl.children) {
+      if (child.dataset.pane === nextKey) {
+        activePane = child;
+        child.hidden = false;
+      } else {
+        if (!child.hidden) child._scrollTop = bodyEl.scrollTop;
+        child.hidden = true;
+      }
+    }
+    if (!activePane) {
+      activePane = document.createElement('div');
+      activePane.className = 'console-view-pane';
+      activePane.dataset.pane = nextKey;
+      activePane._cachedHtml = '';
+      bodyEl.appendChild(activePane);
+    }
+    if (activePane._cachedHtml !== bodyHtml) {
+      const prevScroll = tabSwitched ? (activePane._scrollTop || 0) : bodyEl.scrollTop;
+      const prevFilterScroll = activePane.querySelector('.class-filter-bar')?.scrollLeft || 0;
+      activePane._cachedHtml = bodyHtml;
+      activePane.innerHTML = bodyHtml;
+      bodyEl.scrollTop = prevScroll;
+      const nextFilterBar = activePane.querySelector('.class-filter-bar');
+      if (nextFilterBar && prevFilterScroll > 0) nextFilterBar.scrollLeft = prevFilterScroll;
+    } else if (tabSwitched) {
+      bodyEl.scrollTop = activePane._scrollTop || 0;
+    }
+    activePane._scrollTop = bodyEl.scrollTop;
+    lastConsoleBodyHtml = bodyHtml;
+  } else if (tabSwitched || bodyHtml !== lastConsoleBodyHtml || bodyEl.querySelector('.console-view-pane')) {
     const prevScroll = tabSwitched ? 0 : bodyEl.scrollTop;
     const prevFilterScroll = bodyEl.querySelector('.class-filter-bar')?.scrollLeft || 0;
     lastConsoleBodyHtml = bodyHtml;
@@ -5129,7 +5182,7 @@ function setupUiEvents() {
   }, { passive: true });
 
   document.addEventListener('pointermove', (e) => {
-    const fbar = document.querySelector('#side-console .class-filter-bar');
+    const fbar = document.querySelector('#side-console .console-view-pane:not([hidden]) .class-filter-bar, #side-console > .console-body > .class-filter-bar');
     if (!fbar || !fbar._isDragging) return;
     const dx = e.clientX - (fbar._dragX || 0);
     if (Math.abs(dx) > 5) fbar._dragMoved = true;
@@ -5155,7 +5208,7 @@ function setupUiEvents() {
   }, true);
 
   const releaseConsoleDrag = () => {
-    const fbar = document.querySelector('#side-console .class-filter-bar');
+    const fbar = document.querySelector('#side-console .console-view-pane:not([hidden]) .class-filter-bar, #side-console > .console-body > .class-filter-bar');
     if (fbar) fbar._isDragging = false;
     if (!pointerDownInConsole) return;
     pointerDownInConsole = false;
@@ -5526,13 +5579,15 @@ function setupUiEvents() {
         if (rtOpen.activeModal === hub && !sub) {
           setActiveModal(null);
           tryShowInterstitialAd();
+        } else if (sub && rtOpen.activeModal === hub && rtOpen.modalSubTab[hub] === sub) {
+          hudDirty = true;
+          scheduleSideConsoleRender();
         } else {
           setActiveModal(hub, sub);
           if (hub === 'empire' && !isPaymentsCatalogAvailable()) {
             ensurePaymentsCatalogLoaded().catch(() => {});
           }
         }
-        renderHudAll();
         break;
       }
       case 'inspect-car': {
@@ -5553,7 +5608,10 @@ function setupUiEvents() {
       case 'hub-subtab': {
         playSfx('click');
         const nextHub = el.getAttribute('data-hub');
-        setActiveModal(nextHub, el.getAttribute('data-sub'));
+        const nextSub = el.getAttribute('data-sub');
+        const rtSub = getState().runtime;
+        if (rtSub.activeModal === nextHub && rtSub.modalSubTab[nextHub] === nextSub) break;
+        setActiveModal(nextHub, nextSub);
         if (nextHub === 'empire' && !isPaymentsCatalogAvailable()) {
           ensurePaymentsCatalogLoaded().catch(() => {});
         }
@@ -6716,11 +6774,8 @@ function setupUiEvents() {
         break;
     }
 
-    if (consoleDirty) {
-      renderSideConsole();
-      renderHudAll();
-    } else if (hudDirty) {
-      renderHudAll();
+    if (consoleDirty || hudDirty) {
+      scheduleSideConsoleRender();
     }
   });
 
@@ -6850,8 +6905,9 @@ export function initUi() {
       getState().runtime.sessionTasksOpen = false;
       clearCameraKeys();
     }
-    renderHudAll();
-    renderSideConsole();
+    hudDirty = true;
+    consoleDirty = true;
+    scheduleSideConsoleRender();
   });
 
   subscribe('empty_scene_click', () => {
@@ -7060,9 +7116,9 @@ export function initUi() {
 
   subscribe('bank_changed', markDirty);
   subscribe('payments_changed', () => {
+    hudDirty = true;
     consoleDirty = true;
-    renderHudAll();
-    renderSideConsole();
+    scheduleSideConsoleRender();
   });
 
   subscribe('season_changed', ({ seasonIndex }) => {
