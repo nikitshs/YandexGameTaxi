@@ -168,6 +168,11 @@ import {
 import {
   getCarClassConfig,
   isElectricCar,
+  isExclusiveCar,
+  getExclusivePool,
+  getExclusiveTheme,
+  getExclusiveStars,
+  getExtraExclusiveCarsCount,
   isHelicopter,
   getGroundCarsCount,
   getHeliCarsCount,
@@ -275,12 +280,14 @@ import {
   claimStreetMicroSpot
 } from './events3d.js';
 import { saveGame } from './save.js';
-import { resetCameraView, setCameraKeyState, clearCameraKeys } from './render.js';
+import { resetCameraView, focusCameraOnCar, setCameraKeyState, clearCameraKeys } from './render.js';
 import { playSfx, unlockAudioOnGesture } from './audio.js';
+import { spawnConfettiPreset } from './fx.js';
 import { getCarWearTier } from './cars3d.js';
 import { mountDriverCarPreview, unmountDriverCarPreview } from './preview3d.js';
 import {
   openFineDocumentModal,
+  openPayAllFinesModal,
   isFineDocumentOpen,
   isFineOverdue,
   isDriverSuspendedByFines,
@@ -338,6 +345,129 @@ const EQUIPMENT_PREVIEW_IDS = new Set([
   'ev_supercharger', 'dispatch_hub', 'park_hq'
 ]);
 const ORDER_CLASS_PREVIEW_IDS = new Set(['economy', 'comfort', 'business', 'electro', 'heli']);
+let exclusiveRevealPhaseTimer = null;
+
+function exclStyleAttr(carOrModel) {
+  const t = getExclusiveTheme(carOrModel);
+  return `style="--excl-a:${t.a};--excl-b:${t.b};--excl-c:${t.c};--excl-glow:${t.glow};"`;
+}
+
+function getExclusiveSourceLabel(src) {
+  if (src === 'daily_7') return L('Награда: День 7', 'Reward: Day 7');
+  return L('Колесо удачи', 'Lucky Wheel');
+}
+
+function getExclusiveModelStatChips(tpl, stars = 1) {
+  if (!tpl) return [];
+  const starMult = 1 + (Math.max(1, stars) - 1) * 0.25;
+  const out = [];
+  if (tpl.capacity) out.push({ text: `${tpl.capacity} ${L('мест', 'seats')}` });
+  if (tpl.fareMult) out.push({ cls: 'good', text: `×${(tpl.fareMult * starMult).toFixed(2)}` });
+  if (tpl.isEv) out.push({ cls: 'good', text: '⚡ EV' });
+  if (tpl.speedBonusPct) out.push({ cls: 'amber', text: `+${tpl.speedBonusPct}% ${L('скор.', 'spd')}` });
+  if (tpl.tipBonusPct) out.push({ cls: 'amber', text: `+${tpl.tipBonusPct}% ${L('чай', 'tips')}` });
+  if (tpl.wearMult && tpl.wearMult < 1) out.push({ cls: 'good', text: `−${Math.round((1 - tpl.wearMult) * 100)}% ${L('износ', 'wear')}` });
+  return out;
+}
+
+export function showNextExclusiveReveal() {
+  const st = getState();
+  if (st.runtime.activeExclusiveReveal || !st.runtime.exclusiveRevealQueue?.length) return;
+  const drop = st.runtime.exclusiveRevealQueue.shift();
+  st.runtime.activeExclusiveReveal = drop;
+  renderExclusiveRevealOverlay('tease');
+  playSfx('exclusive_drop');
+  if (exclusiveRevealPhaseTimer) clearTimeout(exclusiveRevealPhaseTimer);
+  exclusiveRevealPhaseTimer = setTimeout(() => {
+    exclusiveRevealPhaseTimer = null;
+    if (!getState().runtime.activeExclusiveReveal) return;
+    renderExclusiveRevealOverlay('reveal');
+    const t = getExclusiveTheme(drop.model || drop.car);
+    spawnConfettiPreset('confetti_exclusive_drop', { x: window.innerWidth * 0.5, y: window.innerHeight * 0.44 }, { theme: t });
+  }, 850);
+}
+
+export function closeExclusiveRevealOverlay({ focusCity = false } = {}) {
+  if (exclusiveRevealPhaseTimer) {
+    clearTimeout(exclusiveRevealPhaseTimer);
+    exclusiveRevealPhaseTimer = null;
+  }
+  const st = getState();
+  const prev = st.runtime.activeExclusiveReveal;
+  st.runtime.activeExclusiveReveal = null;
+  unmountDriverCarPreview();
+  const el = document.getElementById('exclusive-reveal-overlay');
+  if (el) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+  }
+  syncModalBodyClass();
+  if (focusCity && prev?.car?.id) {
+    setActiveModal(null);
+    st.runtime.dailyRewardsOpen = false;
+    st.runtime.luckySpinOpen = false;
+    renderDailyRewardsOverlay();
+    renderLuckySpinOverlay();
+    focusCameraOnCar(prev.car.id);
+  } else if (st.runtime.exclusiveRevealQueue?.length > 0) {
+    setTimeout(showNextExclusiveReveal, 180);
+  }
+}
+
+export function renderExclusiveRevealOverlay(phase = 'reveal') {
+  const el = document.getElementById('exclusive-reveal-overlay');
+  if (!el) return;
+  const drop = getState().runtime.activeExclusiveReveal;
+  if (!drop) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    syncModalBodyClass();
+    return;
+  }
+  syncModalBodyClass();
+  const model = drop.model || CONFIG.CARS.CATALOG.find((m) => m.key === drop.car?.modelKey);
+  const theme = getExclusiveTheme(model || drop.car);
+  const name = model ? L(model.ru, model.en) : getCarDisplayName(drop.car);
+  const stars = drop.stars || 1;
+  const isTease = phase === 'tease';
+  const modeBadge = drop.mode === 'compensation'
+    ? L('КОМПЕНСАЦИЯ', 'MAX COMPENSATION')
+    : drop.mode === 'star_up'
+      ? L(`АПГРЕЙД ★${stars}!`, `STAR UP ★${stars}!`)
+      : L('НОВАЯ МОДЕЛЬ', 'NEW MODEL');
+  const stageHtml = isTease
+    ? `<div class="excl-reveal-tease">
+         <div class="excl-reveal-sil-wrap">${previewImg(`cars/${model?.key || 'excl_aether_gtx'}.webp`, '?', 'preview-thumb--reveal excl-silhouette')}</div>
+         <div class="excl-reveal-q">?</div>
+       </div>`
+    : `<div id="excl-reveal-3d-host" class="excl-reveal-3d-host"></div>`;
+
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="excl-reveal-aurora" ${exclStyleAttr(model || drop.car)}></div>
+    <section class="excl-reveal-card ${isTease ? 'is-tease' : 'is-revealed'}" role="dialog" aria-modal="true" aria-label="${L('Эксклюзивное авто', 'Exclusive Car')}" ${exclStyleAttr(model || drop.car)}>
+      <div class="excl-reveal-ribbon">★ ${model?.wheelOnly ? L('ЭКСКЛЮЗИВ КОЛЕСА', 'WHEEL EXCLUSIVE') : L('ЭКСКЛЮЗИВ', 'EXCLUSIVE')}</div>
+      <div class="excl-reveal-mode">${modeBadge} · ${escapeHtml(getExclusiveSourceLabel(drop.source))}</div>
+      ${stageHtml}
+      <h2 class="excl-reveal-title">${isTease ? L('Раскрытие...', 'Revealing...') : escapeHtml(name)}</h2>
+      ${!isTease ? `
+        <div class="excl-stars">${'★'.repeat(stars)}${'☆'.repeat(Math.max(0, 3 - stars))}</div>
+        ${chipsHtml(getExclusiveModelStatChips(model, stars))}
+        ${drop.mode === 'compensation' && drop.cashCompensation > 0 ? `<div class="excl-comp-pill">+${formatRubles(drop.cashCompensation)} + 2× (15${L('м', 'm')})</div>` : ''}
+        <div class="btn-row" style="width:100%;margin-top:10px;">
+          ${drop.car?.id ? `<button class="btn ghost" style="flex:1" data-action="excl-reveal-show-city">${svgIcon('radar', 14)} <span>${L('Показать в городе', 'Show in City')}</span></button>` : ''}
+          <button class="btn amber" style="flex:1" data-action="excl-reveal-close">★ ${L('Забрать', 'Claim')}</button>
+        </div>
+      ` : ''}
+    </section>
+  `;
+  if (!isTease) {
+    const host = el.querySelector('#excl-reveal-3d-host');
+    if (host && (drop.car || model)) {
+      mountDriverCarPreview(host, drop.car || model, { exclusiveAccent: theme.a });
+    }
+  }
+}
 
 function previewImg(relPath, alt = '', cls = '') {
   return `<div class="preview-thumb${cls ? ` ${cls}` : ''}"><img src="./assets/previews/${relPath}" alt="${escapeHtml(alt)}" decoding="async" /></div>`;
@@ -365,9 +495,14 @@ function getCarSeatsAndBodyLabel(carOrCat) {
   if (style === 'helicopter_vip') return L('6 мест', '6 seats');
   if (style === 'helicopter') return L('3 места', '3 seats');
   if (style === 'minivan_vip') return L('7 мест', '7 seats');
-  if (style === 'luxury_suv' || style === 'crossover' || style === 'crossover_ev' || style === 'crossover_ev_lux') return L('5 мест · SUV', '5 seats · SUV');
+  if (style === 'luxury_suv' || style === 'crossover' || style === 'crossover_ev' || style === 'crossover_ev_lux') return L('5 мест · Внедорожн.', '5 seats · SUV');
   if (style === 'wagon') return L('5 мест · Унив.', '5 seats · Wagon');
-  if (cat?.isAutonomous) return L('4 мест · AI', '4 seats · AI');
+  if (style === 'excl_limo') return L('6 мест · Лимузин', '6 seats · Limo');
+  if (style === 'excl_6x6') return L('7 мест · 6×6 VIP', '7 seats · 6×6 VIP');
+  if (style === 'excl_hypercar') return L('2 места · Гиперкар', '2 seats · Hypercar');
+  if (style === 'excl_spyder') return L('2 места · Кабриолет', '2 seats · Roadster');
+  if (style === 'excl_shuttle') return L('5 мест · Шаттл', '5 seats · Shuttle');
+  if (cat?.isAutonomous) return L('4 места · ИИ', '4 seats · AI');
   return L('4 места', '4 seats');
 }
 
@@ -389,12 +524,14 @@ function carMatchesClassFilter(carOrClass, filterId, carObj = null) {
     const wrongTire = !isHelicopter(carObj) && carObj.tires?.type !== reqTire;
     return Boolean(carObj.isBroken || wrongTire || carObj.fuel < 45 || carObj.cleanliness < 62 || carObj.condition < 64);
   }
+  if (filterId === 'exclusive') return isExclusiveCar(carObj || carOrClass);
   return carOrClass === filterId;
 }
 
-function buildClassFilterBarHtml(active, items, actionName, { showNeedsService = false, needsCount = 0 } = {}) {
+function buildClassFilterBarHtml(active, items, actionName, { showNeedsService = false, needsCount = 0, exclusiveCount = 0 } = {}) {
   const req = [
     { id: 'all', label: L('Все', 'All'), count: items.length },
+    { id: 'exclusive', label: L('★ Эксклюзив', '★ Exclusive'), count: exclusiveCount },
     { id: 'economy', label: L('Эконом', 'Economy'), count: items.filter((c) => c === 'economy').length },
     { id: 'comfort', label: L('Комфорт', 'Comfort'), count: items.filter((c) => c === 'comfort').length },
     { id: 'business', label: L('Бизнес', 'Business'), count: items.filter((c) => c === 'business').length },
@@ -405,7 +542,7 @@ function buildClassFilterBarHtml(active, items, actionName, { showNeedsService =
     req.push({ id: 'needs_service', label: L('Нужно ТО', 'Needs Care'), count: needsCount });
   }
   const chips = req
-    .map((r) => `<button class="drv-filter-chip class-filter-chip ${active === r.id ? 'active' : ''} ${r.id === 'needs_service' && r.count > 0 ? 'warn' : ''}" data-action="${actionName}" data-filter="${r.id}">${r.label} (${r.count})</button>`)
+    .map((r) => `<button class="drv-filter-chip class-filter-chip ${active === r.id ? 'active' : ''} ${r.id === 'exclusive' ? 'is-exclusive-chip' : ''} ${r.id === 'needs_service' && r.count > 0 ? 'warn' : ''}" data-action="${actionName}" data-filter="${r.id}">${r.label} (${r.count})</button>`)
     .join('');
   return `<div class="class-filter-bar" role="tablist" aria-label="${L('Фильтр по классам', 'Filter by class')}">${chips}</div>`;
 }
@@ -428,6 +565,7 @@ function syncModalBodyClass() {
     rt.leaderboardOpen ||
     rt.dailyRewardsOpen ||
     rt.luckySpinOpen ||
+    rt.activeExclusiveReveal ||
     rt.pendingOfflineOffer ||
     isFineDocumentOpen()
   );
@@ -1734,15 +1872,19 @@ export function renderDailyRewardsOverlay() {
         ? `<span class="pill warn">${L('ГОТОВО!', 'READY!')}</span>`
         : `<span class="pill">${L('День', 'Day')} ${d.day}</span>`;
     return `
-      <div class="${cls}">
+      <div class="${cls}" ${d.day === 7 ? 'data-excl-day7="1"' : ''}>
         ${badge}
-        ${d.day === 7 ? previewImg('misc/cybercab_trophy.webp', 'CyberCab', 'preview-thumb--trophy') : `<div class="daily-day-icon">${d.icon}</div>`}
+        ${d.day === 7
+          ? `<div class="excl-day7-fan">${previewImg('cars/excl_aether_gtx.webp', 'Exclusive', 'preview-thumb--trophy excl-silhouette')}<span class="excl-day7-star">★</span></div>`
+          : `<div class="daily-day-icon">${d.icon}</div>`}
         <div class="daily-day-label">${escapeHtml(d.label)}</div>
-        <div class="card-sub">${escapeHtml(L(d.titleRu || d.title, d.title))}</div>
+        <div class="card-sub">${d.day === 7 ? L('Сначала новые модели', 'Unowned models first') : escapeHtml(L(d.titleRu || d.title, d.title))}</div>
       </div>
     `;
   }).join('');
 
+  const exclDays = getCyberCabDaysLeft();
+  const ownedExclCount = getExclusivePool({ includeWheelOnly: false }).filter((m) => Boolean(st.exclusiveCollection?.[m.key])).length;
   el.style.display = 'flex';
   el.innerHTML = `
     <section class="daily-rewards-card" role="dialog" aria-modal="true" aria-label="${L('Ежедневные награды за 7 дней', '7-Day Daily Rewards')}">
@@ -1754,7 +1896,7 @@ export function renderDailyRewardsOverlay() {
         <button class="icon-ctrl-btn" data-action="close-daily-rewards" aria-label="${L('Закрыть', 'Close')}">${svgIcon('close', 16)}</button>
       </div>
       <div class="daily-grid">${cardsHtml}</div>
-      <div class="cybercab-teaser">🚀 ${L(`До CyberCab осталось ${getCyberCabDaysLeft()} дн.`, `${getCyberCabDaysLeft()} days left to CyberCab`)}</div>
+      <div class="cybercab-teaser">★ ${L(`До случайного Эксклюзива: ${exclDays} дн. · Коллекция ${ownedExclCount}/5`, `${exclDays}d to Random Exclusive · Collection ${ownedExclCount}/5`)}</div>
       ${
         dr.canClaim
           ? `<div class="btn-row">
@@ -1799,9 +1941,12 @@ function buildLuckyWheelSvg(slices) {
       ? `<text x="0" y="9" text-anchor="middle" fill="#0f172a" font-family="Fredoka,Rubik,sans-serif" font-weight="800" font-size="${fontSize}">${escapeHtml(parts[0])}</text>
          <text x="0" y="19" text-anchor="middle" fill="#0f172a" font-family="Fredoka,Rubik,sans-serif" font-weight="800" font-size="${fontSize}">${escapeHtml(parts[1])}</text>`
       : `<text x="0" y="14" text-anchor="middle" fill="#0f172a" font-family="Fredoka,Rubik,sans-serif" font-weight="800" font-size="${fontSize}">${escapeHtml(parts[0])}</text>`;
+    const fillAttr = s.isExclusive ? 'url(#wheelExclGrad)' : s.isJackpot ? 'url(#wheelJackpotGrad)' : s.color;
+    const strokeAttr = s.isExclusive ? '#fde68a' : s.isJackpot ? '#fef08a' : '#0f172a';
+    const strokeW = s.isExclusive || s.isJackpot ? '3' : '2';
     return `
       <g>
-        <path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${s.color}" stroke="#0f172a" stroke-width="2" />
+        <path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${fillAttr}" stroke="${strokeAttr}" stroke-width="${strokeW}" />
         <g transform="translate(${cx},${cy}) rotate(${midDeg}) translate(0,-108)">
           <text x="0" y="-6" text-anchor="middle" font-size="20">${s.icon}</text>
           ${textHtml}
@@ -1809,7 +1954,17 @@ function buildLuckyWheelSvg(slices) {
       </g>
     `;
   }).join('');
-  return `<svg viewBox="0 0 300 300" width="100%" height="100%" aria-hidden="true">${paths}</svg>`;
+  return `<svg viewBox="0 0 300 300" width="100%" height="100%" aria-hidden="true">
+    <defs>
+      <linearGradient id="wheelExclGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#a855f7"/><stop offset="50%" stop-color="#ec4899"/><stop offset="100%" stop-color="#fbbf24"/>
+      </linearGradient>
+      <linearGradient id="wheelJackpotGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f59e0b"/><stop offset="50%" stop-color="#fde047"/><stop offset="100%" stop-color="#fb923c"/>
+      </linearGradient>
+    </defs>
+    ${paths}
+  </svg>`;
 }
 
 export function renderLuckySpinOverlay() {
@@ -1852,9 +2007,17 @@ export function renderLuckySpinOverlay() {
       <div id="lucky-spin-result-box" class="card-sub" style="min-height:22px;font-weight:700;color:#fde68a;">
         ${luckySpinResultInfo ? `${escapeHtml(luckySpinResultInfo)}` : L('Крутите колесо: деньги, 2× доход, Зелёная волна и бесплатные апгрейды!', 'Spin to win Cash, 2× Surge, Green Wave, or Free Upgrades!')}
       </div>
+      <div class="wheel-pity-box">
+        <div class="wheel-pity-head">
+          <span>★ ${L('Гарант Эксклюзива', 'Exclusive Pity')}: <b>${ls.exclusivePity}/${ls.pityLimit}</b></span>
+          <span class="pill" style="font-size:10px;">${L('Экскл.', 'Excl.')} ~${ls.exclusiveChancePct}% · ${L('Джекпот', 'Jackpot')} ~${ls.jackpotChancePct}%</span>
+        </div>
+        <div class="stat-bar-track" style="height:6px;"><div class="stat-bar-fill is-excl-fill" style="width:${Math.min(100, Math.round((ls.exclusivePity / Math.max(1, ls.pityLimit)) * 100))}%"></div></div>
+      </div>
       <div style="display:flex;align-items:center;gap:8px;justify-content:center;">
-        ${previewImg('events/cash_van.webp', L('Денежный приз', 'Cash Prize'), 'preview-thumb--event')}
-        ${previewImg('misc/cybercab_trophy.webp', 'CyberCab', 'preview-thumb--event')}
+        ${previewImg('events/cash_van.webp', L('Джекпот', 'Jackpot'), 'preview-thumb--event')}
+        ${previewImg('cars/excl_aether_gtx.webp', L('Эксклюзив', 'Exclusive'), 'preview-thumb--event')}
+        ${previewImg('cars/biz_roulette_gt.webp', L('Трофей колеса', 'Wheel Trophy'), 'preview-thumb--event')}
       </div>
       <div class="btn-row" style="width:100%;">
         <button class="btn amber" style="flex:1" data-action="spin-lucky-free" ${ls.canFreeSpin && !isSpinning ? '' : 'disabled'}>
@@ -1881,7 +2044,7 @@ export function showMidnightToastBanner(report) {
       <strong style="font-family:Fredoka,Rubik,sans-serif;color:#fde68a;">🌙 ${L(`День #${dayNum} завершён!`, `Day #${dayNum} Wrapped!`)}</strong>
       <div class="card-sub">${report.pnl?.ordersCompleted || 0} ${L('рейс.', 'rides')} · ${L('Итог', 'Net')} ${sign}${formatRubles(profit)}</div>
     </div>
-    <button class="eco-close-btn" data-action="close-daily-toast" aria-label="Close">×</button>
+    <button class="eco-close-btn" data-action="close-daily-toast" aria-label="${L('Закрыть', 'Close')}">×</button>
   `;
   dailyToastTimerId = setTimeout(() => {
     el.style.display = 'none';
@@ -2124,7 +2287,7 @@ export function renderDaySummaryOverlay() {
           <div class="pnl-list">
             <div class="pnl-item"><span>${L('Выручка с рейсов', 'Taxi Trips')} (${p.ordersCompleted} ${L('вып.', 'ok')} / ${p.ordersBroken} ${L('пол.', 'fail')})</span><b style="color:#6ee7b7">+${formatRubles(p.revenue)}</b></div>
             <div class="pnl-item"><span>${L('Чаевые водителям', 'Driver Tips')}</span><b style="color:#6ee7b7">+${formatRubles(p.tips)}</b></div>
-            <div class="pnl-item"><span>${L('Придорожный бизнес (АЗС / Drive-Thru)', 'Roadside Business')} (${report.roadsideClientsToday})</span><b style="color:#6ee7b7">+${formatRubles(p.roadsideIncome)}</b></div>
+            <div class="pnl-item"><span>${L('Придорожный бизнес (АЗС / Автокафе)', 'Roadside Business')} (${report.roadsideClientsToday})</span><b style="color:#6ee7b7">+${formatRubles(p.roadsideIncome)}</b></div>
             <div class="pnl-item"><span>${L('Сеть филиалов', 'Regional Branches')}</span><b style="color:#6ee7b7">+${formatRubles(p.branchIncome)}</b></div>
             <div class="pnl-item"><span>${L('Контракты, банк и бонусы', 'Contracts, Bank & Bonuses')}</span><b style="color:#6ee7b7">+${formatRubles(p.bonuses)}</b></div>
             <div class="pnl-item total"><span>${L('ИТОГО ДОХОДОВ', 'TOTAL INCOME')}</span><b style="color:#6ee7b7">+${formatRubles(p.totalIncome)}</b></div>
@@ -2142,7 +2305,7 @@ export function renderDaySummaryOverlay() {
             <div class="pnl-item"><span>${L('Штрафы ГИБДД', 'Traffic Fines')}</span><b style="color:#fca5a5">−${formatRubles(p.fines)}</b></div>
             <div class="pnl-item"><span>${L('Пени по просрочке штрафов', 'Late Fine Penalties')}</span><b style="color:#fca5a5">−${formatRubles(p.finePenalties)}</b></div>
             ${(p.loanRepayments || 0) > 0 ? `<div class="pnl-item"><span>${L('Выплаты по автокредиту', 'Auto Loan Repayments')}</span><b style="color:#fcd34d">−${formatRubles(p.loanRepayments)}</b></div>` : ''}
-            <div class="pnl-item"><span>${L('Стройка, земля и покупка авто (CapEx)', 'Construction, Land & Cars (CapEx)')}</span><b style="color:#fcd34d">−${formatRubles(p.capexExpenses)}</b></div>
+            <div class="pnl-item"><span>${L('Стройка, земля и покупка авто (капзатраты)', 'Construction, Land & Cars (CapEx)')}</span><b style="color:#fcd34d">−${formatRubles(p.capexExpenses)}</b></div>
             <div class="pnl-item total"><span>${L('ЧИСТЫЙ ПОТОК ДНЯ', 'NET CASHFLOW')}</span><b style="color:${p.netCashflow >= 0 ? '#6ee7b7' : '#fca5a5'}">${formatRubles(p.netCashflow)}</b></div>
           </div>
         </div>
@@ -2162,7 +2325,11 @@ export function renderDaySummaryOverlay() {
           <span>${L('Баланс на утро:', 'Morning Cash:')} <b>${formatRubles(report.balanceAfter)}</b></span>
           <span>${L('Рейтинг:', 'Rating:')} <b>★ ${report.parkRating.toFixed(2)}</b></span>
           <span>${L('Капитализация:', 'Valuation:')} <b>${formatRubles(report.valuation)}</b></span>
-          <span class="cybercab-teaser-inline">🚀 ${L(`До CyberCab осталось ${getCyberCabDaysLeft()} дн.`, `${getCyberCabDaysLeft()} days left to CyberCab`)}</span>
+          <span class="cybercab-teaser-inline">★ ${L(`До Эксклюзива: ${getCyberCabDaysLeft()} дн.`, `${getCyberCabDaysLeft()}d to Exclusive`)}</span>
+          ${(() => {
+            const topExcl = getState().cars.find((c) => isExclusiveCar(c));
+            return topExcl ? `<span class="pill is-exclusive-pill" ${exclStyleAttr(topExcl)}>★ ${escapeHtml(getCarDisplayName(topExcl))} ★${getExclusiveStars(topExcl)}</span>` : '';
+          })()}
           ${(report.unlockNotices || []).map((n) => `<span class="pill good">🔓 ${escapeHtml(L(n.ru, n.en))}</span>`).join('')}
         </div>
         <div class="btn-row">
@@ -2383,11 +2550,13 @@ export function renderHudAll() {
     const dailyCanClaim = Boolean(state.pendingLoginReward);
     const spinStatus = getLuckySpinStatus();
     const showBonusInline = bonusUnlocked && !state.runtime.activeModal && !state.runtime.guidedTutorial?.active;
+    const exclDaysLeft = getCyberCabDaysLeft();
+    const dailyBtnTitle = L(`Ежедневные награды · До Эксклюзива: ${exclDaysLeft} дн.`, `Daily Rewards · ${exclDaysLeft}d to Exclusive`);
     const bonusInlineHtml = showBonusInline ? `
       <div class="bonus-rail-inline" aria-label="${L('Бонусы', 'Bonuses')}">
-        <button class="bonus-fab bonus-fab--compact bonus-fab--daily ${dailyCanClaim ? 'is-ready' : ''}" data-action="open-daily-rewards" title="${L('Ежедневные награды', 'Daily Rewards')}" aria-label="${L('Ежедневные награды', 'Daily Rewards')}">
+        <button class="bonus-fab bonus-fab--compact bonus-fab--daily ${dailyCanClaim ? 'is-ready' : ''}" data-action="open-daily-rewards" title="${escapeHtml(dailyBtnTitle)}" aria-label="${escapeHtml(dailyBtnTitle)}">
           <span class="bonus-fab-art" aria-hidden="true">${bonusGiftSvg()}</span>
-          ${dailyCanClaim ? '<span class="bonus-fab-badge" aria-hidden="true">!</span>' : ''}
+          ${dailyCanClaim ? '<span class="bonus-fab-badge" aria-hidden="true">!</span>' : `<span class="bonus-fab-badge" style="background:#a855f7;color:#fff;font-size:9px;" aria-hidden="true">${exclDaysLeft}${L('д', 'd')}</span>`}
         </button>
         <button class="bonus-fab bonus-fab--compact bonus-fab--spin ${spinStatus.canFreeSpin ? 'is-ready' : ''}" data-action="open-lucky-spin" title="${L('Колесо удачи', 'Lucky Spin')}" aria-label="${L('Колесо удачи', 'Lucky Spin')}">
           <span class="bonus-fab-art" aria-hidden="true">${bonusWheelSvg()}</span>
@@ -2405,7 +2574,9 @@ export function renderHudAll() {
       const ordRows = topOrders.length
         ? topOrders.map(({ ord, check }) => {
             const cls = getOrderClassConfig(ord.orderClass);
-            const clsKey = ORDER_CLASS_PREVIEW_IDS.has(ord.orderClass) ? ord.orderClass : 'economy';
+            const isExclOrd = ord.orderClass === 'exclusive';
+            const exclTakesLower = !isExclOrd && check.ok && isExclusiveCar(check.crew?.car);
+            const clsKey = isExclOrd ? 'business' : (ORDER_CLASS_PREVIEW_IDS.has(ord.orderClass) ? ord.orderClass : 'economy');
             const isManualBonus = Boolean(check.ok && check.crew?.driver?.isPlayer);
             const payout = Math.round(ord.fare * revMult * (isManualBonus ? 1.5 : 1.0));
             const actionBtn = check.ok
@@ -2414,15 +2585,15 @@ export function renderHudAll() {
                 </button>`
               : buildOrderQuickFixBtnHtml(check, ord);
             return `
-              <div class="radio-order-item ${ord.isFlash ? 'flash-order-card' : ''}">
+              <div class="radio-order-item ${isExclOrd ? 'is-exclusive-card' : (ord.isFlash ? 'flash-order-card' : '')}" ${isExclOrd ? exclStyleAttr(null) : ''}>
                 <div class="card-top" style="align-items:center;gap:8px;">
-                  ${previewImg(`misc/class_${clsKey}.webp`, L(cls.ru, cls.en), 'preview-thumb--order')}
+                  ${isExclOrd ? previewImg('cars/excl_sovereign_v12.webp', L(cls.ru, cls.en), 'preview-thumb--order') : previewImg(`misc/class_${clsKey}.webp`, L(cls.ru, cls.en), 'preview-thumb--order')}
                   <div style="flex:1;min-width:0;">
                     <div class="card-top">
-                      <span class="pill ${ord.orderClass}">${ord.isFlash ? '⚡ ' : ord.isBaitHigherClass ? '×2 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+                      <span class="pill ${isExclOrd ? 'is-exclusive-pill' : ord.orderClass}">${ord.isFlash ? '⚡ ' : ord.isBaitHigherClass ? '×2 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
                       <span class="radio-fare">+${formatRubles(payout)}</span>
                     </div>
-                    <div class="radio-route"><span>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')}</span></div>
+                    <div class="radio-route"><span>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')}${exclTakesLower ? ` · +30% ${L('чай', 'tips')}` : ''}</span></div>
                   </div>
                 </div>
                 ${actionBtn}
@@ -3172,24 +3343,30 @@ function buildCarInspectorView() {
     ? `<button class="btn ad-hero-cta full" data-action="ad-instant-repair" data-car-id="${car.id}">${svgIcon('video', 14)} <span>${L('Пропустить СТО (Видео)', 'Skip Workshop (Ad)')}</span></button>`
     : '';
   const bonusBadge = getCarClassBonusBadge(car.class);
+  const carIsExcl = isExclusiveCar(car);
+  const carStars = carIsExcl ? getExclusiveStars(car) : 0;
+  const sellBtnHtml = carIsExcl
+    ? `<button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car-confirm" data-car-id="${car.id}">🔒 ${L('Продать', 'Sell')}</button>`
+    : `<button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>`;
 
   return {
     icon: 'taxi',
-    title: getCarDisplayName(car),
+    title: `${carIsExcl ? '★ ' : ''}${getCarDisplayName(car)}`,
     tabsHtml: '',
     bodyHtml: `
       <button class="btn ghost" style="align-self:flex-start;" data-action="open-hub" data-hub="garage" data-sub="fleet">← ${L('Назад к автопарку', 'Back to Fleet')}</button>
-      <div id="drv-3d-preview-host" class="drv-preview-box" data-car-id="${escapeHtml(car.id)}"><span class="drv-preview-hint">${L('↻ Тяните', '↻ Drag')}</span></div>
-      <div class="game-card ${car.isBroken || wrongTire ? 'broken' : 'accent'}">
+      <div id="drv-3d-preview-host" class="drv-preview-box ${carIsExcl ? 'is-exclusive-box' : ''}" data-car-id="${escapeHtml(car.id)}" ${carIsExcl ? exclStyleAttr(car) : ''}><span class="drv-preview-hint">${L('↻ Тяните', '↻ Drag')}</span></div>
+      <div class="game-card ${carIsExcl ? 'is-exclusive-card' : (car.isBroken || wrongTire ? 'broken' : 'accent')}" ${carIsExcl ? exclStyleAttr(car) : ''}>
         <div class="card-top">
           <div style="min-width:0;">
             <div class="card-title-row">
-              <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
+              <span class="pill ${carIsExcl ? 'is-exclusive-pill' : car.class}">${L(cls.ru, cls.en)}${carIsExcl ? ` · ★${carStars}` : ''}</span>
               <strong>${escapeHtml(car.plate || '—')}</strong>
             </div>
             ${chipsHtml([
               { text: getCarSeatsAndBodyLabel(car) },
               bonusBadge,
+              carIsExcl ? { cls: 'amber', text: getExclusiveSourceLabel(car.obtainedSource) } : null,
               { text: `🛣️ ${formatNumber(car.mileage)} ${L('км', 'km')}` },
               { text: `🏷️ ${formatRubles(val)}` },
               heli ? { cls: 'good', text: `🛫 ${L('Площадка H', 'Helipad')}` } : { cls: wrongTire ? 'bad' : 'good', text: `🛞 ${getTireName(car.tires.type)} ${Math.round(car.tires.condition)}%` }
@@ -3215,7 +3392,7 @@ function buildCarInspectorView() {
       ${driverHtml}
       <div class="btn-row">
         <button class="btn ghost" style="flex:1" data-action="open-hub" data-hub="garage" data-sub="fleet">${svgIcon('taxi', 14)} <span>${L('Весь автопарк', 'Full Fleet')}</span></button>
-        <button class="btn danger" ${sell.ok ? '' : 'disabled'} data-action="sell-car" data-car-id="${car.id}">${L('Продать', 'Sell')}</button>
+        ${sellBtnHtml}
       </div>
     `
   };
@@ -3229,13 +3406,14 @@ function buildGarageHubView() {
 
   const gCount = getGroundCarsCount();
   const gCap = getParkingCapacity();
+  const exExtra = getExtraExclusiveCarsCount();
   const hCap = getHelipadCapacity();
   const hCount = getHeliCarsCount();
 
   const tabsHtml = `
     <div class="console-tabs">
       <button class="subtab-btn ${sub === 'fleet' ? 'active' : ''}" data-action="hub-subtab" data-hub="garage" data-sub="fleet">
-        ${svgIcon('taxi', 14)} <span>${L('Авто', 'Fleet')} (${gCount}/${gCap}${hCap > 0 ? ` · 🚁 ${hCount}/${hCap}` : ''})</span>
+        ${svgIcon('taxi', 14)} <span>${L('Авто', 'Fleet')} (${gCount}/${gCap}${exExtra > 0 ? ` +★${exExtra}` : ''}${hCap > 0 ? ` · 🚁 ${hCount}/${hCap}` : ''})</span>
       </button>
       <button class="subtab-btn ${sub === 'zones' ? 'active' : ''}" data-action="hub-subtab" data-hub="garage" data-sub="zones">
         ${svgIcon('land', 14)} <span>${L('Участки', 'Lots')}</span>
@@ -3269,13 +3447,16 @@ function buildGarageHubView() {
       : '';
 
     const needsServiceCount = state.cars.filter((c) => carMatchesClassFilter(c.class, 'needs_service', c)).length;
+    const fleetExclCount = state.cars.filter((c) => isExclusiveCar(c)).length;
     const fleetFilterBarHtml = buildClassFilterBarHtml(
       fleetClassFilter,
       state.cars.map((c) => c.class),
       'fleet-class-filter',
-      { showNeedsService: true, needsCount: needsServiceCount }
+      { showNeedsService: true, needsCount: needsServiceCount, exclusiveCount: fleetExclCount }
     );
-    const filteredCars = state.cars.filter((c) => carMatchesClassFilter(c.class, fleetClassFilter, c));
+    const filteredCars = state.cars
+      .filter((c) => carMatchesClassFilter(c.class, fleetClassFilter, c))
+      .sort((a, b) => Number(isExclusiveCar(b)) - Number(isExclusiveCar(a)));
     const cards = filteredCars.length
       ? filteredCars
           .map((car) => {
@@ -3283,6 +3464,8 @@ function buildGarageHubView() {
             const drv = getDriverAssignedToCar(car.id, true);
             const ev = isElectricCar(car);
             const heli = isHelicopter(car);
+            const carIsExcl = isExclusiveCar(car);
+            const carStars = carIsExcl ? getExclusiveStars(car) : 0;
             const wrongTire = !heli && car.tires?.type !== reqTire;
             const needsCare = Boolean(car.isBroken || wrongTire || car.fuel < 45 || car.cleanliness < 62 || car.condition < 64);
             const statusText = car.isBroken
@@ -3297,13 +3480,13 @@ function buildGarageHubView() {
             const statusCls = car.isBroken ? 'bad' : car.status === 'on_trip' ? 'comfort' : (car.status === 'in_service' || car.status === 'in_repair' || car.status === 'awaiting_manual') ? 'warn' : 'good';
             const minPct = Math.min(Math.round(car.fuel), Math.round(car.cleanliness), Math.round(car.condition));
             return `
-              <button class="car-row-card ${car.isBroken || wrongTire ? 'is-broken' : ''}" data-action="inspect-car" data-car-id="${car.id}">
+              <button class="car-row-card ${carIsExcl ? 'is-exclusive-card' : (car.isBroken || wrongTire ? 'is-broken' : '')}" ${carIsExcl ? exclStyleAttr(car) : ''} data-action="inspect-car" data-car-id="${car.id}">
                 <div class="car-compact-head">
                   ${previewImg(getCarPreviewPath(car), getCarDisplayName(car), 'preview-thumb--car-compact')}
                   <div class="car-compact-meta">
                     <div class="car-row-top">
                       <div class="card-title-row" style="min-width:0;">
-                        <span class="pill ${car.class}">${L(cls.ru, cls.en)}</span>
+                        <span class="pill ${carIsExcl ? 'is-exclusive-pill' : car.class}">${carIsExcl ? `★${carStars} ${L('Эксклюзив', 'Exclusive')}` : L(cls.ru, cls.en)}</span>
                         <span class="car-compact-name">${escapeHtml(getCarDisplayName(car))}</span>
                       </div>
                       <span class="pill ${statusCls}" style="flex-shrink:0;">${statusText} ›</span>
@@ -3529,11 +3712,54 @@ function buildGarageHubView() {
     `
     : '';
 
+  const marketRegularCatalog = CONFIG.CARS.CATALOG.filter((item) => !item.shopHidden);
+  const marketExclusiveCatalog = getExclusivePool({ includeWheelOnly: true });
+  const ownedExclMainCount = getExclusivePool({ includeWheelOnly: false }).filter((m) => Boolean(state.exclusiveCollection?.[m.key])).length;
   const marketAllClasses = [
     ...state.usedCarMarket.offers.map((o) => o.class),
-    ...CONFIG.CARS.CATALOG.map((item) => item.carClass)
+    ...marketRegularCatalog.map((item) => item.carClass)
   ];
-  const marketFilterBarHtml = buildClassFilterBarHtml(marketClassFilter, marketAllClasses, 'market-class-filter');
+  const marketFilterBarHtml = buildClassFilterBarHtml(marketClassFilter, marketAllClasses, 'market-class-filter', { exclusiveCount: marketExclusiveCatalog.length });
+  const exclCollectionHtml = (marketClassFilter === 'all' || marketClassFilter === 'exclusive')
+    ? `
+      <div class="excl-section-head">
+        <strong>★ ${L(`Коллекция Эксклюзивов (${ownedExclMainCount}/5)`, `Exclusive Collection (${ownedExclMainCount}/5)`)}</strong>
+        <span class="pill is-exclusive-pill">${L('Не продаются', 'Not for sale')}</span>
+      </div>
+      <div class="excl-collection-grid">
+        ${marketExclusiveCatalog.map((tpl) => {
+          const entry = state.exclusiveCollection?.[tpl.key];
+          const ownedCar = state.cars.find((c) => c.modelKey === tpl.key) || null;
+          const isOwned = Boolean(entry || ownedCar);
+          const stars = isOwned ? getExclusiveStars(tpl.key) : 0;
+          return `
+            <div class="game-card excl-col-card ${isOwned ? 'is-exclusive-card' : 'is-locked'}" ${exclStyleAttr(tpl)}>
+              <div class="excl-col-top">
+                <span class="pill ${isOwned ? 'is-exclusive-pill' : ''}">${tpl.wheelOnly ? L('🎡 Колесо', '🎡 Wheel Only') : `★ ${L('Эксклюзив', 'Exclusive')}`}</span>
+                ${isOwned ? `<span class="excl-stars-sm">${'★'.repeat(stars)}${'☆'.repeat(Math.max(0, 3 - stars))}</span>` : '<span class="excl-stars-sm">?</span>'}
+              </div>
+              <div class="excl-col-img">
+                ${previewImg(`cars/${tpl.key}.webp`, isOwned ? L(tpl.ru, tpl.en) : '?', isOwned ? 'preview-thumb--car-compact' : 'preview-thumb--car-compact excl-silhouette')}
+              </div>
+              <div class="excl-col-name">${isOwned ? escapeHtml(L(tpl.ru, tpl.en)) : escapeHtml(L(tpl.ru, tpl.en))}</div>
+              ${chipsHtml(getExclusiveModelStatChips(tpl, stars || 1))}
+              <div class="card-bottom-actions">
+                ${isOwned && ownedCar
+                  ? `<button class="btn amber full" data-action="inspect-car" data-car-id="${ownedCar.id}">${L('К машине ›', 'Open Car ›')}</button>`
+                  : tpl.wheelOnly
+                    ? `<button class="btn excl-nav-btn full" data-action="open-lucky-spin">🎡 ${L('К Колесу удачи', 'Go to Lucky Wheel')}</button>`
+                    : `<div class="btn-row" style="width:100%;">
+                         <button class="btn excl-nav-btn" style="flex:1" data-action="open-lucky-spin">🎡 ${L('Колесо', 'Wheel')}</button>
+                         <button class="btn ghost" style="flex:1" data-action="open-daily-rewards">🎁 ${L('День 7', 'Day 7')}</button>
+                       </div>`
+                }
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `
+    : '';
   const filteredUsed = state.usedCarMarket.offers.filter((o) => carMatchesClassFilter(o.class, marketClassFilter));
   const usedCards = filteredUsed.length
     ? filteredUsed
@@ -3576,7 +3802,7 @@ function buildGarageHubView() {
         .join('')
     : `<div class="game-card"><div class="card-sub">${L('Нет предложений этого класса на вторичном рынке.', 'No used listings in this class.')}</div></div>`;
 
-  const filteredNew = CONFIG.CARS.CATALOG.filter((item) => carMatchesClassFilter(item.carClass, marketClassFilter));
+  const filteredNew = marketRegularCatalog.filter((item) => carMatchesClassFilter(item.carClass, marketClassFilter));
   const newCards = filteredNew.length
     ? filteredNew.map((item) => {
         const check = canBuyNewCar(item.key);
@@ -3618,11 +3844,14 @@ function buildGarageHubView() {
     tabsHtml,
     bodyHtml: `
       ${marketFilterBarHtml}
-      ${loanPromoHtml}
-      <strong>🚕 ${L('С пробегом', 'Used Market')}</strong>
-      <div class="cards-stack">${usedCards}</div>
-      <strong>✨ ${L('Новые авто и EV', 'New Cars & EVs')}</strong>
-      <div class="cards-stack">${newCards}</div>
+      ${exclCollectionHtml}
+      ${marketClassFilter !== 'exclusive' ? `
+        ${loanPromoHtml}
+        <strong>🚕 ${L('С пробегом', 'Used Market')}</strong>
+        <div class="cards-stack">${usedCards}</div>
+        <strong>✨ ${L('Новые авто и EV', 'New Cars & EVs')}</strong>
+        <div class="cards-stack">${newCards}</div>
+      ` : ''}
     `
   };
 }
@@ -3645,7 +3874,7 @@ function buildSupplyHubView() {
   if (sub === 'warehouse') {
     const activeTier = state.plotOps?.selectedSupplierTier || 'standard';
     const tierBtns = Object.values(CONFIG.WAREHOUSE.SUPPLIER_TIERS)
-      .map((t) => `<button class="btn ${activeTier === t.id ? 'amber' : 'ghost'}" style="flex:1" data-action="set-supplier-tier" data-tier="${t.id}">${escapeHtml(t.en)}</button>`)
+      .map((t) => `<button class="btn ${activeTier === t.id ? 'amber' : 'ghost'}" style="flex:1" data-action="set-supplier-tier" data-tier="${t.id}">${escapeHtml(L(t.ru, t.en))}</button>`)
       .join('');
     const tierInfo = getSupplierTierConfig(activeTier);
     const restockAll = previewRestockAllCost();
@@ -3870,6 +4099,7 @@ function buildStaffHubView() {
             <div class="card-sub" style="font-weight:700;">${L('Без машины', 'No Car Assigned')}</div>
             <button class="btn amber" data-action="focus-drv-car-select">${L('Назначить', 'Assign')}</button>
           </div>`;
+      const assignedExcl = assignedCarObj && isExclusiveCar(assignedCarObj);
       return {
         icon: 'users',
         title: detailDrv.name,
@@ -3877,7 +4107,7 @@ function buildStaffHubView() {
         bodyHtml: `
           <button class="btn ghost" style="align-self:flex-start;" data-action="close-driver-detail">← ${L('Назад к списку', 'Back to Drivers')}</button>
           ${previewContent}
-          ${assignedCarObj ? `<button class="btn ghost full" data-action="inspect-car" data-car-id="${escapeHtml(assignedCarObj.id)}">${svgIcon('taxi', 14)} <span>${L('Открыть машину:', 'Open Car:')} ${escapeHtml(getCarDisplayName(assignedCarObj))} ›</span></button>` : ''}
+          ${assignedCarObj ? `<button class="btn ${assignedExcl ? 'is-exclusive-btn' : 'ghost'} full" ${assignedExcl ? exclStyleAttr(assignedCarObj) : ''} data-action="inspect-car" data-car-id="${escapeHtml(assignedCarObj.id)}">${svgIcon('taxi', 14)} <span>${assignedExcl ? '★ ' : ''}${L('Открыть машину:', 'Open Car:')} ${escapeHtml(getCarDisplayName(assignedCarObj))} ›</span></button>` : ''}
           <div class="game-card ${suspended || badDrv ? 'broken' : 'accent'}">
             <div class="card-top">
               <div class="card-title-row">
@@ -3929,8 +4159,9 @@ function buildStaffHubView() {
         const drvRating = Number(d.rating || 3.8);
         const badDrv = isRiskFn(d);
         const online = d.status === 'working' && !isDriverOnActiveBreak(d) && !isDriverSuspendedByFines(d.id);
+        const drvExcl = assignedCar && isExclusiveCar(assignedCar);
         return `
-          <button class="drv-row-card ${badDrv ? 'is-risk' : ''}" data-action="open-driver-detail" data-driver-id="${d.id}">
+          <button class="drv-row-card ${drvExcl ? 'is-exclusive-drv' : ''} ${badDrv ? 'is-risk' : ''}" ${drvExcl ? exclStyleAttr(assignedCar) : ''} data-action="open-driver-detail" data-driver-id="${d.id}">
             <div class="drv-row-top">
               <span class="drv-row-name">
                 <span class="drv-status-dot ${online ? 'online' : ''}"></span>
@@ -3940,7 +4171,7 @@ function buildStaffHubView() {
               ${badDrv ? `<span class="pill bad" style="font-size:10.5px;">⚠ ${L('Риск', 'Risk')}</span>` : `<span style="font-size:12px;font-weight:800;color:#fbbf24;">${formatRubles(d.salaryPerHour)}/${L('ч', 'h')}</span>`}
             </div>
             <div class="drv-row-meta">
-              <span>${escapeHtml(shortCar)} · ${d.skill}★</span>
+              <span>${drvExcl ? `<span class="excl-drv-chip" ${exclStyleAttr(assignedCar)}>★ ${escapeHtml(shortCar)}</span>` : escapeHtml(shortCar)} · ${d.skill}★</span>
               <span>${d.currentStamina.toFixed(1)}/${d.staminaMax}${L('ч', 'h')}</span>
             </div>
             <div class="stat-bar-track" style="height:4px;"><div class="stat-bar-fill ${stamPct > 25 ? 'good' : 'bad'}" style="width:${stamPct}%"></div></div>
@@ -4450,7 +4681,7 @@ function buildEmpireHubView() {
     : authSupported
       ? L('Войдите в аккаунт площадки для облачных сохранений.', 'Sign in with your platform account to sync cloud saves.')
       : onPlaygama
-        ? L('Сохранения синхронизированы через Playgama Cloud.', 'Progress syncs automatically via Playgama Cloud.')
+        ? L('Сохранения синхронизированы через облако Playgama.', 'Progress syncs automatically via Playgama Cloud.')
         : L('Прогресс сохраняется автоматически.', 'Progress is saved automatically.');
 
   return {
@@ -4525,7 +4756,7 @@ function buildOrdersHubView() {
             <span class="price-tag">+${formatRubles(Math.round(t.order.fare * mult))}</span>
           </div>
           <div class="card-sub">${escapeHtml(getCarDisplayName(car))} · ${escapeHtml(t.driverSnapshot.name)}</div>
-          ${barHtml(pct, 'good', `${formatDecimal(t.order.distanceKm, 1)} km`, `${pct}%`)}
+          ${barHtml(pct, 'good', `${formatDecimal(t.order.distanceKm, 1)} ${L('км', 'km')}`, `${pct}%`)}
         </div>
       `;
     })
@@ -4536,16 +4767,18 @@ function buildOrdersHubView() {
     .sort((a, b) => Number(Boolean(b.ord.isFlash)) - Number(Boolean(a.ord.isFlash)) || Number(b.check.ok) - Number(a.check.ok))
     .map(({ ord, check }) => {
       const cls = getOrderClassConfig(ord.orderClass);
-      const clsKey = ORDER_CLASS_PREVIEW_IDS.has(ord.orderClass) ? ord.orderClass : 'economy';
+      const clsKey = ord.orderClass === 'exclusive' ? 'business' : (ORDER_CLASS_PREVIEW_IDS.has(ord.orderClass) ? ord.orderClass : 'economy');
+      const isExclOrd = ord.orderClass === 'exclusive';
+      const exclTakesLower = !isExclOrd && check.ok && isExclusiveCar(check.crew?.car);
       const isManualBonus = Boolean(check.ok && check.crew?.driver?.isPlayer);
       const dispFare = Math.round(ord.fare * mult * (isManualBonus ? 1.5 : 1.0));
       const flashRem = ord.isFlash ? Math.max(0, Math.ceil(ord.ttlSec || 0)) : 0;
       return `
-        <div class="game-card ${ord.isFlash ? 'flash-order-card' : ''}">
+        <div class="game-card ${isExclOrd ? 'is-exclusive-card' : (ord.isFlash ? 'flash-order-card' : '')}" ${isExclOrd ? exclStyleAttr(null) : ''}>
           <div class="card-top" style="align-items:center;gap:8px;">
-            ${previewImg(`misc/class_${clsKey}.webp`, L(cls.ru, cls.en), 'preview-thumb--order')}
+            ${isExclOrd ? previewImg('cars/excl_sovereign_v12.webp', L(cls.ru, cls.en), 'preview-thumb--order') : previewImg(`misc/class_${clsKey}.webp`, L(cls.ru, cls.en), 'preview-thumb--order')}
             <div style="flex:1;min-width:0;">
-              <span class="pill ${ord.orderClass}">${ord.isFlash ? `<span class="flash-badge">⚡ 2.2× FLASH · ${flashRem}${L('с', 's')}</span> ` : ''}${ord.isHeli ? '🚁 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>
+              <span class="pill ${isExclOrd ? 'is-exclusive-pill' : ord.orderClass}">${ord.isFlash ? `<span class="flash-badge">⚡ 2.2× FLASH · ${flashRem}${L('с', 's')}</span> ` : ''}${ord.isHeli ? '🚁 ' : ''}${L(cls.ru, cls.en)}${ord.isVip ? ' · VIP' : ''}</span>${exclTakesLower ? ` <span class="pill is-exclusive-pill" style="font-size:10px;">+30% ${L('чай', 'tips')}</span>` : ''}
               <div><strong>${formatOrderRoute(ord)} · ${formatDecimal(ord.distanceKm, 1)} ${L('км', 'km')} (~${Math.round(estimateOrderDurationSec(ord.distanceKm, 1.14, Boolean(ord.isHeli)))}${L('с', 's')})</strong></div>
             </div>
             <span class="price-tag">+${formatRubles(dispFare)}${isManualBonus ? ' ×1.5' : ''}</span>
@@ -4771,7 +5004,7 @@ export function renderSideConsole() {
   if (((hubId === 'staff' && runtime.modalSubTab.staff === 'drivers') || hubId === 'car') && previewHost) {
     const pCarId = previewHost.getAttribute('data-car-id');
     const pCar = getState().cars.find((c) => c.id === pCarId) || null;
-    if (pCar) mountDriverCarPreview(previewHost, pCar);
+    if (pCar) mountDriverCarPreview(previewHost, pCar, { exclusiveAccent: isExclusiveCar(pCar) ? getExclusiveTheme(pCar).a : null });
     else unmountDriverCarPreview();
   } else {
     unmountDriverCarPreview();
@@ -5545,11 +5778,11 @@ function setupUiEvents() {
         break;
       }
       case 'pay-all-fines': {
-        const res = payAllFinesInstant();
-        if (!res.ok && res.reason) showToast(res.reason, 'warn');
-        else showToast(L(`✅ Оплачено штрафов: ${res.paidCount}!`, `✅ Paid ${res.paidCount} citations!`), 'good');
-        consoleDirty = true;
-        renderHudAll();
+        if ((getState().fines || []).length === 0) {
+          showToast(L('Нет неоплаченных штрафов', 'No open traffic tickets'), 'warn');
+          break;
+        }
+        openPayAllFinesModal();
         break;
       }
       case 'tutorial-nitro': {
@@ -5641,6 +5874,38 @@ function setupUiEvents() {
         const res = sellCar(el.getAttribute('data-car-id'));
         if (!res.ok) showToast(res.reason, 'warn');
         consoleDirty = true;
+        break;
+      }
+      case 'sell-car-confirm': {
+        const cId = el.getAttribute('data-car-id');
+        if (el.getAttribute('data-armed') !== '1') {
+          el.setAttribute('data-armed', '1');
+          el.textContent = L('Точно продать? (Нельзя купить!)', 'Sure? Cannot buy back!');
+          setTimeout(() => {
+            if (el.isConnected) {
+              el.removeAttribute('data-armed');
+              el.textContent = `🔒 ${L('Продать', 'Sell')}`;
+            }
+          }, 4500);
+          break;
+        }
+        const res = sellCar(cId, { confirmExclusive: true });
+        if (!res.ok) showToast(res.reason, 'warn');
+        consoleDirty = true;
+        break;
+      }
+      case 'excl-reveal-close': {
+        playSfx('click');
+        closeExclusiveRevealOverlay({ focusCity: false });
+        consoleDirty = true;
+        hudDirty = true;
+        break;
+      }
+      case 'excl-reveal-show-city': {
+        playSfx('click');
+        closeExclusiveRevealOverlay({ focusCity: true });
+        consoleDirty = true;
+        hudDirty = true;
         break;
       }
       case 'accept-order': {
@@ -5808,7 +6073,7 @@ function setupUiEvents() {
         } else if (kind === 'hire_driver') {
           setActiveModal('staff');
         } else if (kind === 'pay_fines') {
-          payAllFinesInstant();
+          openPayAllFinesModal();
         } else {
           setActiveModal('garage', 'market');
         }
@@ -6573,6 +6838,16 @@ export function initUi() {
   subscribe('daily_reward_changed', () => {
     renderDailyRewardsOverlay();
     hudDirty = true;
+  });
+  subscribe('exclusive_drop_reveal', (drop) => {
+    if (!drop?.ok) return;
+    const rt = getState().runtime;
+    if (!Array.isArray(rt.exclusiveRevealQueue)) rt.exclusiveRevealQueue = [];
+    rt.exclusiveRevealQueue.push(drop);
+    showNextExclusiveReveal();
+  });
+  subscribe('exclusive_collection_changed', () => {
+    markDirty();
   });
   subscribe('day_summary_toast', (report) => {
     showMidnightToastBanner(report);

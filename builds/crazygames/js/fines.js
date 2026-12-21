@@ -26,6 +26,7 @@ import { playSfx } from './audio.js';
 
 let overlayEl = null;
 let activeFineId = null;
+let batchPayMode = false;
 let sigCtx = null;
 let sigCanvas = null;
 let isDrawing = false;
@@ -489,7 +490,7 @@ function clearSignaturePad() {
 }
 
 export function isFineDocumentOpen() {
-  return Boolean(activeFineId);
+  return Boolean(activeFineId || batchPayMode);
 }
 
 export function closeFineDocumentModal() {
@@ -498,6 +499,7 @@ export function closeFineDocumentModal() {
     sealCloseTimer = null;
   }
   activeFineId = null;
+  batchPayMode = false;
   isDrawing = false;
   lastPt = null;
   signatureLength = 0;
@@ -523,6 +525,7 @@ export function openFineDocumentModal(fineId) {
   }
 
   activeFineId = fine.id;
+  batchPayMode = false;
   signatureLength = 0;
   isDrawing = false;
   lastPt = null;
@@ -551,8 +554,8 @@ export function openFineDocumentModal(fineId) {
           <svg width="64" height="64" viewBox="0 0 64 64">
             <circle cx="32" cy="32" r="28" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="3 2"/>
             <circle cx="32" cy="32" r="22" fill="none" stroke="#1d4ed8" stroke-width="1.2"/>
-            <text x="32" y="29" text-anchor="middle" fill="#1d4ed8" font-size="8" font-weight="800">CITY</text>
-            <text x="32" y="39" text-anchor="middle" fill="#1d4ed8" font-size="7" font-weight="700">DOT</text>
+            <text x="32" y="29" text-anchor="middle" fill="#1d4ed8" font-size="8" font-weight="800">${L('ГОР.', 'CITY')}</text>
+            <text x="32" y="39" text-anchor="middle" fill="#1d4ed8" font-size="7" font-weight="700">${L('ГИБДД', 'DOT')}</text>
           </svg>
         </div>
       </div>
@@ -618,6 +621,99 @@ export function openFineDocumentModal(fineId) {
   return true;
 }
 
+export function openPayAllFinesModal() {
+  if (typeof document === 'undefined') return false;
+  if (!overlayEl) overlayEl = document.getElementById('fine-doc-overlay');
+  if (!overlayEl) return false;
+  const fines = [...(getState().fines || [])];
+  if (fines.length === 0) return false;
+  if (sealCloseTimer) {
+    clearTimeout(sealCloseTimer);
+    sealCloseTimer = null;
+  }
+  activeFineId = null;
+  batchPayMode = true;
+
+  const totalDue = getTotalUnpaidFinesAmount();
+  const totalPen = getTotalUnpaidFinePenaltiesAmount();
+  const baseSum = Math.max(0, totalDue - totalPen);
+  const canAfford = getState().money >= totalDue;
+  const overdueCnt = fines.filter((f) => isFineOverdue(f)).length;
+
+  const rowsHtml = fines.map((f) => {
+    const art = getLang() === 'en' ? (f.articleEn || f.articleRu) : (f.articleRu || f.articleEn);
+    const over = isFineOverdue(f);
+    return `
+      <div class="fine-batch-row">
+        <div class="fine-batch-main">
+          <b>${escapeHtml(f.protocolNo)}</b> · ${escapeHtml(f.driverName)} ${formatPlateBadgeHtml(f.carPlate)}
+          <div class="fine-batch-sub">${escapeHtml(art)}${over ? ` · <span style="color:#b91c1c;font-weight:700;">${L('ПРОСРОЧЕН', 'OVERDUE')}</span>` : ''}</div>
+        </div>
+        <b class="fine-batch-amt">${formatRubles(f.amount)}</b>
+      </div>
+    `;
+  }).join('');
+
+  overlayEl.style.display = 'flex';
+  overlayEl.innerHTML = `
+    <div class="fine-paper-doc" role="dialog" aria-modal="true" aria-labelledby="fine-doc-title">
+      <button class="fine-doc-close" type="button" data-fine-action="close" aria-label="${L('Закрыть реестр', 'Close batch summary')}">
+        ${svgIcon('close', 17)}
+      </button>
+
+      <div class="fine-doc-header">
+        <div>
+          <div class="fine-doc-agency">${L('ДЕПАРТАМЕНТ ТРАНСПОРТА · СВОДНЫЙ РЕЕСТР', 'DEPARTMENT OF TRANSPORTATION · BATCH RECEIPT')}</div>
+          <h3 id="fine-doc-title">${L(`ВСЕ ШТРАФЫ (${fines.length} шт.)`, `ALL CITATIONS (${fines.length})`)}</h3>
+          <div class="fine-doc-sub">${L('Краткая сводка по всем открытым постановлениям', 'Summary of all open fleet traffic citations')}</div>
+        </div>
+        <div class="fine-official-seal" aria-hidden="true">
+          <svg width="64" height="64" viewBox="0 0 64 64">
+            <circle cx="32" cy="32" r="28" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="3 2"/>
+            <circle cx="32" cy="32" r="22" fill="none" stroke="#1d4ed8" stroke-width="1.2"/>
+            <text x="32" y="29" text-anchor="middle" fill="#1d4ed8" font-size="8" font-weight="800">${L('ГОР.', 'CITY')}</text>
+            <text x="32" y="39" text-anchor="middle" fill="#1d4ed8" font-size="7" font-weight="700">${L('ГИБДД', 'DOT')}</text>
+          </svg>
+        </div>
+      </div>
+
+      ${overdueCnt > 0 ? `<div class="fine-overdue-banner">${L(`ПРОСРОЧЕНО: ${overdueCnt} из ${fines.length} — НАЧИСЛЯЮТСЯ ПЕНИ`, `OVERDUE: ${overdueCnt} of ${fines.length} — LATE FEES ACCRUING`)}</div>` : ''}
+
+      <div class="fine-batch-list">${rowsHtml}</div>
+
+      <div class="fine-amount-box">
+        <div style="width:100%">
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;margin-bottom:4px;">
+            <span>${L(`Сумма штрафов (${fines.length} шт.):`, `Base Tickets (${fines.length}):`)}</span>
+            <b>${formatRubles(baseSum)}</b>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:${totalPen > 0 ? '#b91c1c' : '#64748b'};margin-bottom:6px;">
+            <span>${L('Пени за просрочку:', 'Late Fees:')}</span>
+            <b>+${formatRubles(totalPen)}</b>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px dashed #fca5a5;padding-top:6px;">
+            <span>${L('ИТОГО К ОПЛАТЕ:', 'TOTAL DUE:')}</span>
+            <strong>${formatRubles(totalDue)}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="fine-sig-status ${canAfford ? 'ok' : 'err'}" style="margin:8px 0;">
+        ${canAfford ? L('Готово к пакетному погашению в 1 клик', 'Ready for batch 1-click settlement') : L(`Недостаточно средств (нужно ${formatRubles(totalDue)})`, `Insufficient funds (need ${formatRubles(totalDue)})`)}
+      </div>
+
+      <div class="fine-doc-actions">
+        <button type="button" class="btn ghost" data-fine-action="close">${L('Закрыть', 'Close')}</button>
+        <button type="button" class="btn emerald" data-fine-action="pay-all" ${canAfford ? '' : 'disabled'}>${svgIcon('check', 15)} <span>${L('Оплатить все — ', 'Pay All — ')}${formatRubles(totalDue)}</span></button>
+      </div>
+
+      <div class="fine-paid-stamp" aria-hidden="true">${L('ОПЛАЧЕНО', 'PAID IN FULL')}</div>
+    </div>
+  `;
+  playSfx('click');
+  return true;
+}
+
 export function initFinesOverlay() {
   if (typeof document === 'undefined') return;
   overlayEl = document.getElementById('fine-doc-overlay');
@@ -643,6 +739,16 @@ export function initFinesOverlay() {
     } else if (action === 'clear') {
       playSfx('click');
       clearSignaturePad();
+    } else if (action === 'pay-all') {
+      const res = payAllFinesInstant();
+      if (!res.ok) return;
+      const docEl = overlayEl.querySelector('.fine-paper-doc');
+      if (docEl) docEl.classList.add('paid');
+      const payBtn = overlayEl.querySelector('[data-fine-action="pay-all"]');
+      if (payBtn) payBtn.disabled = true;
+      sealCloseTimer = setTimeout(() => {
+        closeFineDocumentModal();
+      }, 720);
     } else if (action === 'pay') {
       if (!activeFineId) return;
       const res = payFineWithSignature(activeFineId, { signatureLength });

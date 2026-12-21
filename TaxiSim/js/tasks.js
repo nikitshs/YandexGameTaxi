@@ -28,7 +28,8 @@ import {
   findBestCarForInstantAdRepair,
   applyInstantAdRepair,
   tuneAllFleetInstant,
-  grantFreeCarByModelKey
+  grantFreeCarByModelKey,
+  grantExclusiveDrop
 } from './cars.js';
 import {
   getPlatformDriver,
@@ -223,6 +224,8 @@ export function resolveScaledDailyReward(entry, mult = getDevelopmentProgressMul
     label = `2× ${entry.boostMin || 10}${L('м', 'm')} + ${formatCompactUsd(cashBonus)}`;
   } else if (entry.type === 'car_plus_cash' && cashBonus > 0) {
     label = `CyberCab + ${formatCompactUsd(cashBonus)}`;
+  } else if (entry.type === 'exclusive_random') {
+    label = cashBonus > 0 ? `${L('1 из 5 ★', '1 of 5 ★')} + ${formatCompactUsd(cashBonus)}` : L('1 из 5 ★', '1 of 5 ★');
   }
   return {
     ...entry,
@@ -237,7 +240,8 @@ export function resolveScaledDailyReward(entry, mult = getDevelopmentProgressMul
 
 export function getDailyRewardsStatus() {
   const state = getState();
-  const streak = clamp(Number(state.loginStreak) || 1, 1, 7);
+  const rawStreak = Math.max(1, Number(state.loginStreak) || 1);
+  const streak = ((rawStreak - 1) % 7) + 1;
   const canClaim = Boolean(state.pendingLoginReward);
   const progMult = getDevelopmentProgressMultiplier();
   const daysCfg = (Array.isArray(CONFIG.DAILY_REWARDS) ? CONFIG.DAILY_REWARDS : []).map((entry) =>
@@ -274,7 +278,8 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
   }
 
   // Recompute progression right before granting the daily gift
-  const day = clamp(Number(pending.day || state.loginStreak) || 1, 1, 7);
+  const rawDay = Math.max(1, Number(pending.scaleDay || pending.day || state.loginStreak) || 1);
+  const day = ((rawDay - 1) % 7) + 1;
   const liveMult = getDevelopmentProgressMultiplier();
   const baseCfg = CONFIG.DAILY_REWARDS?.[day - 1] || {
     day,
@@ -295,6 +300,7 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
     `Daily Reward Day ${day}${doubledByAd ? ' (2× Ad!)' : ''}`
   );
   let totalCash = 0;
+  let exclusiveDrop = null;
 
   if (cfg.type === 'cash') {
     totalCash = (cfg.amount || 600) * mult;
@@ -318,6 +324,22 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
       `+${mult} Free Base Upgrade Token${mult > 1 ? 's' : ''}!`
     );
     emitEvent('zones_changed', { freeUpgradeTokens: state.freeUpgradeTokens });
+  } else if (cfg.type === 'exclusive_random') {
+    const compBase = cfg.cashFallback || ((CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 600000 : 60000);
+    exclusiveDrop = grantExclusiveDrop({ source: 'daily_7', compensationCash: compBase });
+    if (exclusiveDrop.mode === 'compensation' && exclusiveDrop.boostMin) {
+      const baseTime = Math.max(getServerTimestamp(), state.adBoosts?.untilTimestamp || 0);
+      setAdRevenueBoost(baseTime + exclusiveDrop.boostMin * 60 * 1000);
+    }
+    const bonusCash = (cfg.cashBonus || 0) * mult;
+    if (bonusCash > 0) adjustMoney(bonusCash, 'bonus', { reason: 'login_streak_excl_bonus', day });
+    totalCash = bonusCash + (exclusiveDrop.cashCompensation || 0);
+    const mName = exclusiveDrop.model ? L(exclusiveDrop.model.ru, exclusiveDrop.model.en) : L('Эксклюзив', 'Exclusive');
+    feedbackSub = exclusiveDrop.mode === 'compensation'
+      ? L(`Все эксклюзивы ★3 → +${formatRubles(totalCash)} + 2× (15м)!`, `All Exclusives ★3 → +${formatRubles(totalCash)} + 2× (15m)!`)
+      : exclusiveDrop.mode === 'star_up'
+        ? L(`${mName} улучшен до ★${exclusiveDrop.stars}!`, `${mName} upgraded to ★${exclusiveDrop.stars}!`)
+        : L(`★ ${mName} добавлен в автопарк!`, `★ ${mName} joined your Fleet!`);
   } else if (cfg.type === 'car' || cfg.type === 'car_plus_cash') {
     const fallback = (cfg.cashFallback || 5400) * mult;
     const grantRes = grantFreeCarByModelKey(cfg.carKey, { fallbackCash: fallback });
@@ -335,19 +357,25 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
         );
   }
 
-  playSfx('fanfare');
-  notifyHappyTime();
-  emitEvent('juice_celebrate', { kind: 'daily_reward', day, amount: totalCash });
+  if (exclusiveDrop?.ok) {
+    // Suppress old fanfare when exclusive reveal plays its own exclusive_drop synth
+    notifyHappyTime();
+    emitEvent('exclusive_drop_reveal', exclusiveDrop);
+  } else {
+    playSfx('fanfare');
+    notifyHappyTime();
+    emitEvent('juice_celebrate', { kind: 'daily_reward', day, amount: totalCash });
+  }
   emitEvent('daily_reward_changed', getDailyRewardsStatus());
   pushFloatingFeedback({
     text: `${cfg.icon || '🎁'} ${L(cfg.titleRu || cfg.title, cfg.title)}!`,
     subtext: feedbackSub,
-    color: '#fbbf24'
+    color: exclusiveDrop ? '#e879f9' : '#fbbf24'
   });
 
   checkAllAchievements();
   saveGame({ flushCloud: true });
-  return { ok: true, day, cfg, amount: totalCash, doubledByAd, progressMult: liveMult };
+  return { ok: true, day, cfg, amount: totalCash, doubledByAd, progressMult: liveMult, exclusiveDrop };
 }
 
 export function claimLoginStreakReward() {
@@ -373,22 +401,27 @@ export function getLuckySpinStatus(nowTs = getServerTimestamp()) {
       displayLabel: `+${formatCompactUsd(cashAmount)}`
     };
   });
+  const pityLimit = CONFIG.LUCKY_SPIN?.EXCLUSIVE_PITY_LIMIT || 25;
+  const exclusivePity = Math.max(0, Number(state.exclusivePity) || 0);
   return {
     slices,
     canFreeSpin,
     cooldownSec,
     totalSpins,
+    exclusivePity,
+    pityLimit,
+    exclusiveChancePct: CONFIG.LUCKY_SPIN?.EXCLUSIVE_CHANCE_PCT || 3,
+    jackpotChancePct: CONFIG.LUCKY_SPIN?.JACKPOT_CHANCE_PCT || 4,
     progressMult: progMult,
     lastSliceId: ls.lastSliceId || null
   };
 }
 
 function pickLuckySliceIndex(slices) {
-  const weights = [20, 16, 15, 16, 12, 9, 7, 5]; // Jackpot 5%, Mega 7%, Free Upg 9%, balanced mix
-  const total = slices.reduce((acc, _s, idx) => acc + (weights[idx] ?? 10), 0);
+  const total = slices.reduce((acc, s) => acc + (Number(s.weight) || 10), 0);
   let roll = Math.random() * total;
   for (let i = 0; i < slices.length; i += 1) {
-    roll -= weights[i] ?? 10;
+    roll -= Number(slices[i].weight) || 10;
     if (roll <= 0) return i;
   }
   return 0;
@@ -411,7 +444,11 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
     state.luckySpin.nextFreeAtMs = now + (CONFIG.LUCKY_SPIN?.COOLDOWN_MS || 300000);
   }
 
-  const sliceIndex = pickLuckySliceIndex(slices);
+  const pityLimit = CONFIG.LUCKY_SPIN?.EXCLUSIVE_PITY_LIMIT || 25;
+  const currentPity = Math.max(0, Number(state.exclusivePity) || 0);
+  const exclIdx = slices.findIndex((s) => s.type === 'exclusive');
+  const isPityHit = exclIdx >= 0 && currentPity + 1 >= pityLimit;
+  const sliceIndex = isPityHit ? exclIdx : pickLuckySliceIndex(slices);
   const slice = slices[sliceIndex];
   const prevTotalSpins = Number(state.luckySpin?.totalSpins) || 0;
   state.luckySpin.totalSpins = prevTotalSpins + 1;
@@ -419,6 +456,32 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
 
   let prizeText = L(slice.labelRu || slice.label, slice.labelEn || slice.label);
   let cashWon = 0;
+  let exclusiveDrop = null;
+
+  if (slice.type === 'exclusive') {
+    state.exclusivePity = 0;
+    const compBase = scaleProgressionCash((CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 600000 : 60000, getDevelopmentProgressMultiplier());
+    const wheelOnlyCar = CONFIG.CARS.CATALOG.find((m) => m.wheelOnly);
+    const pickWheelOnly = !isPityHit && wheelOnlyCar && !state.exclusiveCollection?.[wheelOnlyCar.key] && Math.random() < 0.35;
+    exclusiveDrop = grantExclusiveDrop({
+      source: 'lucky_spin',
+      forcedModelKey: pickWheelOnly ? wheelOnlyCar.key : null,
+      compensationCash: compBase
+    });
+    if (exclusiveDrop.mode === 'compensation' && exclusiveDrop.boostMin) {
+      const baseTime = Math.max(now, state.adBoosts?.untilTimestamp || 0);
+      setAdRevenueBoost(baseTime + exclusiveDrop.boostMin * 60 * 1000);
+    }
+    cashWon = exclusiveDrop.cashCompensation || 0;
+    const mName = exclusiveDrop.model ? L(exclusiveDrop.model.ru, exclusiveDrop.model.en) : L('Эксклюзив', 'Exclusive');
+    prizeText = exclusiveDrop.mode === 'compensation'
+      ? L(`+${formatRubles(cashWon)} + 2× (15м)!`, `+${formatRubles(cashWon)} + 2× (15m)!`)
+      : exclusiveDrop.mode === 'star_up'
+        ? L(`${mName} ★${exclusiveDrop.stars}!`, `${mName} ★${exclusiveDrop.stars}!`)
+        : `★ ${mName}!`;
+  } else {
+    state.exclusivePity = currentPity + 1;
+  }
 
   if (slice.type === 'cash') {
     cashWon = getLuckySpinSliceCash(slice, getDevelopmentProgressMultiplier());
@@ -442,14 +505,18 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
   }
 
   const triggerCelebration = () => {
-    playSfx('fanfare');
     notifyHappyTime();
-    emitEvent('lucky_spin_result', { sliceIndex, slice, prizeText, cashWon });
-    emitEvent('juice_celebrate', { kind: 'lucky_spin', sliceId: slice.id, amount: cashWon });
+    if (exclusiveDrop?.ok) {
+      emitEvent('exclusive_drop_reveal', exclusiveDrop);
+    } else {
+      playSfx('fanfare');
+      emitEvent('juice_celebrate', { kind: 'lucky_spin', sliceId: slice.id, amount: cashWon, jackpot: Boolean(slice.isJackpot) });
+    }
+    emitEvent('lucky_spin_result', { sliceIndex, slice, prizeText, cashWon, exclusiveDrop });
     pushFloatingFeedback({
       text: `${slice.icon} ${L(slice.labelRu || slice.label, slice.labelEn || slice.label)}`,
       subtext: prizeText,
-      color: slice.color || '#fbbf24'
+      color: exclusiveDrop ? '#e879f9' : (slice.color || '#fbbf24')
     });
   };
 
@@ -459,7 +526,7 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
 
   saveGame({ flushCloud: false });
 
-  return { ok: true, sliceIndex, slice, prizeText, cashWon, celebrate: triggerCelebration };
+  return { ok: true, sliceIndex, slice, prizeText, cashWon, exclusiveDrop, isPityHit, celebrate: triggerCelebration };
 }
 
 // --- ДОСТИЖЕНИЯ ---
@@ -612,10 +679,12 @@ export async function activateRewardedInstantRepair(carId = null) {
 
 export function getCyberCabDaysLeft() {
   const st = getState();
-  const streak = clamp(Number(st.loginStreak) || 1, 1, 7);
+  const raw = Math.max(1, Number(st.loginStreak) || 1);
+  const cycleDay = ((raw - 1) % 7) + 1;
   const canClaimToday = Boolean(st.pendingLoginReward);
-  return Math.max(0, 7 - (canClaimToday ? streak - 1 : streak));
+  return Math.max(0, 7 - (canClaimToday ? cycleDay - 1 : cycleDay));
 }
+export const getExclusiveDaysLeft = getCyberCabDaysLeft;
 
 function ensureSessionTasksRuntime(st) {
   if (!st.runtime) st.runtime = {};

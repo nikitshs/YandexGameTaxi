@@ -156,6 +156,9 @@ function buildRawSaveObject(state = getState()) {
     pendingLoginReward: state.pendingLoginReward,
     freeUpgradeTokens: state.freeUpgradeTokens || 0,
     luckySpin: state.luckySpin || { nextFreeAtMs: 0, totalSpins: 0, lastSliceId: null },
+    exclusiveCollection: state.exclusiveCollection && typeof state.exclusiveCollection === 'object' ? state.exclusiveCollection : {},
+    exclusivePity: Math.max(0, Number(state.exclusivePity) || 0),
+    loginTotalDays: Math.max(0, Number(state.loginTotalDays) || 0),
     prestigePoints: state.prestigePoints,
     purchases: state.purchases,
     adBoosts: {
@@ -224,6 +227,11 @@ export function migrateSaveData(raw) {
     ...(migrated.bank || {}),
     depositBalance: Math.max(0, Number(migrated.bank?.depositBalance) || 0)
   };
+  if (!migrated.exclusiveCollection || typeof migrated.exclusiveCollection !== 'object') {
+    migrated.exclusiveCollection = {};
+  }
+  migrated.exclusivePity = Math.max(0, Number(migrated.exclusivePity) || 0);
+  migrated.loginTotalDays = Math.max(0, Number(migrated.loginTotalDays) || 0);
   migrated.version = CONFIG.SAVE_VERSION;
   return migrated;
 }
@@ -281,8 +289,8 @@ export function evaluateCalendarLoginOnBoot() {
   if (daysDiff === 0) return;
 
   const rewardTable = CONFIG.PROGRESSION.LOGIN_REWARDS_7_DAYS;
-  const scaleDayIndex = Math.min(nextStreak, rewardTable.length) - 1;
-  const nextDayEntry = CONFIG.DAILY_REWARDS[(scaleDayIndex) % CONFIG.DAILY_REWARDS.length] || CONFIG.DAILY_REWARDS[0];
+  const scaleDayIndex = (nextStreak - 1) % 7;
+  const nextDayEntry = CONFIG.DAILY_REWARDS[scaleDayIndex] || CONFIG.DAILY_REWARDS[0];
   setLoginStreakState(nextStreak, todayStr, {
     streak: nextStreak,
     scaleDay: scaleDayIndex + 1,

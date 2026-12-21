@@ -740,7 +740,7 @@ export const CONFIG = Object.freeze({
       placement: 'roadside',
       startLevel: 0,
       maxLevel: 3,
-      ru: 'Drive-Thru маркет',
+      ru: 'Автомаркет',
       en: 'Drive-Thru Market',
       descRu: 'Продаёт кофе и еду водителям с трассы.',
       descEn: 'Sells coffee & food to highway drivers.',
@@ -1338,7 +1338,8 @@ export const CONFIG = Object.freeze({
       comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', isEv: false, basePrice: 390000, dailyUpkeep: 700, fuelPerKm: 0.62, wearEnginePerKm: 0.19, wearSuspensionPerKm: 0.22, wearTiresPerKm: 0.19, dirtPerKm: 0.62, color: '#f8fafc' },
       business: { id: 'business', ru: 'Бизнес', en: 'Business', isEv: false, basePrice: 920000, dailyUpkeep: 1350, fuelPerKm: 0.68, wearEnginePerKm: 0.16, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.18, dirtPerKm: 0.52, color: '#1e293b' },
       electro: { id: 'electro', ru: 'Электро EV', en: 'Electro EV', isEv: true, basePrice: 540000, dailyUpkeep: 550, fuelPerKm: 0.62, wearEnginePerKm: 0.10, wearSuspensionPerKm: 0.19, wearTiresPerKm: 0.21, dirtPerKm: 0.58, color: '#10b981' },
-      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', isEv: false, isHeli: true, basePrice: 2400000, dailyUpkeep: 4200, fuelPerKm: 1.35, wearEnginePerKm: 0.14, wearSuspensionPerKm: 0.04, wearTiresPerKm: 0, dirtPerKm: 0.16, color: '#06b6d4' }
+      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', isEv: false, isHeli: true, basePrice: 2400000, dailyUpkeep: 4200, fuelPerKm: 1.35, wearEnginePerKm: 0.14, wearSuspensionPerKm: 0.04, wearTiresPerKm: 0, dirtPerKm: 0.16, color: '#06b6d4' },
+      exclusive: { id: 'exclusive', ru: '★ Эксклюзив', en: '★ Exclusive', isEv: false, shopHidden: true, ignoresBayLimit: true, basePrice: 1850000, dailyUpkeep: 200, fuelPerKm: 0.56, wearEnginePerKm: 0.088, wearSuspensionPerKm: 0.105, wearTiresPerKm: 0.099, dirtPerKm: 0.30, color: '#a855f7' }
     }),
     CATALOG: Object.freeze([
       { key: 'econ_logan', ru: 'Ренард Логэн', en: 'Renard Logen', carClass: 'economy', price: 65000, bodyStyle: 'sedan_boxy', bodyRu: 'Седан', bodyEn: 'Sedan' },
@@ -1358,8 +1359,14 @@ export const CONFIG = Object.freeze({
       { key: 'biz_bmw5', ru: 'БМР 5-серии', en: 'BMR 5-Series', carClass: 'business', price: 1100000, bodyStyle: 'exec_sedan_sport', bodyRu: 'Спорт-седан Бизнес', bodyEn: 'Sport Executive Sedan' },
       { key: 'biz_vclass', ru: 'Мерцель V-Серия', en: 'Merzel V-Series', carClass: 'business', price: 1240000, bodyStyle: 'minivan_vip', bodyRu: 'VIP-минивэн', bodyEn: 'VIP Minivan' },
       { key: 'biz_bmw_x5', ru: 'БМР X-5', en: 'BMR X-5', carClass: 'business', price: 1380000, bodyStyle: 'luxury_suv', bodyRu: 'Люкс-внедорожник', bodyEn: 'Luxury SUV' },
-      { key: 'heli_robinson', ru: 'Робинс R44 SkyTaxi', en: 'Robins R44 SkyTaxi', carClass: 'heli', price: 2400000, bodyStyle: 'helicopter', bodyRu: 'Вертолёт (3 места)', bodyEn: 'Helicopter (3-seat)' },
-      { key: 'heli_airbus_h130', ru: 'Скайбас H130 VIP', en: 'Skybas H130 VIP', carClass: 'heli', price: 4800000, bodyStyle: 'helicopter_vip', bodyRu: 'VIP-вертолёт (6 мест)', bodyEn: 'VIP Helicopter (6-seat)' }
+      { key: 'heli_robinson', ru: 'Робинс R44 СкайТакси', en: 'Robins R44 SkyTaxi', carClass: 'heli', price: 2400000, bodyStyle: 'helicopter', bodyRu: 'Вертолёт (3 места)', bodyEn: 'Helicopter (3-seat)' },
+      { key: 'heli_airbus_h130', ru: 'Скайбас H130 VIP', en: 'Skybas H130 VIP', carClass: 'heli', price: 4800000, bodyStyle: 'helicopter_vip', bodyRu: 'VIP-вертолёт (6 мест)', bodyEn: 'VIP Helicopter (6-seat)' },
+      { key: 'biz_roulette_gt', ru: 'Роял Рулет GT', en: 'Royale Roulette GT', carClass: 'business', price: 1450000, bodyStyle: 'exec_sedan_sport', bodyRu: 'Бизнес-трофей (колесо)', bodyEn: 'Wheel Trophy Sedan', capacity: 4, luggage: 'large', isEv: false, shopHidden: true, wheelOnly: true, ignoresBayLimit: true, fareMult: 1.25, exclusiveTheme: { a: '#f59e0b', b: '#fbbf24', c: '#38bdf8', glow: 'rgba(251,191,36,0.55)' } },
+      { key: 'excl_aether_gtx', ru: 'Этер GT-X', en: 'Aether GT-X', carClass: 'exclusive', price: 1950000, bodyStyle: 'excl_hypercar', bodyRu: 'Гипер-купе (EV)', bodyEn: 'Hyper Coupe (EV)', capacity: 2, luggage: 'compact', isEv: true, shopHidden: true, ignoresBayLimit: true, fareMult: 1.72, speedBonusPct: 20, exclusiveTheme: { a: '#a855f7', b: '#ec4899', c: '#fbbf24', glow: 'rgba(168,85,247,0.55)' } },
+      { key: 'excl_sovereign_v12', ru: 'Соверен Фантом V12', en: 'Sovereign Phantom V12', carClass: 'exclusive', price: 2250000, bodyStyle: 'excl_limo', bodyRu: 'Президентский лимузин', bodyEn: 'Presidential Limo', capacity: 6, luggage: 'large', isEv: false, shopHidden: true, ignoresBayLimit: true, fareMult: 1.95, exclusiveTheme: { a: '#fbbf24', b: '#f59e0b', c: '#fde68a', glow: 'rgba(251,191,36,0.58)' } },
+      { key: 'excl_solstice_spyder', ru: 'Солстис Спайдер', en: 'Solstice Spyder', carClass: 'exclusive', price: 1800000, bodyStyle: 'excl_spyder', bodyRu: 'Люкс-кабриолет', bodyEn: 'Luxury Roadster', capacity: 2, luggage: 'compact', isEv: false, shopHidden: true, ignoresBayLimit: true, fareMult: 1.65, tipBonusPct: 40, exclusiveTheme: { a: '#fb7185', b: '#f97316', c: '#fbbf24', glow: 'rgba(251,113,133,0.55)' } },
+      { key: 'excl_nova_6x6', ru: 'Нова Горизонт 6×6', en: 'Nova Horizon 6×6', carClass: 'exclusive', price: 2100000, bodyStyle: 'excl_6x6', bodyRu: 'VIP-внедорожник 6×6', bodyEn: '6×6 VIP Off-Roader', capacity: 7, luggage: 'xl', isEv: false, shopHidden: true, ignoresBayLimit: true, fareMult: 1.80, exclusiveTheme: { a: '#10b981', b: '#34d399', c: '#fbbf24', glow: 'rgba(16,185,129,0.55)' } },
+      { key: 'excl_chronos_pod', ru: 'Хронос Аэро-Шаттл', en: 'Chronos Aero-Shuttle', carClass: 'exclusive', price: 2050000, bodyStyle: 'excl_shuttle', bodyRu: 'Концепт-шаттл (EV)', bodyEn: 'Aero Concept Shuttle', capacity: 5, luggage: 'large', isEv: true, shopHidden: true, ignoresBayLimit: true, fareMult: 1.76, wearMult: 0.45, exclusiveTheme: { a: '#06b6d4', b: '#3b82f6', c: '#ec4899', glow: 'rgba(6,182,212,0.55)' } }
     ]),
     USED_MARKET: Object.freeze({
       OFFERS_COUNT: 4,
@@ -1571,6 +1578,7 @@ export const CONFIG = Object.freeze({
       comfort_plus: { id: 'comfort_plus', ru: 'Комфорт+', en: 'Comfort+', boardingFare: 1320, baseFarePerKm: 405, minKm: 6, maxKm: 16, weight: 0.11 },
       electro: { id: 'electro', ru: 'Эко EV', en: 'Green EV', boardingFare: 1250, baseFarePerKm: 390, minKm: 5, maxKm: 15, weight: 0.10 },
       business: { id: 'business', ru: 'Бизнес', en: 'Business', boardingFare: 2180, baseFarePerKm: 585, minKm: 8, maxKm: 22, weight: 0.11 },
+      exclusive: { id: 'exclusive', ru: '★ Эксклюзив', en: '★ Exclusive', boardingFare: 3900, baseFarePerKm: 1050, minKm: 8, maxKm: 22, weight: 0.07 },
       heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Heli VIP 🚁', boardingFare: 9400, baseFarePerKm: 1750, minKm: 12, maxKm: 32, weight: 0.16, isHeli: true }
     }),
     HELI_POINTS_RU: Object.freeze(['Вертолётная площадка «Сити»', 'VIP-терминал Аэропорта', 'Яхт-клуб «Лагуна»', 'Бизнес-башня «Олимп»', 'Гольф-клуб «Север»']),
@@ -2174,20 +2182,23 @@ export const CONFIG = Object.freeze({
     { day: 4, type: 'cash', amount: 75000, cash: 75000, icon: '💰', title: 'Tycoon Stash', titleRu: 'Заначка магната', label: '+$75,000', labelRu: '+75 000 ₽', labelEn: '+$75,000', ru: 'Заначка магната', en: 'Tycoon Stash' },
     { day: 5, type: 'car', carKey: 'comf_octavia', cashFallback: 180000, fallbackCash: 180000, icon: '🚕', title: 'Free Comfort Cab', titleRu: 'Комфорт-такси', label: 'Skorda Oktava', labelRu: 'Шкорда Октава', labelEn: 'Skorda Oktava', ru: 'Комфорт-такси', en: 'Free Comfort Cab' },
     { day: 6, type: 'boost', boostMin: 20, cashBonus: 180000, cash: 180000, icon: '🔥', title: 'Mega Surge', titleRu: 'Мега-буст 2×', label: '2× 20m + 180K', labelRu: '2× 20м + 180К', labelEn: '2× 20m + 180K', ru: 'Мега-буст 2×', en: 'Mega Surge' },
-    { day: 7, type: 'car_plus_cash', carKey: 'ev_zeekr', cashBonus: 250000, cash: 250000, cashFallback: 500000, fallbackCash: 500000, icon: '👑', title: 'VIP Day 7 Grand Prize', titleRu: 'Главный приз 7 дня!', label: 'Ziker EV + 250K', labelRu: 'Зикер EV + 250К', labelEn: 'Ziker EV + 250K', ru: 'Главный приз 7 дня!', en: 'VIP Day 7 Grand Prize' }
+    { day: 7, type: 'exclusive_random', cashBonus: 250000, cash: 250000, cashFallback: 600000, fallbackCash: 600000, icon: '★', title: 'Random Exclusive ★', titleRu: 'Случайный Эксклюзив ★', label: '1 of 5 ★ + 250K', labelRu: '1 из 5 ★ + 250К', labelEn: '1 of 5 ★ + 250K', ru: 'Случайный Эксклюзив ★', en: 'Random Exclusive ★' }
   ]),
 
   LUCKY_SPIN: Object.freeze({
     COOLDOWN_MS: 300000,
+    EXCLUSIVE_PITY_LIMIT: 25,
+    EXCLUSIVE_CHANCE_PCT: 3,
+    JACKPOT_CHANCE_PCT: 4,
     SLICES: Object.freeze([
-      { id: 'cash_small', icon: '💵', label: 'Cash', labelRu: 'Кэш', labelEn: 'Cash Drop', color: '#f59e0b', type: 'cash', mult: 1.0 },
-      { id: 'boost_5m', icon: '⚡', label: '2× 5m', labelRu: '2× 5м', labelEn: '2× Income', color: '#10b981', type: 'boost', boostMin: 5 },
-      { id: 'full_tune', icon: '🛠️', label: 'Tune', labelRu: 'ТО 100%', labelEn: 'Full Tune', color: '#38bdf8', type: 'tune' },
-      { id: 'cash_med', icon: '💰', label: 'Big Bag', labelRu: 'Куш!', labelEn: 'Big Bag', color: '#eab308', type: 'cash', mult: 2.2 },
-      { id: 'green_wave', icon: '🟢', label: 'Wave', labelRu: 'Волна', labelEn: 'Green Wave', color: '#22c55e', type: 'wave', durationMs: 45000 },
-      { id: 'free_upg', icon: '🏗️', label: 'Upgrade', labelRu: 'Апгрейд', labelEn: 'Free Upg', color: '#a855f7', type: 'upgrade' },
-      { id: 'boost_15m', icon: '💎', label: 'VIP 15m', labelRu: 'VIP 15м', labelEn: 'VIP Vault', color: '#fb7185', type: 'boost', boostMin: 15 },
-      { id: 'jackpot', icon: '👑', label: 'Jackpot', labelRu: 'Джекпот', labelEn: 'Jackpot!', color: '#facc15', type: 'cash', mult: 4.5 }
+      { id: 'cash_small', icon: '💵', label: 'Cash', labelRu: 'Кэш-дроп', labelEn: 'Cash Drop', color: '#f59e0b', type: 'cash', mult: 1.0, weight: 24 },
+      { id: 'boost_5m', icon: '⚡', label: '2× 5m', labelRu: '2× доход', labelEn: '2× Income', color: '#10b981', type: 'boost', boostMin: 5, weight: 18 },
+      { id: 'full_tune', icon: '🛠️', label: 'Tune', labelRu: 'Топ-тюнинг', labelEn: 'Full Tune', color: '#38bdf8', type: 'tune', weight: 15 },
+      { id: 'cash_med', icon: '💰', label: 'Big Bag', labelRu: 'Крупный куш', labelEn: 'Big Bag', color: '#eab308', type: 'cash', mult: 2.5, weight: 17 },
+      { id: 'green_wave', icon: '🟢', label: 'Wave', labelRu: 'Зелёная волна', labelEn: 'Green Wave', color: '#22c55e', type: 'wave', durationMs: 45000, weight: 10 },
+      { id: 'free_upg', icon: '🏗️', label: 'Upgrade', labelRu: 'Беспл. апгрейд', labelEn: 'Free Upg', color: '#a855f7', type: 'upgrade', weight: 9 },
+      { id: 'jackpot', icon: '👑', label: 'Jackpot!', labelRu: 'Джекпот!', labelEn: 'Jackpot!', color: '#ffb800', type: 'cash', mult: 14.0, weight: 4, isJackpot: true },
+      { id: 'exclusive_car', icon: '★', label: 'Exclusive ★', labelRu: 'Эксклюзив ★', labelEn: 'Exclusive ★', color: '#c084fc', type: 'exclusive', weight: 3, isExclusive: true }
     ])
   })
 });

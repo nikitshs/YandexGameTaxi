@@ -60,7 +60,49 @@ export function getCarClassConfig(carClass) {
 }
 
 export function isElectricCar(car) {
-  return Boolean(car && getCarClassConfig(car.class).isEv);
+  if (!car) return false;
+  if (typeof car.isEv === 'boolean') return car.isEv;
+  const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === (car.modelKey || car.key));
+  if (tpl && typeof tpl.isEv === 'boolean') return tpl.isEv;
+  return Boolean(getCarClassConfig(car.class || car.carClass).isEv);
+}
+
+export function isExclusiveCar(carOrModel) {
+  if (!carOrModel) return false;
+  if (carOrModel.class === 'exclusive' || carOrModel.carClass === 'exclusive' || carOrModel.isExclusive || carOrModel.exclusiveTheme) return true;
+  const key = carOrModel.modelKey || carOrModel.key;
+  if (!key) return false;
+  const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === key);
+  return Boolean(tpl && (tpl.carClass === 'exclusive' || tpl.exclusiveTheme));
+}
+
+export function getExclusivePool({ includeWheelOnly = false } = {}) {
+  return (CONFIG.CARS.CATALOG || []).filter((m) =>
+    includeWheelOnly
+      ? (m.carClass === 'exclusive' || m.wheelOnly)
+      : (m.carClass === 'exclusive' && !m.wheelOnly)
+  );
+}
+
+export function getExclusiveTheme(carOrModel) {
+  const fallback = { a: '#a855f7', b: '#ec4899', c: '#fbbf24', glow: 'rgba(168,85,247,0.55)' };
+  if (!carOrModel) return fallback;
+  if (carOrModel.exclusiveTheme) return carOrModel.exclusiveTheme;
+  const key = typeof carOrModel === 'string' ? carOrModel : (carOrModel.modelKey || carOrModel.key);
+  const tpl = key ? CONFIG.CARS.CATALOG.find((m) => m.key === key) : null;
+  return tpl?.exclusiveTheme || fallback;
+}
+
+export function getExclusiveStars(carOrKey, s = getState()) {
+  const key = typeof carOrKey === 'string' ? carOrKey : (carOrKey?.modelKey || carOrKey?.key);
+  if (!key) return 1;
+  const colStars = Number(s?.exclusiveCollection?.[key]?.stars) || 0;
+  const carStars = typeof carOrKey === 'object' ? (Number(carOrKey?.stars) || 0) : 0;
+  return clamp(Math.max(colStars, carStars, 1), 1, 3);
+}
+
+export function getExtraExclusiveCarsCount(s = getState()) {
+  return (s.cars || []).filter((c) => !isHelicopter(c) && Boolean(c.ignoresBayLimit || isExclusiveCar(c))).length;
 }
 
 export function isHelicopter(carOrModel) {
@@ -68,7 +110,7 @@ export function isHelicopter(carOrModel) {
 }
 
 export function getGroundCarsCount(s = getState()) {
-  return (s.cars || []).filter((c) => !isHelicopter(c)).length;
+  return (s.cars || []).filter((c) => !isHelicopter(c) && !c.ignoresBayLimit && !isExclusiveCar(c)).length;
 }
 
 export function getHeliCarsCount(s = getState()) {
@@ -147,7 +189,7 @@ export function checkCarReadyForTrip(car) {
 
 export function generateUsedCarOffers() {
   const state = getState();
-  const catalog = CONFIG.CARS.CATALOG;
+  const catalog = CONFIG.CARS.CATALOG.filter((c) => !c.shopHidden);
   const econPool = catalog.filter((c) => c.carClass === 'economy');
   const comfPool = catalog.filter((c) => c.carClass === 'comfort');
   const evPool = catalog.filter((c) => c.carClass === 'electro');
@@ -218,6 +260,15 @@ export function canBuyNewCar(catalogKey) {
   const state = getState();
   const item = CONFIG.CARS.CATALOG.find((c) => c.key === catalogKey);
   if (!item) return { ok: false, reason: L('Модель не найдена', 'Model not found') };
+  if (item.shopHidden) {
+    return {
+      ok: false,
+      reasonCode: 'exclusive_only',
+      reason: item.wheelOnly
+        ? L('Только из Колеса удачи', 'Lucky Wheel only')
+        : L('Только Колесо удачи / День 7', 'Lucky Wheel / Day 7 only')
+    };
+  }
   if (isHelicopter(item)) {
     const heliLvl = getZoneLevel('heli_vip_pad');
     if (heliLvl < 1) {
@@ -306,13 +357,16 @@ export function buyNewCar(catalogKey) {
   return { ok: true, car };
 }
 
-export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0 } = {}) {
+export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0, source = 'reward', ignoreLimit = false } = {}) {
   const item = CONFIG.CARS.CATALOG.find((c) => c.key === catalogKey);
   if (!item) return { ok: false, grantedCash: fallbackCash };
   const heli = isHelicopter(item);
-  const hasSlot = heli
-    ? getZoneLevel('heli_vip_pad') >= 1 && getHeliCarsCount() < getHelipadCapacity()
-    : getGroundCarsCount() < getParkingCapacity();
+  const ignoresLimit = Boolean(ignoreLimit || item.ignoresBayLimit || item.carClass === 'exclusive');
+  const hasSlot = ignoresLimit
+    ? true
+    : heli
+      ? getZoneLevel('heli_vip_pad') >= 1 && getHeliCarsCount() < getHelipadCapacity()
+      : getGroundCarsCount() < getParkingCapacity();
 
   if (!hasSlot) {
     if (fallbackCash > 0) adjustMoney(fallbackCash, 'bonus', { reason: 'free_car_fallback', modelKey: catalogKey });
@@ -321,6 +375,7 @@ export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0 } = {}) {
 
   const classCfg = getCarClassConfig(item.carClass);
   const seasonTire = getRequiredTireTypeForSeason();
+  const isExcl = Boolean(item.carClass === 'exclusive' || item.exclusiveTheme);
   const car = {
     id: generateId('car'),
     modelKey: item.key,
@@ -328,6 +383,14 @@ export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0 } = {}) {
     nameEn: item.en,
     plate: generateLicensePlate(),
     class: item.carClass,
+    isEv: typeof item.isEv === 'boolean' ? item.isEv : Boolean(classCfg.isEv),
+    isExclusive: isExcl,
+    ignoresBayLimit: ignoresLimit,
+    stars: isExcl ? 1 : 0,
+    obtainedAt: Date.now(),
+    obtainedSource: isExcl ? source : null,
+    exclusiveTheme: item.exclusiveTheme || null,
+    wheelOnly: Boolean(item.wheelOnly),
     condition: 100,
     parts: { engine: 100, suspension: 100 },
     fuel: 100,
@@ -353,10 +416,78 @@ export function grantFreeCarByModelKey(catalogKey, { fallbackCash = 0 } = {}) {
     parkedAtHomeBay: true,
     serviceTask: null,
     purchasePrice: item.price,
-    dailyUpkeep: classCfg.dailyUpkeep
+    dailyUpkeep: isExcl && item.carClass !== 'exclusive' ? Math.min(40, classCfg.dailyUpkeep) : classCfg.dailyUpkeep
   };
   addCar(car);
   return { ok: true, asCash: false, grantedCash: 0, car };
+}
+
+export function grantExclusiveDrop({ source = 'lucky_spin', forcedModelKey = null, compensationCash = 60000 } = {}) {
+  const state = getState();
+  if (!state.exclusiveCollection || typeof state.exclusiveCollection !== 'object') {
+    state.exclusiveCollection = {};
+  }
+  const col = state.exclusiveCollection;
+  const now = Date.now();
+
+  if (forcedModelKey) {
+    const tpl = CONFIG.CARS.CATALOG.find((m) => m.key === forcedModelKey);
+    if (!tpl) return { ok: false, mode: 'none' };
+    const existing = col[tpl.key];
+    if (!existing) {
+      col[tpl.key] = { stars: 1, obtainedAt: now, source };
+      const g = grantFreeCarByModelKey(tpl.key, { source, ignoreLimit: true });
+      emitEvent('exclusive_collection_changed', { key: tpl.key, stars: 1, mode: 'new' });
+      return { ok: true, mode: 'new', model: tpl, car: g.car, stars: 1, source, cashCompensation: 0 };
+    }
+    if ((existing.stars || 1) < 3) {
+      const nextStars = Math.min(3, (existing.stars || 1) + 1);
+      existing.stars = nextStars;
+      let upgradedCar = state.cars.find((c) => c.modelKey === tpl.key) || null;
+      if (upgradedCar) upgradedCar.stars = nextStars;
+      else {
+        const g = grantFreeCarByModelKey(tpl.key, { source, ignoreLimit: true });
+        upgradedCar = g.car;
+        if (upgradedCar) upgradedCar.stars = nextStars;
+      }
+      emitEvent('exclusive_collection_changed', { key: tpl.key, stars: nextStars, mode: 'star_up' });
+      return { ok: true, mode: 'star_up', model: tpl, car: upgradedCar, stars: nextStars, source, cashCompensation: 0 };
+    }
+    if (compensationCash > 0) adjustMoney(compensationCash, 'bonus', { reason: 'exclusive_max_comp', modelKey: tpl.key });
+    return { ok: true, mode: 'compensation', model: tpl, car: state.cars.find((c) => c.modelKey === tpl.key) || null, stars: 3, source, cashCompensation: compensationCash, boostMin: 15 };
+  }
+
+  const pool = getExclusivePool({ includeWheelOnly: false });
+  if (!pool.length) return { ok: false, mode: 'none' };
+
+  const unowned = pool.filter((m) => !col[m.key]);
+  if (unowned.length > 0) {
+    const picked = unowned[Math.floor(Math.random() * unowned.length)];
+    col[picked.key] = { stars: 1, obtainedAt: now, source };
+    const g = grantFreeCarByModelKey(picked.key, { source, ignoreLimit: true });
+    emitEvent('exclusive_collection_changed', { key: picked.key, stars: 1, mode: 'new' });
+    return { ok: true, mode: 'new', model: picked, car: g.car, stars: 1, source, cashCompensation: 0 };
+  }
+
+  const upgradable = pool.filter((m) => (col[m.key]?.stars || 1) < 3);
+  if (upgradable.length > 0) {
+    const picked = upgradable[Math.floor(Math.random() * upgradable.length)];
+    const nextStars = Math.min(3, (col[picked.key].stars || 1) + 1);
+    col[picked.key].stars = nextStars;
+    let upgradedCar = state.cars.find((c) => c.modelKey === picked.key) || null;
+    if (upgradedCar) upgradedCar.stars = nextStars;
+    else {
+      const g = grantFreeCarByModelKey(picked.key, { source, ignoreLimit: true });
+      upgradedCar = g.car;
+      if (upgradedCar) upgradedCar.stars = nextStars;
+    }
+    emitEvent('exclusive_collection_changed', { key: picked.key, stars: nextStars, mode: 'star_up' });
+    return { ok: true, mode: 'star_up', model: picked, car: upgradedCar, stars: nextStars, source, cashCompensation: 0 };
+  }
+
+  const fallbackModel = pool[Math.floor(Math.random() * pool.length)];
+  if (compensationCash > 0) adjustMoney(compensationCash, 'bonus', { reason: 'exclusive_max_comp', modelKey: fallbackModel.key });
+  return { ok: true, mode: 'compensation', model: fallbackModel, car: state.cars.find((c) => c.modelKey === fallbackModel.key) || null, stars: 3, source, cashCompensation: compensationCash, boostMin: 15 };
 }
 
 export function canBuyUsedCar(offerId) {
@@ -521,10 +652,17 @@ export function canSellCar(carId) {
   return { ok: true, price: Math.round(calculateCarValuation(car) * 0.85), reason: '' };
 }
 
-export function sellCar(carId) {
+export function sellCar(carId, { confirmExclusive = false } = {}) {
   const check = canSellCar(carId);
   if (!check.ok) return check;
   const car = getCarById(carId);
+  if (isExclusiveCar(car) && !confirmExclusive) {
+    return {
+      ok: false,
+      requiresExclusiveConfirm: true,
+      reason: L('Эксклюзив нельзя купить обратно! Подтвердите продажу.', 'Exclusive cars cannot be bought back! Confirm sale.')
+    };
+  }
   removeCar(carId);
   adjustMoney(check.price, 'bonus', { reason: 'sell_car', carId });
   playSfx('cash');
@@ -1128,11 +1266,13 @@ export function applyTripStepWearToCar(car, deltaKm, driverSkill = 3, dtGameHour
   const qualityWearMult = clamp(2.0 - (oilQ * 0.5 + partsQ * 0.5), 0.80, 1.18);
   const fuelQualityMult = clamp(2.0 - fuelQ, 0.85, 1.15);
 
-  const fuelUsed = deltaKm * classCfg.fuelPerKm * season.fuelMultiplier * fuelQualityMult;
-  const dirtAdded = deltaKm * classCfg.dirtPerKm * season.dirtMultiplier * waxFactor;
-  const engineWear = deltaKm * classCfg.wearEnginePerKm * skillFactor * oilFactor * qualityWearMult;
-  const suspensionWear = deltaKm * classCfg.wearSuspensionPerKm * skillFactor * oilFactor * qualityWearMult * suspUniqueMult;
-  const tireWear = heli ? 0 : deltaKm * classCfg.wearTiresPerKm * season.tireWearMultiplier * tireFit.wearMultiplier * skillFactor;
+  const modelTpl = CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey);
+  const modelWearMult = modelTpl?.wearMult ?? 1.0;
+  const fuelUsed = deltaKm * classCfg.fuelPerKm * season.fuelMultiplier * fuelQualityMult * (isExclusiveCar(car) ? 0.85 : 1.0);
+  const dirtAdded = deltaKm * classCfg.dirtPerKm * season.dirtMultiplier * waxFactor * modelWearMult;
+  const engineWear = deltaKm * classCfg.wearEnginePerKm * skillFactor * oilFactor * qualityWearMult * modelWearMult;
+  const suspensionWear = deltaKm * classCfg.wearSuspensionPerKm * skillFactor * oilFactor * qualityWearMult * suspUniqueMult * modelWearMult;
+  const tireWear = heli ? 0 : deltaKm * classCfg.wearTiresPerKm * season.tireWearMultiplier * tireFit.wearMultiplier * skillFactor * modelWearMult;
 
   let brokeNow = false;
   let tirePenaltyBroke = false;

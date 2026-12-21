@@ -208,13 +208,49 @@ export function spawnConfettiBurst(x, y, count = 36) {
 
 // --- 4 TYPED CONFETTI & VISUAL PRESETS (Stage 7B) ---
 
-export function spawnConfettiPreset(preset, screenPos = null) {
+export function spawnConfettiPreset(preset, screenPos = null, opts = null) {
   recordFx(preset);
   if (!ctx || typeof window === 'undefined' || isBackgroundSim() || (typeof document !== 'undefined' && document.hidden)) return;
   const w = window.innerWidth || 1280;
   const h = window.innerHeight || 720;
   const cx = Number.isFinite(screenPos?.x) ? screenPos.x : w * 0.5;
   const cy = Number.isFinite(screenPos?.y) ? screenPos.y : h * 0.46;
+
+  if (preset === 'confetti_exclusive_drop') {
+    const t = opts?.theme || {};
+    const palette = ['#fbbf24', '#ffffff', t.a || '#a855f7', t.b || '#ec4899', t.c || '#06b6d4'];
+    rings.push({ x: cx, y: cy, r0: 24, r1: Math.min(w, h) * 0.46, color: t.a || '#a855f7', lw: 8, alpha: 0.9, age: 0, life: 0.95 });
+    rings.push({ x: cx, y: cy, r0: 14, r1: Math.min(w, h) * 0.34, color: '#fbbf24', lw: 5, alpha: 0.85, age: -0.18, life: 0.8 });
+    // Wave 1: dual royal cannons
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 34; i += 1) {
+        const ang = (side > 0 ? -Math.PI * 0.28 : -Math.PI * 0.72) + (Math.random() - 0.5) * 0.78;
+        const spd = 250 + Math.random() * 320;
+        pushParticle({
+          x: cx + side * 42, y: cy + 36,
+          vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 60,
+          w: i % 3 === 0 ? 7 : 12, h: i % 3 === 0 ? 7 : 4.5,
+          shape: i % 3 === 0 ? 'diamond' : 'rect',
+          rot: Math.random() * Math.PI * 2, vRot: (Math.random() - 0.5) * 16,
+          color: palette[i % palette.length], gravity: 245, drag: 0.975, vyDrag: 0.986,
+          age: -Math.random() * 0.08, life: 1.85 + Math.random() * 0.65
+        });
+      }
+    }
+    // Wave 2: rising shimmering sparks
+    for (let i = 0; i < 28; i += 1) {
+      pushParticle({
+        x: cx + (Math.random() - 0.5) * 260, y: cy + 60 + Math.random() * 90,
+        vx: (Math.random() - 0.5) * 90, vy: -(120 + Math.random() * 210),
+        w: 5 + Math.random() * 4, h: 5, shape: 'diamond',
+        rot: Math.random() * Math.PI, vRot: (Math.random() - 0.5) * 10,
+        color: i % 2 === 0 ? '#fde68a' : (t.b || '#ec4899'), gravity: -15, drag: 0.985,
+        age: -0.18 - Math.random() * 0.35, life: 1.35 + Math.random() * 0.55
+      });
+    }
+    ensureLoop();
+    return;
+  }
 
   if (preset === 'confetti_buy_car') {
     const palette = ['#fbbf24', '#f8fafc', '#fde68a', '#f59e0b'];
@@ -390,7 +426,7 @@ export function initJuiceFx() {
     const fareScale = getCurrentCityConfig()?.fareScale || 1;
     const baseRef = ((CONFIG.INITIAL?.MONEY || 0) >= 5000 ? 650 : 140) * fareScale;
     const ratio = payout / Math.max(1, baseRef);
-    const isMajor = ratio >= 3.0 || Boolean(p?.trip?.order?.isHeli) || Boolean(p?.trip?.isManualRide);
+    const isMajor = ratio >= 3.0 || Boolean(p?.isExclusive) || Boolean(p?.trip?.order?.isHeli) || Boolean(p?.trip?.isManualRide);
     if (!isMajor) return;
 
     const pt = p?.screenPos || (p?.carId ? vehicleScreenPosResolver?.(p.carId) : null);

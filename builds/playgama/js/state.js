@@ -479,6 +479,11 @@ function createInitialStateObject(preserved = {}) {
     luckySpin: preserved.luckySpin
       ? { ...preserved.luckySpin }
       : { nextFreeAtMs: 0, totalSpins: 0, lastSliceId: null },
+    exclusiveCollection: preserved.exclusiveCollection && typeof preserved.exclusiveCollection === 'object'
+      ? JSON.parse(JSON.stringify(preserved.exclusiveCollection))
+      : {},
+    exclusivePity: Math.max(0, Number(preserved.exclusivePity) || 0),
+    loginTotalDays: Math.max(0, Number(preserved.loginTotalDays) || 0),
     prestigePoints: preserved.prestigePoints ?? 0,
     purchases: preserved.purchases
       ? { ...preserved.purchases }
@@ -530,6 +535,8 @@ function createInitialStateObject(preserved = {}) {
       dailyRewardsOpen: false,
       luckySpinOpen: false,
       luckySpinSpinning: false,
+      exclusiveRevealQueue: [],
+      activeExclusiveReveal: null,
       greenWaveUntilMs: 0,
       latestDayReport: null,
       dailyToastVisibleUntilMs: 0,
@@ -618,10 +625,10 @@ export function getCarDisplayName(car) {
   if (!car) return '';
   const tpl = car.modelKey ? CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey) : null;
   if (tpl) {
-    const base = tpl.en || tpl.ru;
-    return car.isUsed ? `${base} (Used)` : base;
+    const base = L(tpl.ru || tpl.en, tpl.en || tpl.ru);
+    return car.isUsed ? `${base} ${L('(б/у)', '(Used)')}` : base;
   }
-  return car.nameEn || car.name || '';
+  return L(car.name || car.nameEn, car.nameEn || car.name) || '';
 }
 
 export function subscribe(eventName, callback) {
@@ -649,6 +656,10 @@ export function resetStateForNewGame({ preserveMeta = false } = {}) {
         loginStreak: state.loginStreak,
         lastLoginDate: state.lastLoginDate,
         pendingLoginReward: state.pendingLoginReward,
+        freeUpgradeTokens: state.freeUpgradeTokens || 0,
+        exclusiveCollection: state.exclusiveCollection,
+        exclusivePity: state.exclusivePity || 0,
+        loginTotalDays: state.loginTotalDays || 0,
         prestigePoints: state.prestigePoints,
         purchases: state.purchases,
         adBoosts: state.adBoosts,
@@ -1210,6 +1221,11 @@ export function hydrateStateFromSave(loadedData) {
     quest: { ...base.quest, ...(loadedData.quest || {}) },
     freeUpgradeTokens: Math.max(0, Number(loadedData.freeUpgradeTokens) || 0),
     luckySpin: { ...base.luckySpin, ...(loadedData.luckySpin || {}) },
+    exclusiveCollection: loadedData.exclusiveCollection && typeof loadedData.exclusiveCollection === 'object'
+      ? { ...loadedData.exclusiveCollection }
+      : {},
+    exclusivePity: Math.max(0, Number(loadedData.exclusivePity) || 0),
+    loginTotalDays: Math.max(0, Number(loadedData.loginTotalDays) || 0),
     purchases: { ...base.purchases, ...(loadedData.purchases || {}) },
     adBoosts: {
       untilTimestamp: Number(loadedData.adBoosts?.untilTimestamp) || 0,

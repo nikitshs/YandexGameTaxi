@@ -67,10 +67,17 @@ function ensureSingleton() {
   podium.position.y = -0.07;
   scene.add(podium);
 
+  const ringGeo = new THREE.RingGeometry(2.15, 2.46, 36);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
+  const podiumRing = new THREE.Mesh(ringGeo, ringMat);
+  podiumRing.position.y = 0.012;
+  scene.add(podiumRing);
+
   const pivot = new THREE.Group();
   scene.add(pivot);
 
-  singleton = { renderer, scene, camera, pivot, contextLost: false };
+  singleton = { renderer, scene, camera, pivot, podiumRing, contextLost: false };
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     if (singleton) singleton.contextLost = true;
@@ -104,6 +111,9 @@ function tickPreview(nowMs) {
   if (currentModelGroup?.userData?.mainRotor) {
     currentModelGroup.userData.mainRotor.rotation.y += dt * 6.5;
   }
+  if (currentModelGroup?.userData?.exclCrystal) {
+    currentModelGroup.userData.exclCrystal.rotation.y += dt * 1.8;
+  }
   singleton.renderer.render(singleton.scene, singleton.camera);
   rafId = window.requestAnimationFrame(tickPreview);
 }
@@ -115,7 +125,7 @@ export function stopDriverPreviewLoop() {
   }
 }
 
-export function mountDriverCarPreview(hostEl, car) {
+export function mountDriverCarPreview(hostEl, car, { exclusiveAccent = null } = {}) {
   if (!hostEl || !car) {
     unmountDriverCarPreview();
     return false;
@@ -124,8 +134,18 @@ export function mountDriverCarPreview(hostEl, car) {
   if (!s || s.contextLost) return false;
 
   const paint = getPaintHexForCar(car);
-  const isHeli = car.class === 'heli' || car.modelKey?.startsWith('heli_');
-  const nextKey = `${car.id}|${car.modelKey}|${paint}|${Math.round(car.condition || 100)}|${Math.round(car.cleanliness || 100)}|${car.isUsed ? 1 : 0}|${car.isBroken ? 1 : 0}`;
+  const isHeli = car.class === 'heli' || car.carClass === 'heli' || car.modelKey?.startsWith('heli_');
+  const nextKey = `${car.id || car.key}|${car.modelKey || car.key}|${paint}|${car.stars || 1}|${Math.round(car.condition || 100)}|${Math.round(car.cleanliness || 100)}|${car.isUsed ? 1 : 0}|${car.isBroken ? 1 : 0}`;
+
+  if (s.podiumRing) {
+    const accentHex = exclusiveAccent || car.exclusiveTheme?.a || null;
+    if (accentHex) {
+      s.podiumRing.material.color.set(accentHex);
+      s.podiumRing.material.opacity = 0.85;
+    } else {
+      s.podiumRing.material.opacity = 0.0;
+    }
+  }
 
   if (nextKey !== currentVisualKey || !currentModelGroup) {
     if (currentModelGroup) {
@@ -133,10 +153,13 @@ export function mountDriverCarPreview(hostEl, car) {
       disposeTempGroup(currentModelGroup);
       currentModelGroup = null;
     }
-    const built = isHeli ? createDetailedHelicopterMesh(car, paint) : createDetailedCarMesh(car, paint, true);
+    const carObj = car.modelKey ? car : { ...car, modelKey: car.key, class: car.carClass || car.class, condition: 100, cleanliness: 100 };
+    const built = isHeli ? createDetailedHelicopterMesh(carObj, paint) : createDetailedCarMesh(carObj, paint, true);
     built.group.userData.mainRotor = built.mainRotor || null;
+    built.group.userData.exclCrystal = built.exclCrystal || null;
     built.group.position.set(0, isHeli ? 0.14 : 0, 0);
-    if (isHeli) built.group.scale.setScalar(0.84);
+    const scaleFactor = isHeli ? 0.84 : (carObj.modelKey === 'excl_sovereign_v12' ? 0.88 : 1.0);
+    built.group.scale.setScalar(scaleFactor);
     s.pivot.add(built.group);
     currentModelGroup = built.group;
     currentVisualKey = nextKey;

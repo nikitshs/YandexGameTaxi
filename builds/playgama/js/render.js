@@ -187,6 +187,7 @@ let cachedParkingBays = [];
 let cachedObstaclesKey = '';
 let cachedObstacles = [];
 
+const exclSparkPool = [];
 const activeCarIdsSet = new Set();
 const activeDeliveryIdsSet = new Set();
 const markerNodes = new Map();
@@ -364,12 +365,22 @@ export function getParkingBaysForCity(cityCfg = getCurrentCityConfig()) {
 }
 
 const BROKEN_LOT_COORDS = Object.freeze({
+  // Western (Playgama / CrazyGames)
   suburbia: [-21.5, 2.2],
   miami: [21.5, 2.2],
   new_york: [-21.5, -13.0],
-  london: [21.5, 2.2],
-  tokyo: [21.5, -13.0],
-  dubai: [21.5, -13.0]
+  london: [-21.5, -13.0],
+  tokyo: [21.5, 2.2],
+  dubai: [21.5, -13.0],
+  // Yandex RU
+  rural_plain: [-21.5, 2.2],
+  forest_outpost: [21.5, 2.2],
+  village_town: [21.5, 2.2],
+  industrial_zone: [-21.5, -13.0],
+  provincial_city: [-21.5, -13.0],
+  waterfront_bay: [21.5, 2.2],
+  regional_center: [21.5, 2.2],
+  capital_metro: [21.5, -13.0]
 });
 
 export function getBrokenCarLotLayout(cityCfg = getCurrentCityConfig()) {
@@ -2171,28 +2182,28 @@ function getAmbientRoadsideShopsForCity(cityCfg = getCurrentCityConfig()) {
   const biome = cityCfg.biome || 'village';
   const titles = {
     village: [
-      { ru: 'SUBURB GROCERY', en: 'OAKWOOD GROCERY', wall: '#c2593f', accent: '#eab308' },
-      { ru: 'FRESH BAKERY', en: 'SUNRISE DONUTS', wall: '#78350f', accent: '#f59e0b' }
+      { ru: 'ПРОДУКТЫ 24', en: 'OAKWOOD GROCERY', wall: '#c2593f', accent: '#eab308' },
+      { ru: 'СВЕЖАЯ ВЫПЕЧКА', en: 'SUNRISE DONUTS', wall: '#78350f', accent: '#f59e0b' }
     ],
     waterfront: [
-      { ru: 'BEACH MARKET 24', en: 'OCEAN MART 24', wall: '#fff1f2', accent: '#14b8a6' },
-      { ru: 'SURF & COFFEE', en: 'BAYSIDE COFFEE', wall: '#fef3c7', accent: '#fb7185' }
+      { ru: 'ПЛЯЖ МАРКЕТ 24', en: 'OCEAN MART 24', wall: '#fff1f2', accent: '#14b8a6' },
+      { ru: 'КОФЕ И СЁРФ', en: 'BAYSIDE COFFEE', wall: '#fef3c7', accent: '#fb7185' }
     ],
     town: [
-      { ru: 'METRO DELI 24/7', en: 'NYC DELI 24/7', wall: '#475569', accent: '#38bdf8' },
-      { ru: 'BROADWAY MART', en: 'MIDTOWN EXPRESS', wall: '#334155', accent: '#ffb800' }
+      { ru: 'МЕТРО ДЕЛИ 24/7', en: 'NYC DELI 24/7', wall: '#475569', accent: '#38bdf8' },
+      { ru: 'БРОДВЕЙ МАРТ', en: 'MIDTOWN EXPRESS', wall: '#334155', accent: '#ffb800' }
     ],
     industrial: [
-      { ru: 'LONDON PUB & TEA', en: 'CORNER MARKET', wall: '#883426', accent: '#fbbf24' },
-      { ru: 'SOHO ROASTERY', en: 'SOHO ESPRESSO', wall: '#4c1d18', accent: '#38bdf8' }
+      { ru: 'ЧАЙ И ПАБ', en: 'CORNER MARKET', wall: '#883426', accent: '#fbbf24' },
+      { ru: 'КОФЕЙНЯ СОХО', en: 'SOHO ESPRESSO', wall: '#4c1d18', accent: '#38bdf8' }
     ],
     metro_center: [
-      { ru: 'KONBINI 24/7', en: 'TOKYO KONBINI 24', wall: '#0f172a', accent: '#22d3ee' },
-      { ru: 'NEON RAMEN BAR', en: 'SHIBUYA EXPRESS', wall: '#1e293b', accent: '#ec4899' }
+      { ru: 'КОНБИНИ 24/7', en: 'TOKYO KONBINI 24', wall: '#0f172a', accent: '#22d3ee' },
+      { ru: 'РАМЕН-БАР 24', en: 'SHIBUYA EXPRESS', wall: '#1e293b', accent: '#ec4899' }
     ],
     airport: [
-      { ru: 'GOLD PLAZA 24/7', en: 'GOLD PLAZA 24/7', wall: '#f8fafc', accent: '#f59e0b' },
-      { ru: 'LUXURY LOUNGE', en: 'ROYAL CAFE', wall: '#1e293b', accent: '#fbbf24' }
+      { ru: 'ГОЛД ПЛАЗА 24/7', en: 'GOLD PLAZA 24/7', wall: '#f8fafc', accent: '#f59e0b' },
+      { ru: 'ЛЮКС ЛАУНЖ', en: 'ROYAL CAFE', wall: '#1e293b', accent: '#fbbf24' }
     ]
   };
   const pair = titles[biome] || titles.village;
@@ -4002,7 +4013,24 @@ export function buildYardWaypoints(fromX, fromZ, toX, toZ, finalYaw = null, stat
 
   let startX = fromX;
   let startZ = fromZ;
-  if (startZ > 18.5) {
+  if (startZ < -25.0) {
+    const aveX = startX >= 0 ? 49.9 : -47.1;
+    raw.push({ x: startX, z: -37.2 });
+    raw.push({ x: aveX, z: -37.2 });
+    raw.push({ x: aveX, z: 26.0 });
+    raw.push({ x: lay.entryX, z: 26.0 });
+    raw.push({ x: lay.entryX, z: laneZ });
+    startX = lay.entryX;
+    startZ = laneZ;
+  } else if (Math.abs(startX) > 36.0 && startZ <= 18.5) {
+    const aveX = startX >= 0 ? 49.9 : -47.1;
+    raw.push({ x: aveX, z: startZ });
+    raw.push({ x: aveX, z: 26.0 });
+    raw.push({ x: lay.entryX, z: 26.0 });
+    raw.push({ x: lay.entryX, z: laneZ });
+    startX = lay.entryX;
+    startZ = laneZ;
+  } else if (startZ > 18.5) {
     if (Math.abs(startX - lay.entryX) > 1.0 || startZ > 24.0) {
       raw.push({ x: lay.entryX, z: 26.0 });
     }
@@ -4909,6 +4937,40 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
         actor.nitroFlame.scale.z = 0.85 + Math.sin(animClock * 42) * 0.35;
       }
     }
+    if (actor.exclCrystal) {
+      actor.exclCrystal.rotation.y += simDtSec * 1.9;
+      actor.exclCrystal.position.y += Math.sin(animClock * 3.1 + i) * 0.0025;
+      if (isMoving && !lowGfx && typeof document !== 'undefined' && !document.hidden && actor.exclSparkHex) {
+        actor.sparkTimer = (actor.sparkTimer || 0) - simDtSec;
+        if (actor.sparkTimer <= 0 && exclSparkPool.length < 28) {
+          actor.sparkTimer = 0.14;
+          const sp = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getBasicMat(actor.exclSparkHex));
+          sp.scale.setScalar(0.14);
+          sp.position.set(
+            actor.x + Math.sin(actor.yaw) * 1.85 + (Math.random() - 0.5) * 0.6,
+            0.35 + Math.random() * 0.25,
+            actor.z + Math.cos(actor.yaw) * 1.85 + (Math.random() - 0.5) * 0.6
+          );
+          scene.add(sp);
+          exclSparkPool.push({ mesh: sp, life: 0.45, age: 0 });
+        }
+      }
+    }
+  }
+  if (exclSparkPool.length > 0) {
+    for (let si = exclSparkPool.length - 1; si >= 0; si -= 1) {
+      const sp = exclSparkPool[si];
+      sp.age += simDtSec;
+      if (sp.age >= sp.life) {
+        scene.remove(sp.mesh);
+        exclSparkPool.splice(si, 1);
+      } else {
+        const k = 1 - sp.age / sp.life;
+        sp.mesh.scale.setScalar(0.14 * k);
+        sp.mesh.position.y += simDtSec * 0.8;
+        sp.mesh.rotation.y += simDtSec * 4.0;
+      }
+    }
   }
 }
 
@@ -5580,6 +5642,19 @@ export function focusCameraOnWorldPoint(x, z, distance = 22, yaw = null) {
   }
   syncCameraTransform();
   sceneDirty = true;
+}
+
+export function focusCameraOnCar(carId) {
+  const actor = taxiActors.get(carId);
+  if (actor) {
+    focusCameraOnWorldPoint(actor.x, actor.z, 20, null);
+    return true;
+  }
+  const bays = getParkingBaysForCity();
+  if (bays[0]) {
+    focusCameraOnWorldPoint(bays[0].x, bays[0].z, 24, null);
+  }
+  return false;
 }
 
 export function getStaffActorsSnapshot() {
@@ -6606,7 +6681,7 @@ function renderSceneDomMarkers(state = getState()) {
     upsertMarker(
       `fb:${fb.id}`,
       'div',
-      'scene-float-text',
+      fb.exclusive ? 'scene-float-text is-exclusive' : 'scene-float-text',
       null,
       Math.round(sx),
       Math.round(sy - p * 38),
@@ -6784,6 +6859,8 @@ function clearSceneActorsAndMarkers() {
     disposeObject3D(actor.group);
   }
   taxiActors.clear();
+  for (const sp of exclSparkPool) scene?.remove(sp.mesh);
+  exclSparkPool.length = 0;
   for (const actor of deliveryActors.values()) {
     scene?.remove(actor.group);
     disposeObject3D(actor.group);

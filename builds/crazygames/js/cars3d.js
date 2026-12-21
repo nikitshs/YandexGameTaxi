@@ -26,6 +26,7 @@ const RIM_GEO_SUV = markSharedGeo(new THREE.CylinderGeometry(0.195, 0.195, 0.235
 RIM_GEO_SUV.rotateZ(Math.PI / 2);
 
 const SMOKE_GEO = markSharedGeo(new THREE.DodecahedronGeometry(0.24, 0));
+const CRYSTAL_GEO = markSharedGeo(new THREE.OctahedronGeometry(0.18, 0));
 const BEAM_PLANE_GEO = markSharedGeo(new THREE.PlaneGeometry(2.6, 5.8));
 BEAM_PLANE_GEO.rotateX(-Math.PI / 2);
 const GLOW_PLANE_GEO = markSharedGeo(new THREE.PlaneGeometry(1, 1));
@@ -252,9 +253,12 @@ function getBodySpec(car, modelCfg) {
     isVan: false,
     isSport: false,
     isCyber: car?.modelKey === 'ev_cybercab',
-    isEv: car?.class === 'electro',
+    isExcl: Boolean(car?.class === 'exclusive' || modelCfg?.carClass === 'exclusive' || modelCfg?.exclusiveTheme),
+    isEv: typeof modelCfg?.isEv === 'boolean' ? modelCfg.isEv : (car?.class === 'electro'),
     isBiz: car?.class === 'business',
-    isFlagship: ['ev_cybercab', 'ev_lucid', 'ev_robotaxi', 'ev_waybot', 'biz_merc_v', 'biz_escalade', 'biz_merc_e'].includes(car?.modelKey)
+    isWheelOnly: Boolean(modelCfg?.wheelOnly || car?.wheelOnly),
+    exclTheme: modelCfg?.exclusiveTheme || car?.exclusiveTheme || null,
+    isFlagship: ['ev_cybercab', 'ev_lucid', 'ev_robotaxi', 'ev_waybot', 'biz_merc_v', 'biz_escalade', 'biz_merc_e', 'biz_roulette_gt'].includes(car?.modelKey)
   };
 
   switch (style) {
@@ -288,6 +292,16 @@ function getBodySpec(car, modelCfg) {
       return { ...base, length: 3.68, width: 1.68, sillY: 0.24, lowerH: 0.56, hoodH: 0.46, hoodLen: 0.80, hoodZ: -1.36, cabinW: 1.50, cabinH: 0.58, cabinZ: 0.34, cabinLen: 2.48, roofW: 1.42, roofZ: 0.36, roofLen: 2.34, wheelBase: 1.18, hasTrunk: false, roofRails: true, isVan: true };
     case 'luxury_suv':
       return { ...base, length: 3.64, width: 1.74, sillY: 0.30, lowerH: 0.56, hoodH: 0.46, hoodLen: 1.24, hoodZ: -1.10, cabinW: 1.46, cabinH: 0.50, cabinZ: 0.30, cabinLen: 1.98, roofW: 1.36, roofZ: 0.32, roofLen: 1.80, wheelBase: 1.14, wheelRadius: 0.285, hasTrunk: false, roofRails: true, isSuv: true };
+    case 'excl_hypercar':
+      return { ...base, length: 3.92, width: 1.82, sillY: 0.14, lowerH: 0.34, hoodH: 0.28, hoodLen: 1.42, hoodZ: -1.12, cabinW: 1.32, cabinH: 0.30, cabinZ: 0.08, cabinLen: 1.44, roofW: 1.14, roofZ: 0.06, roofLen: 1.05, wheelBase: 1.24, wheelRadius: 0.255, slopedRear: true, hasTrunk: false, isSport: true };
+    case 'excl_limo':
+      return { ...base, length: 4.58, width: 1.70, sillY: 0.18, lowerH: 0.44, hoodH: 0.42, hoodLen: 1.38, hoodZ: -1.48, cabinW: 1.42, cabinH: 0.41, cabinZ: 0.34, cabinLen: 2.38, roofW: 1.34, roofZ: 0.34, roofLen: 2.16, wheelBase: 1.56, wheelRadius: 0.26, hasTrunk: true };
+    case 'excl_spyder':
+      return { ...base, length: 3.74, width: 1.74, sillY: 0.16, lowerH: 0.36, hoodH: 0.32, hoodLen: 1.44, hoodZ: -1.04, cabinW: 1.36, cabinH: 0.26, cabinZ: 0.16, cabinLen: 1.30, roofW: 0, roofZ: 0.16, roofLen: 0, wheelBase: 1.18, wheelRadius: 0.255, isSport: true };
+    case 'excl_6x6':
+      return { ...base, length: 4.28, width: 1.88, sillY: 0.36, lowerH: 0.62, hoodH: 0.52, hoodLen: 1.28, hoodZ: -1.36, cabinW: 1.56, cabinH: 0.54, cabinZ: 0.12, cabinLen: 2.04, roofW: 1.46, roofZ: 0.12, roofLen: 1.88, wheelBase: 1.22, wheelRadius: 0.295, hasTrunk: false, roofRails: true, isSuv: true, is6x6: true };
+    case 'excl_shuttle':
+      return { ...base, length: 4.10, width: 1.78, sillY: 0.20, lowerH: 0.46, hoodH: 0.34, hoodLen: 0.68, hoodZ: -1.56, cabinW: 1.54, cabinH: 0.56, cabinZ: 0.10, cabinLen: 2.74, roofW: 1.42, roofZ: 0.10, roofLen: 2.38, wheelBase: 1.30, wheelRadius: 0.255, hasTrunk: false, slopedRear: true, isVan: true };
     default:
       return base;
   }
@@ -297,7 +311,8 @@ export function getCarVisualKey(car, paintHex, isTaxi = true) {
   const wearTier = getCarWearTier(car);
   const dirty = (car?.cleanliness ?? 100) < 55 ? 1 : 0;
   const broken = car?.isBroken || car?.accidentBreakdown ? 1 : 0;
-  return `${car?.modelKey || car?.class || 'sedan'}|${paintHex}|w${wearTier}|d${dirty}|b${broken}|${isTaxi ? 1 : 0}`;
+  const stars = Number(car?.stars || 1);
+  return `${car?.modelKey || car?.class || 'sedan'}|${paintHex}|w${wearTier}|d${dirty}|b${broken}|s${stars}|${isTaxi ? 1 : 0}`;
 }
 
 export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
@@ -305,12 +320,25 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   const spec = getBodySpec(car || {}, modelCfg);
 
   const isEconomy = (car?.class || 'economy') === 'economy';
-  const wearTier = getCarWearTier(car);
-  const isBroken = Boolean(car?.isBroken || car?.accidentBreakdown);
+  const rawWearTier = getCarWearTier(car);
+  // Trophy exclusives NEVER show ugly rust, primer panels or crooked bumpers!
+  const wearTier = spec.isExcl ? (rawWearTier >= 3 ? 1 : 0) : rawWearTier;
+  const isBroken = Boolean(!spec.isExcl && (car?.isBroken || car?.accidentBreakdown));
   const isWorn = wearTier >= 1;
-  const isDirty = (car?.cleanliness ?? 100) < 55;
-  const isPremium = !isEconomy && (spec.isBiz || spec.isEv || !car?.isUsed);
+  const isDirty = !spec.isExcl && (car?.cleanliness ?? 100) < 55;
+  const isPremium = spec.isExcl || (!isEconomy && (spec.isBiz || spec.isEv || !car?.isUsed));
   const usePremTrim = isPremium && wearTier <= 1;
+  const exclStars = spec.isExcl ? Math.max(1, Math.min(3, Number(car?.stars) || 1)) : 0;
+  const themeA = spec.exclTheme?.a || '#a855f7';
+  const themeB = spec.exclTheme?.b || '#ec4899';
+  const themeC = spec.exclTheme?.c || '#fbbf24';
+  const effectivePaint = spec.isExcl
+    ? (spec.bodyStyle === 'excl_limo' || spec.isWheelOnly ? '#0f172a'
+      : spec.bodyStyle === 'excl_6x6' ? '#064e3b'
+      : spec.bodyStyle === 'excl_spyder' ? '#be123c'
+      : spec.bodyStyle === 'excl_shuttle' ? '#0e7490'
+      : '#2e1065')
+    : paintHex;
 
   const g = new THREE.Group();
   const bodyRoot = new THREE.Group();
@@ -320,9 +348,12 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   if (isBroken) bodyRoot.rotation.z = 0.055;
   else if (wearTier === 3) bodyRoot.rotation.z = -0.036;
 
-  const bodyMat = getCarMat(paintHex, isPremium, wearTier);
-  const lowerToneMat = spec.isFlagship && wearTier === 0
-    ? getCarMat(spec.isCyber ? '#1e293b' : '#0f172a', true, 0)
+  const bodyMat = getCarMat(effectivePaint, isPremium, wearTier);
+  const exclGlowMatA = spec.isExcl ? getBasicMat(new THREE.Color(themeA).getHex()) : null;
+  const exclGlowMatB = spec.isExcl ? getBasicMat(new THREE.Color(themeB).getHex()) : null;
+  const exclGlowMatC = spec.isExcl ? getBasicMat(new THREE.Color(themeC).getHex()) : null;
+  const lowerToneMat = (spec.isFlagship || spec.isExcl) && wearTier === 0
+    ? getCarMat(spec.isExcl ? themeC : (spec.isCyber ? '#1e293b' : '#0f172a'), true, 0)
     : bodyMat;
   const darkTrimMat = getLambertMat(wearTier >= 2 ? '#292726' : '#111318');
   const glassMat = getCarMat(isPremium ? '#0b1220' : '#18202c', usePremTrim, wearTier >= 2 ? 1 : 0);
@@ -374,12 +405,80 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     rearBumper.rotation.z = -0.05;
   }
 
-  // Hood + Cabin + Panoramic Gloss Black Roof on EV / Business
-  addPart(bodyRoot, spec.width * 0.92, 0.06, spec.hoodLen, bodyMat, 0, spec.sillY + spec.lowerH - 0.01, spec.hoodZ);
+  // Hood + Cabin + Panoramic Gloss Black Roof (skipped on open-top Spyder!)
+  addPart(bodyRoot, spec.width * 0.92, 0.06, spec.hoodLen, spec.bodyStyle === 'excl_limo' ? getCarMat(themeC, true, 0) : bodyMat, 0, spec.sillY + spec.lowerH - 0.01, spec.hoodZ);
   const glassTopY = spec.sillY + spec.lowerH;
-  addPart(bodyRoot, spec.cabinW, spec.cabinH, spec.cabinLen, glassMat, 0, glassTopY, spec.cabinZ);
-  const usePano = (spec.isEv || spec.isBiz) && wearTier <= 2;
-  addPart(bodyRoot, spec.roofW, 0.06, spec.roofLen, usePano ? panoRoofMat : bodyMat, 0, glassTopY + spec.cabinH - 0.02, spec.roofZ);
+  if (spec.bodyStyle === 'excl_spyder') {
+    // Open-top luxury roadster: visible cream/burgundy cabin, steering wheel, low windshield, roll hoops & speedster humps
+    const creamMat = getLambertMat('#fef3c7');
+    const burgMat = getLambertMat('#881337');
+    // Interior tub + seats + headrests + steering wheel
+    addPart(bodyRoot, spec.cabinW, 0.08, spec.cabinLen, burgMat, 0, glassTopY - 0.04, spec.cabinZ + 0.05, { castShadow: false });
+    addPart(bodyRoot, 0.42, 0.24, 0.48, creamMat, -0.34, glassTopY + 0.02, spec.cabinZ + 0.14, { castShadow: false });
+    addPart(bodyRoot, 0.42, 0.24, 0.48, creamMat, 0.34, glassTopY + 0.02, spec.cabinZ + 0.14, { castShadow: false });
+    addPart(bodyRoot, 0.24, 0.16, 0.14, creamMat, -0.34, glassTopY + 0.22, spec.cabinZ + 0.34, { castShadow: false });
+    addPart(bodyRoot, 0.24, 0.16, 0.14, creamMat, 0.34, glassTopY + 0.22, spec.cabinZ + 0.34, { castShadow: false });
+    addPart(bodyRoot, 0.22, 0.16, 0.05, darkTrimMat, -0.34, glassTopY + 0.14, spec.cabinZ - 0.34, { castShadow: false });
+    // Raked low tinted windshield
+    addPart(bodyRoot, spec.cabinW * 0.98, 0.26, 0.08, glassMat, 0, glassTopY + 0.04, spec.cabinZ - spec.cabinLen * 0.44, { rx: 0.46, castShadow: false });
+    // Twin illuminated chrome roll hoops & speedster humps behind seats
+    for (const sx of [-0.36, 0.36]) {
+      addPart(bodyRoot, 0.10, 0.28, 0.10, chromeMat, sx, glassTopY + 0.04, spec.cabinZ + 0.56, { castShadow: false });
+      addPart(bodyRoot, 0.22, 0.06, 0.08, exclGlowMatC || goldTrimMat, sx, glassTopY + 0.29, spec.cabinZ + 0.56, { castShadow: false });
+      addPart(bodyRoot, 0.34, 0.18, 0.62, bodyMat, sx, glassTopY, spec.cabinZ + 0.88, { castShadow: false });
+    }
+  } else {
+    addPart(bodyRoot, spec.cabinW, spec.cabinH, spec.cabinLen, spec.bodyStyle === 'excl_shuttle' ? getCarMat('#7dd3fc', true, 0) : glassMat, 0, glassTopY, spec.cabinZ);
+    const usePano = (spec.isEv || spec.isBiz || spec.isExcl) && wearTier <= 2;
+    addPart(bodyRoot, spec.roofW, 0.06, spec.roofLen, usePano ? panoRoofMat : bodyMat, 0, glassTopY + spec.cabinH - 0.02, spec.roofZ);
+  }
+
+  // Unique sculpted silhouettes for the remaining 4 Exclusive models
+  if (spec.bodyStyle === 'excl_hypercar') {
+    // Wide rear fenders, dual-tier GT wing, side blades & glowing V-roof fin
+    for (const side of [-1, 1]) {
+      addPart(bodyRoot, 0.16, 0.22, 1.12, bodyMat, side * (spec.width * 0.5 + 0.06), spec.sillY + 0.06, 1.02, { castShadow: false });
+      addPart(bodyRoot, 0.06, 0.08, 1.24, exclGlowMatB, side * (spec.width * 0.5 + 0.05), spec.sillY + 0.16, 0.0, { castShadow: false });
+      addPart(bodyRoot, 0.08, 0.26, 0.16, darkTrimMat, side * 0.58, glassTopY, spec.length * 0.43, { castShadow: false });
+    }
+    // Dual-tier rear GT wing
+    addPart(bodyRoot, spec.width * 1.04, 0.05, 0.30, darkTrimMat, 0, glassTopY + 0.25, spec.length * 0.44, { castShadow: false });
+    addPart(bodyRoot, spec.width * 0.96, 0.035, 0.18, exclGlowMatA, 0, glassTopY + 0.36, spec.length * 0.47, { castShadow: false });
+    // Thin glowing V roof-fin
+    addPart(bodyRoot, 0.05, 0.11, spec.roofLen * 1.15, exclGlowMatC, 0, glassTopY + spec.cabinH + 0.04, spec.roofZ + 0.18, { castShadow: false });
+  } else if (spec.bodyStyle === 'excl_limo') {
+    // Gold beltline, panoramic roof rim, glowing royal crown & dual side exhausts
+    for (const side of [-1, 1]) {
+      addPart(bodyRoot, 0.04, 0.06, spec.length * 0.94, goldTrimMat, side * (spec.width * 0.5 + 0.015), spec.sillY + spec.lowerH * 0.72, 0, { castShadow: false });
+      addPart(bodyRoot, 0.12, 0.07, 1.25, chromeMat, side * (spec.width * 0.5 + 0.06), spec.sillY + 0.04, 0.35, { castShadow: false });
+    }
+    addPart(bodyRoot, spec.roofW + 0.08, 0.035, spec.roofLen + 0.08, goldTrimMat, 0, glassTopY + spec.cabinH + 0.035, spec.roofZ, { castShadow: false });
+    // Royal grille accent
+    addPart(bodyRoot, 0.62, 0.34, 0.08, exclGlowMatC, 0, spec.sillY + 0.14, -spec.length * 0.5 - 0.04, { castShadow: false });
+  } else if (spec.bodyStyle === 'excl_6x6') {
+    // Titanium bullbar, roof LED bar, dual sunroof & lit running boards
+    addPart(bodyRoot, spec.width * 0.88, 0.24, 0.14, chromeMat, 0, spec.sillY + 0.16, -spec.length * 0.5 - 0.10, { castShadow: false });
+    addPart(bodyRoot, spec.roofW * 0.88, 0.07, 0.12, exclGlowMatC, 0, glassTopY + spec.cabinH + 0.06, spec.roofZ - spec.roofLen * 0.42, { castShadow: false });
+    addPart(bodyRoot, spec.roofW * 0.66, 0.05, 0.58, getCarMat('#0ea5e9', true, 0), 0, glassTopY + spec.cabinH + 0.04, spec.roofZ - 0.36, { castShadow: false });
+    addPart(bodyRoot, spec.roofW * 0.66, 0.05, 0.58, getCarMat('#0ea5e9', true, 0), 0, glassTopY + spec.cabinH + 0.04, spec.roofZ + 0.38, { castShadow: false });
+    for (const side of [-1, 1]) {
+      addPart(bodyRoot, 0.14, 0.06, 1.18, exclGlowMatA, side * (spec.width * 0.5 + 0.06), spec.sillY + 0.04, -0.40, { castShadow: false });
+    }
+  } else if (spec.bodyStyle === 'excl_shuttle') {
+    // Continuous holographic neon strip & half-shrouded floating aero wheel pods
+    for (const side of [-1, 1]) {
+      addPart(bodyRoot, 0.05, 0.055, spec.length * 0.94, exclGlowMatA, side * (spec.width * 0.5 + 0.02), spec.sillY + 0.30, 0, { castShadow: false });
+      addPart(bodyRoot, 0.14, 0.24, 0.72, darkTrimMat, side * (spec.width * 0.5 + 0.04), spec.sillY - 0.02, -spec.wheelBase, { castShadow: false });
+      addPart(bodyRoot, 0.14, 0.24, 0.72, darkTrimMat, side * (spec.width * 0.5 + 0.04), spec.sillY - 0.02, spec.wheelBase, { castShadow: false });
+      addPart(bodyRoot, 0.05, 0.035, spec.roofLen * 0.96, exclGlowMatC, side * (spec.roofW * 0.48), glassTopY + spec.cabinH + 0.045, spec.roofZ, { castShadow: false });
+    }
+  } else if (spec.isWheelOnly) {
+    // Gold/cyan signature stripe for the Wheel-only Business Trophy sedan
+    for (const side of [-1, 1]) {
+      addPart(bodyRoot, 0.035, 0.055, spec.length * 0.92, exclGlowMatA, side * (spec.width * 0.5 + 0.014), spec.sillY + spec.lowerH * 0.62, 0, { castShadow: false });
+    }
+    addPart(bodyRoot, spec.width * 0.94, 0.05, 0.24, exclGlowMatB, 0, glassTopY + 0.08, spec.length * 0.46, { castShadow: false });
+  }
 
   if (spec.slopedRear) {
     addPart(bodyRoot, spec.cabinW * 0.92, 0.24, 0.58, glassMat, 0, glassTopY + 0.06, spec.cabinZ + spec.cabinLen * 0.42, { rx: -0.45 });
@@ -399,8 +498,8 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     addPart(bodyRoot, 0.06, 0.06, spec.roofLen * 0.88, railMat, spec.roofW * 0.42, glassTopY + spec.cabinH + 0.04, spec.roofZ, { castShadow: false });
   }
 
-  // 2. Multi-tier rust, oxidized primer panels & worn patches (Stage 6B)
-  if (wearTier >= 1) {
+  // 2. Multi-tier rust, oxidized primer panels & worn patches (disabled for exclusive trophies!)
+  if (wearTier >= 1 && !spec.isExcl) {
     const rustDark = getLambertMat('#6e3219');
     const rustMid = getLambertMat('#8a411f');
     const primerMat = getLambertMat('#64748b');
@@ -463,15 +562,26 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   const wheelMat = getLambertMat('#0b0d11');
   const wheelX = spec.width * 0.5 + 0.015;
   const wheelY = spec.wheelRadius;
-  const alloyMat = getCarMat(spec.isBiz || spec.isEv ? '#f1f5f9' : '#94a3b8', true, 0);
+  const alloyMat = spec.isExcl
+    ? getCarMat(themeC, true, 0)
+    : getCarMat(spec.isBiz || spec.isEv ? '#f1f5f9' : '#94a3b8', true, 0);
   const steelMat = getLambertMat('#374151');
 
-  const wheelCoords = [
-    [-wheelX, spec.wheelBase],
-    [wheelX, spec.wheelBase],
-    [-wheelX, -spec.wheelBase],
-    [wheelX, -spec.wheelBase]
-  ];
+  const wheelCoords = spec.is6x6
+    ? [
+        [-wheelX, -spec.wheelBase - 0.14],
+        [wheelX, -spec.wheelBase - 0.14],
+        [-wheelX, 0.56],
+        [wheelX, 0.56],
+        [-wheelX, 1.38],
+        [wheelX, 1.38]
+      ]
+    : [
+        [-wheelX, spec.wheelBase],
+        [wheelX, spec.wheelBase],
+        [-wheelX, -spec.wheelBase],
+        [wheelX, -spec.wheelBase]
+      ];
   for (let i = 0; i < wheelCoords.length; i += 1) {
     const [wx, wz] = wheelCoords[i];
     const wg = new THREE.Group();
@@ -487,8 +597,18 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     wheels.push(wg);
   }
 
-  // 5. Roof signs (class-distinct: taxi cube on Economy, slim black/gold bar on Business, glowing LED bar on EV)
-  if (isTaxi) {
+  // 5. Roof signs (class-distinct; exclusives get a spinning glowing crown/crystal instead of taxi cube!)
+  let exclCrystal = null;
+  if (spec.isExcl) {
+    const cTopY = (spec.bodyStyle === 'excl_spyder' ? glassTopY + 0.55 : glassTopY + spec.cabinH + 0.42);
+    exclCrystal = new THREE.Mesh(CRYSTAL_GEO, exclGlowMatC || getBasicMat(0xfbbf24));
+    exclCrystal.position.set(0, cTopY, spec.roofZ);
+    exclCrystal.scale.setScalar(0.85 + exclStars * 0.18);
+    g.add(exclCrystal);
+    if (spec.bodyStyle === 'excl_limo') {
+      addPart(bodyRoot, 0.46, 0.10, 0.16, goldTrimMat, 0, glassTopY + spec.cabinH + 0.04, spec.roofZ, { castShadow: false });
+    }
+  } else if (isTaxi) {
     const roofTopY = glassTopY + spec.cabinH + 0.03;
     if (car?.modelKey === 'ev_waybot' || car?.modelKey === 'ev_robotaxi' || modelCfg?.isAutonomous) {
       const sensorBase = getLambertMat('#0f172a');
@@ -529,10 +649,13 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   const h1 = addPart(bodyRoot, hw, hh, 0.06, headMat, -spec.width * 0.34, spec.sillY + 0.22, -spec.length * 0.5 - 0.02, { castShadow: false });
   const h2 = addPart(bodyRoot, hw, hh, 0.06, wearTier >= 3 ? getBasicMat(0x7a6638) : headMat, spec.width * 0.34, spec.sillY + 0.22, -spec.length * 0.5 - 0.02, { castShadow: false });
 
-  // Soft EV underglow (additive glow plane under chassis)
-  if (spec.isEv && !isBroken) {
-    const ug = new THREE.Mesh(GLOW_PLANE_GEO, getAdditiveGlowMat(spec.isCyber ? 0x22d3ee : 0x10b981, 0.28, 'radial'));
-    ug.scale.set(spec.width * 1.38, 1, spec.length * 1.15);
+  // Soft EV / Exclusive underglow (additive glow plane under chassis)
+  if ((spec.isExcl || spec.isEv) && !isBroken) {
+    const ugHex = spec.isExcl ? new THREE.Color(themeA).getHex() : (spec.isCyber ? 0x22d3ee : 0x10b981);
+    const ugOp = spec.isExcl ? Math.min(0.62, 0.36 + exclStars * 0.08) : 0.28;
+    const ugScaleBoost = spec.isExcl ? (1.1 + exclStars * 0.06) : 1.0;
+    const ug = new THREE.Mesh(GLOW_PLANE_GEO, getAdditiveGlowMat(ugHex, ugOp, 'radial'));
+    ug.scale.set(spec.width * 1.44 * ugScaleBoost, 1, spec.length * 1.18 * ugScaleBoost);
     ug.position.set(0, 0.056, 0);
     ug.renderOrder = 1;
     g.add(ug);
@@ -600,6 +723,9 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     taillightGlows: [tailGlow],
     smoke,
     nitroFlame,
+    exclCrystal,
+    isExclusive: spec.isExcl,
+    exclSparkHex: spec.isExcl ? new THREE.Color(themeB).getHex() : null,
     wearTier,
     visualKey: getCarVisualKey(car, paintHex, isTaxi)
   };

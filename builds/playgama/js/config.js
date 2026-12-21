@@ -1095,7 +1095,8 @@ export const CONFIG = Object.freeze({
       comfort: { id: 'comfort', ru: 'Комфорт', en: 'Comfort', isEv: false, basePrice: 5400, dailyUpkeep: 75, fuelPerKm: 0.48, wearEnginePerKm: 0.12, wearSuspensionPerKm: 0.14, wearTiresPerKm: 0.12, dirtPerKm: 0.42, color: '#f8fafc' },
       business: { id: 'business', ru: 'Бизнес', en: 'Business', isEv: false, basePrice: 24000, dailyUpkeep: 180, fuelPerKm: 0.54, wearEnginePerKm: 0.10, wearSuspensionPerKm: 0.12, wearTiresPerKm: 0.11, dirtPerKm: 0.36, color: '#1e293b' },
       electro: { id: 'electro', ru: 'Электро EV', en: 'Electro EV', isEv: true, basePrice: 18500, dailyUpkeep: 65, fuelPerKm: 0.48, wearEnginePerKm: 0.06, wearSuspensionPerKm: 0.12, wearTiresPerKm: 0.13, dirtPerKm: 0.38, color: '#10b981' },
-      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Air VIP 🚁', isEv: false, isHeli: true, basePrice: 240000, dailyUpkeep: 650, fuelPerKm: 1.0, wearEnginePerKm: 0.09, wearSuspensionPerKm: 0.03, wearTiresPerKm: 0, dirtPerKm: 0.12, color: '#06b6d4' }
+      heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Air VIP 🚁', isEv: false, isHeli: true, basePrice: 240000, dailyUpkeep: 650, fuelPerKm: 1.0, wearEnginePerKm: 0.09, wearSuspensionPerKm: 0.03, wearTiresPerKm: 0, dirtPerKm: 0.12, color: '#06b6d4' },
+      exclusive: { id: 'exclusive', ru: '★ Эксклюзив', en: '★ Exclusive', isEv: false, shopHidden: true, ignoresBayLimit: true, basePrice: 160000, dailyUpkeep: 30, fuelPerKm: 0.44, wearEnginePerKm: 0.055, wearSuspensionPerKm: 0.065, wearTiresPerKm: 0.06, dirtPerKm: 0.22, color: '#a855f7' }
     }),
     CATALOG: Object.freeze([
       { key: 'econ_crown_cab', ru: 'Жёлтое такси Crown', en: 'Crown Yellow Cab', carClass: 'economy', price: 550, bodyStyle: 'sedan_boxy', bodyRu: 'Городское такси', bodyEn: 'US Yellow Cab' },
@@ -1115,7 +1116,13 @@ export const CONFIG = Object.freeze({
       { key: 'biz_escalade', ru: 'Кэдди Эскала VIP', en: 'Caddy Escala VIP', carClass: 'business', price: 44000, bodyStyle: 'luxury_suv', bodyRu: 'Люкс-внедорожник', bodyEn: 'Luxury SUV' },
       { key: 'biz_merc_v', ru: 'Мерко V-Лимо', en: 'Merco V-Limo', carClass: 'business', price: 58000, bodyStyle: 'minivan_vip', bodyRu: 'VIP-микроавтобус', bodyEn: 'VIP Limo Van' },
       { key: 'heli_skybell', ru: 'СкайБелл 407 АэроТакси', en: 'SkyBell 407 AirTaxi', carClass: 'heli', price: 240000, bodyStyle: 'helicopter', bodyRu: 'Аэротакси (3 места)', bodyEn: 'AirTaxi (3-seat)' },
-      { key: 'heli_aerojet', ru: 'АэроДжет H160 VIP', en: 'AeroJet H160 VIP', carClass: 'heli', price: 520000, bodyStyle: 'helicopter_vip', bodyRu: 'VIP-вертолёт (6 мест)', bodyEn: 'VIP Chopper (6-seat)' }
+      { key: 'heli_aerojet', ru: 'АэроДжет H160 VIP', en: 'AeroJet H160 VIP', carClass: 'heli', price: 520000, bodyStyle: 'helicopter_vip', bodyRu: 'VIP-вертолёт (6 мест)', bodyEn: 'VIP Chopper (6-seat)' },
+      { key: 'biz_roulette_gt', ru: 'Роял Рулет GT', en: 'Royale Roulette GT', carClass: 'business', price: 65000, bodyStyle: 'exec_sedan_sport', bodyRu: 'Бизнес-трофей (колесо)', bodyEn: 'Wheel Trophy Sedan', capacity: 4, luggage: 'large', isEv: false, shopHidden: true, wheelOnly: true, ignoresBayLimit: true, fareMult: 1.25, exclusiveTheme: { a: '#f59e0b', b: '#fbbf24', c: '#38bdf8', glow: 'rgba(251,191,36,0.55)' } },
+      { key: 'excl_aether_gtx', ru: 'Этер GT-X', en: 'Aether GT-X', carClass: 'exclusive', price: 145000, bodyStyle: 'excl_hypercar', bodyRu: 'Гипер-купе (EV)', bodyEn: 'Hyper Coupe (EV)', capacity: 2, luggage: 'compact', isEv: true, shopHidden: true, ignoresBayLimit: true, fareMult: 1.72, speedBonusPct: 20, exclusiveTheme: { a: '#a855f7', b: '#ec4899', c: '#fbbf24', glow: 'rgba(168,85,247,0.55)' } },
+      { key: 'excl_sovereign_v12', ru: 'Соверен Фантом V12', en: 'Sovereign Phantom V12', carClass: 'exclusive', price: 185000, bodyStyle: 'excl_limo', bodyRu: 'Президентский лимузин', bodyEn: 'Presidential Limo', capacity: 6, luggage: 'large', isEv: false, shopHidden: true, ignoresBayLimit: true, fareMult: 1.95, exclusiveTheme: { a: '#fbbf24', b: '#f59e0b', c: '#fde68a', glow: 'rgba(251,191,36,0.58)' } },
+      { key: 'excl_solstice_spyder', ru: 'Солстис Спайдер', en: 'Solstice Spyder', carClass: 'exclusive', price: 138000, bodyStyle: 'excl_spyder', bodyRu: 'Люкс-кабриолет', bodyEn: 'Luxury Roadster', capacity: 2, luggage: 'compact', isEv: false, shopHidden: true, ignoresBayLimit: true, fareMult: 1.65, tipBonusPct: 40, exclusiveTheme: { a: '#fb7185', b: '#f97316', c: '#fbbf24', glow: 'rgba(251,113,133,0.55)' } },
+      { key: 'excl_nova_6x6', ru: 'Нова Горизонт 6×6', en: 'Nova Horizon 6×6', carClass: 'exclusive', price: 168000, bodyStyle: 'excl_6x6', bodyRu: 'VIP-внедорожник 6×6', bodyEn: '6×6 VIP Off-Roader', capacity: 7, luggage: 'xl', isEv: false, shopHidden: true, ignoresBayLimit: true, fareMult: 1.80, exclusiveTheme: { a: '#10b981', b: '#34d399', c: '#fbbf24', glow: 'rgba(16,185,129,0.55)' } },
+      { key: 'excl_chronos_pod', ru: 'Хронос Аэро-Шаттл', en: 'Chronos Aero-Shuttle', carClass: 'exclusive', price: 158000, bodyStyle: 'excl_shuttle', bodyRu: 'Концепт-шаттл (EV)', bodyEn: 'Aero Concept Shuttle', capacity: 5, luggage: 'large', isEv: true, shopHidden: true, ignoresBayLimit: true, fareMult: 1.76, wearMult: 0.45, exclusiveTheme: { a: '#06b6d4', b: '#3b82f6', c: '#ec4899', glow: 'rgba(6,182,212,0.55)' } }
     ]),
     USED_MARKET: Object.freeze({
       OFFERS_COUNT: 4,
@@ -1174,8 +1181,8 @@ export const CONFIG = Object.freeze({
       smoke: { id: 'smoke', ru: 'Разминка', en: 'Stretch Break', minSec: 5, maxSec: 8 },
       restroom: { id: 'restroom', ru: 'Пит-стоп', en: 'Pit Stop', minSec: 4, maxSec: 7 }
     }),
-    FIRST_NAMES_RU: Object.freeze(['Alex', 'Jordan', 'Maya', 'Liam', 'Chloe', 'Marcus', 'Sofia', 'Ethan', 'Noah', 'Olivia', 'Lucas', 'Emma', 'Mateo', 'Zoe', 'Kai', 'Harper']),
-    LAST_NAMES_RU: Object.freeze(['Carter', 'Miller', 'Brooks', 'Hayes', 'Taylor', 'Grant', 'Parker', 'Reed', 'Cole', 'Bennett', 'Morgan', 'Foster', 'Cooper', 'Bailey', 'Price', 'Ward']),
+    FIRST_NAMES_RU: Object.freeze(['Алекс', 'Джордан', 'Майя', 'Лиам', 'Хлоя', 'Маркус', 'София', 'Итан', 'Ной', 'Оливия', 'Лукас', 'Эмма', 'Матео', 'Зои', 'Кай', 'Харпер']),
+    LAST_NAMES_RU: Object.freeze(['Картер', 'Миллер', 'Брукс', 'Хейз', 'Тейлор', 'Грант', 'Паркер', 'Рид', 'Коул', 'Беннетт', 'Морган', 'Фостер', 'Купер', 'Бэйли', 'Прайс', 'Уорд']),
     FIRST_NAMES_EN: Object.freeze(['Alex', 'Jordan', 'Maya', 'Liam', 'Chloe', 'Marcus', 'Sofia', 'Ethan', 'Noah', 'Olivia', 'Lucas', 'Emma', 'Mateo', 'Zoe', 'Kai', 'Harper']),
     LAST_NAMES_EN: Object.freeze(['Carter', 'Miller', 'Brooks', 'Hayes', 'Taylor', 'Grant', 'Parker', 'Reed', 'Cole', 'Bennett', 'Morgan', 'Foster', 'Cooper', 'Bailey', 'Price', 'Ward'])
   }),
@@ -1194,13 +1201,13 @@ export const CONFIG = Object.freeze({
     OVERDUE_RATING_PENALTY: 0.02,
     MIN_SIGNATURE_LENGTH_PX: 0,
     VIOLATIONS: Object.freeze([
-      { id: 'speed_20_40', severity: 1, amount: 60, articleRu: 'VC §22350 Speeding', articleEn: 'City Code §22350 Speeding', descRu: 'Превышение скорости на городском участке.', descEn: '12 mph over speed limit on boulevard cam.' },
-      { id: 'stop_line', severity: 1, amount: 75, articleRu: 'VC §21453 Crosswalk', articleEn: 'City Code §21453 Stop Line', descRu: 'Заезд за стоп-линию перед переходом.', descEn: 'Rolling past crosswalk line at intersection.' },
-      { id: 'marking_cross', severity: 1, amount: 85, articleRu: 'VC §21658 Lane Shift', articleEn: 'City Code §21658 Solid Line', descRu: 'Пересечение сплошной линии разметки.', descEn: 'Quick lane cut across double solid line.' },
-      { id: 'bus_lane', severity: 1, amount: 95, articleRu: 'DOT Bus Lane', articleEn: 'DOT Bus Lane Ticket', descRu: 'Посадка пассажира на полосе общественного транспорта.', descEn: 'Brief curb pickup in express bus lane.' },
-      { id: 'wrong_parking', severity: 2, amount: 120, articleRu: 'Red Curb Zone', articleEn: 'Metro Red Curb Ticket', descRu: 'Высадка под знаком «Остановка запрещена».', descEn: 'Drop-off inside fire/loading curb zone.' },
-      { id: 'red_light', severity: 2, amount: 150, articleRu: 'Traffic Signal Cam', articleEn: 'Signal Camera Citation', descRu: 'Проезд перекрёстка на запрещающий жёлтый сигнал.', descEn: 'Late crossing on amber-to-red signal.' },
-      { id: 'speed_40_60', severity: 2, amount: 180, articleRu: 'Expressway Cam', articleEn: 'Expressway Speed Citation', descRu: 'Превышение скорости при перестроении на магистраль.', descEn: '25 mph over limit rushing an airport fare.' }
+      { id: 'speed_20_40', severity: 1, amount: 60, articleRu: 'КоАП §22350 Превышение', articleEn: 'City Code §22350 Speeding', descRu: 'Превышение скорости на городском участке.', descEn: '12 mph over speed limit on boulevard cam.' },
+      { id: 'stop_line', severity: 1, amount: 75, articleRu: 'КоАП §21453 Стоп-линия', articleEn: 'City Code §21453 Stop Line', descRu: 'Заезд за стоп-линию перед переходом.', descEn: 'Rolling past crosswalk line at intersection.' },
+      { id: 'marking_cross', severity: 1, amount: 85, articleRu: 'КоАП §21658 Сплошная', articleEn: 'City Code §21658 Solid Line', descRu: 'Пересечение сплошной линии разметки.', descEn: 'Quick lane cut across double solid line.' },
+      { id: 'bus_lane', severity: 1, amount: 95, articleRu: 'Выделенная полоса ОТ', articleEn: 'DOT Bus Lane Ticket', descRu: 'Посадка пассажира на полосе общественного транспорта.', descEn: 'Brief curb pickup in express bus lane.' },
+      { id: 'wrong_parking', severity: 2, amount: 120, articleRu: 'Остановка у красной зоны', articleEn: 'Metro Red Curb Ticket', descRu: 'Высадка под знаком «Остановка запрещена».', descEn: 'Drop-off inside fire/loading curb zone.' },
+      { id: 'red_light', severity: 2, amount: 150, articleRu: 'Камера: красный свет', articleEn: 'Signal Camera Citation', descRu: 'Проезд перекрёстка на запрещающий сигнал.', descEn: 'Late crossing on amber-to-red signal.' },
+      { id: 'speed_40_60', severity: 2, amount: 180, articleRu: 'Камера на магистрали', articleEn: 'Expressway Speed Citation', descRu: 'Превышение скорости при перестроении на магистраль.', descEn: '25 mph over limit rushing an airport fare.' }
     ])
   }),
 
@@ -1290,12 +1297,13 @@ export const CONFIG = Object.freeze({
       comfort_plus: { id: 'comfort_plus', ru: 'Комфорт+', en: 'Comfort+', boardingFare: 340, baseFarePerKm: 75, minKm: 5, maxKm: 12, weight: 0.11 },
       electro: { id: 'electro', ru: 'Зелёный EV', en: 'Green EV', boardingFare: 520, baseFarePerKm: 115, minKm: 4, maxKm: 12, weight: 0.10 },
       business: { id: 'business', ru: 'VIP Бизнес', en: 'VIP Business', boardingFare: 720, baseFarePerKm: 165, minKm: 6, maxKm: 15, weight: 0.09 },
+      exclusive: { id: 'exclusive', ru: '★ Эксклюзив', en: '★ Exclusive', boardingFare: 1280, baseFarePerKm: 295, minKm: 6, maxKm: 16, weight: 0.07 },
       heli: { id: 'heli', ru: 'Авиа VIP 🚁', en: 'Air VIP 🚁', boardingFare: 4800, baseFarePerKm: 820, minKm: 8, maxKm: 20, weight: 0.16, isHeli: true }
     }),
-    HELI_POINTS_RU: Object.freeze(['Downtown Skyport', 'VIP Jet Terminal', 'Marina Helipad', 'Summit Tower Pad', 'Golf Club Pad']),
+    HELI_POINTS_RU: Object.freeze(['Деловой Скайпорт', 'VIP-терминал джетов', 'Вертодром Марины', 'Башня Саммит', 'Гольф-клуб']),
     HELI_POINTS_EN: Object.freeze(['Downtown Skyport', 'VIP Jet Terminal', 'Marina Helipad', 'Summit Tower Pad', 'Golf Club Pad']),
-    STREETS_FROM_RU: Object.freeze(['Oak St & 4th', 'Sunset Blvd', 'Union Station', 'Westfield Mall', 'Maple Ave 18', 'Tech Campus', 'Airport T1', 'Harbor Pier 3', 'Central Park West', 'Broadway 42']),
-    STREETS_TO_RU: Object.freeze(['Grand Plaza', 'Skyline Lofts', 'City Arena', 'Airport T2', 'Bayfront Hotel', 'Financial Ctr', 'Highland Rd', 'University Ave', 'Ocean Drive', '5th Ave Tower']),
+    STREETS_FROM_RU: Object.freeze(['Оук-стрит, 4', 'Бульвар Сансет', 'Вокзал Юнион', 'ТРЦ Вестфилд', 'Мейпл-авеню, 18', 'Технокампус', 'Аэропорт Т1', 'Пирс Гавани 3', 'Сентрал-парк Вест', 'Бродвей, 42']),
+    STREETS_TO_RU: Object.freeze(['Гранд Плаза', 'Скайлайн Лофтс', 'Сити Арена', 'Аэропорт Т2', 'Отель Бэйфронт', 'Финансовый центр', 'Хайленд-роуд', 'Университи-авеню', 'Оушен-драйв', 'Башня 5-й авеню']),
     STREETS_FROM_EN: Object.freeze(['Oak St & 4th', 'Sunset Blvd', 'Union Station', 'Westfield Mall', 'Maple Ave 18', 'Tech Campus', 'Airport T1', 'Harbor Pier 3', 'Central Park West', 'Broadway 42']),
     STREETS_TO_EN: Object.freeze(['Grand Plaza', 'Skyline Lofts', 'City Arena', 'Airport T2', 'Bayfront Hotel', 'Financial Ctr', 'Highland Rd', 'University Ave', 'Ocean Drive', '5th Ave Tower']),
     RATING: Object.freeze({
@@ -1734,21 +1742,24 @@ export const CONFIG = Object.freeze({
     { day: 4, type: 'cash', amount: 3500, icon: '💰', title: 'Tycoon Stash', titleRu: 'Сейф магната', label: '+$3.5K', labelRu: '+$3.5K' },
     { day: 5, type: 'car', carKey: 'comf_prios', cashFallback: 5400, icon: '🚕', title: 'Free Hybrid Cab', titleRu: 'Гибрид в подарок', label: 'Toyo Prios', labelRu: 'Тойо Приос' },
     { day: 6, type: 'boost', boostMin: 20, cashBonus: 8000, icon: '🔥', title: 'Mega Surge', titleRu: 'Мега-ускорение', label: '2× 20m + $8K', labelRu: '2× 20м + $8K' },
-    { day: 7, type: 'car_plus_cash', carKey: 'ev_cybercab', cashBonus: 25000, icon: '👑', title: 'CyberCab VIP', titleRu: 'CyberCab VIP', label: 'CyberCab + $25K', labelRu: 'CyberCab + $25K' }
+    { day: 7, type: 'exclusive_random', cashBonus: 25000, cashFallback: 60000, icon: '★', title: 'Random Exclusive ★', titleRu: 'Случайный Эксклюзив ★', label: '1 of 5 ★ + $25K', labelRu: '1 из 5 ★ + $25K' }
   ]),
 
   // 8-Slice Lucky Spin Wheel (first spin FREE + every 5 min or Rewarded Ad)
   LUCKY_SPIN: Object.freeze({
     COOLDOWN_MS: 300000,
+    EXCLUSIVE_PITY_LIMIT: 25,
+    EXCLUSIVE_CHANCE_PCT: 3,
+    JACKPOT_CHANCE_PCT: 4,
     SLICES: Object.freeze([
-      { id: 'cash_small', type: 'cash', mult: 1.0, color: '#f59e0b', label: 'CASH DROP', labelEn: 'CASH DROP', labelRu: 'КЭШ-ДРОП', icon: '💵' },
-      { id: 'boost_5m', type: 'boost', boostMin: 5, color: '#10b981', label: '2× INCOME', labelEn: '2× INCOME', labelRu: '2× ДОХОД', icon: '⚡' },
-      { id: 'tune_all', type: 'tune', color: '#38bdf8', label: 'FULL TUNE', labelEn: 'FULL TUNE', labelRu: 'ТОП-ТЮНИНГ', icon: '🛠️' },
-      { id: 'cash_big', type: 'cash', mult: 2.5, color: '#eab308', label: 'BIG BAG', labelEn: 'BIG BAG', labelRu: 'КРУПНЫЙ КУШ', icon: '💰' },
-      { id: 'green_wave', type: 'wave', durationMs: 45000, color: '#22c55e', label: 'GREEN WAVE', labelEn: 'GREEN WAVE', labelRu: 'ЗЕЛЁНАЯ ВОЛНА', icon: '🟢' },
-      { id: 'free_upg', type: 'upgrade', color: '#a855f7', label: 'FREE UPGRADE', labelEn: 'FREE UPGRADE', labelRu: 'БЕСПЛ. АПГРЕЙД', icon: '🏗️' },
-      { id: 'cash_mega', type: 'cash', mult: 4.5, color: '#fb7185', label: 'VIP VAULT', labelEn: 'VIP VAULT', labelRu: 'VIP-СЕЙФ', icon: '💎' },
-      { id: 'jackpot', type: 'cash', mult: 7.0, color: '#ffb800', label: 'JACKPOT!', labelEn: 'JACKPOT!', labelRu: 'ДЖЕКПОТ!', icon: '👑' }
+      { id: 'cash_small', type: 'cash', mult: 1.0, weight: 24, color: '#f59e0b', label: 'CASH DROP', labelEn: 'CASH DROP', labelRu: 'КЭШ-ДРОП', icon: '💵' },
+      { id: 'boost_5m', type: 'boost', boostMin: 5, weight: 18, color: '#10b981', label: '2× INCOME', labelEn: '2× INCOME', labelRu: '2× ДОХОД', icon: '⚡' },
+      { id: 'tune_all', type: 'tune', weight: 15, color: '#38bdf8', label: 'FULL TUNE', labelEn: 'FULL TUNE', labelRu: 'ТОП-ТЮНИНГ', icon: '🛠️' },
+      { id: 'cash_big', type: 'cash', mult: 2.5, weight: 17, color: '#eab308', label: 'BIG BAG', labelEn: 'BIG BAG', labelRu: 'КРУПНЫЙ КУШ', icon: '💰' },
+      { id: 'green_wave', type: 'wave', durationMs: 45000, weight: 10, color: '#22c55e', label: 'GREEN WAVE', labelEn: 'GREEN WAVE', labelRu: 'ЗЕЛЁНАЯ ВОЛНА', icon: '🟢' },
+      { id: 'free_upg', type: 'upgrade', weight: 9, color: '#a855f7', label: 'FREE UPGRADE', labelEn: 'FREE UPGRADE', labelRu: 'БЕСПЛ. АПГРЕЙД', icon: '🏗️' },
+      { id: 'jackpot', type: 'cash', mult: 18.0, weight: 4, color: '#ffb800', label: 'JACKPOT!', labelEn: 'JACKPOT!', labelRu: 'ДЖЕКПОТ!', icon: '👑', isJackpot: true },
+      { id: 'exclusive_car', type: 'exclusive', weight: 3, color: '#c084fc', label: 'EXCLUSIVE ★', labelEn: 'EXCLUSIVE ★', labelRu: 'ЭКСКЛЮЗИВ ★', icon: '★', isExclusive: true }
     ])
   }),
 

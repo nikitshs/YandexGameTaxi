@@ -396,6 +396,67 @@ function synthUnlockRegion(ctx, dest) {
   }
 }
 
+function synthExclusiveDrop(ctx, dest) {
+  const t0 = ctx.currentTime;
+  // 1. Filtered shimmer riser (~0.65s) building anticipation under the silhouette
+  spawnFilteredNoise(ctx, dest, { startAt: t0, duration: 0.65, filterType: 'bandpass', freqStart: 320, freqEnd: 3800, q: 2.2, peak: 0.22 });
+  const riser = ctx.createOscillator();
+  const rg = ctx.createGain();
+  riser.type = 'sine';
+  riser.frequency.setValueAtTime(196, t0);
+  riser.frequency.exponentialRampToValueAtTime(784, t0 + 0.64);
+  rg.gain.setValueAtTime(0.0001, t0);
+  rg.gain.linearRampToValueAtTime(0.14, t0 + 0.52);
+  rg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.68);
+  riser.connect(rg); rg.connect(dest);
+  riser.start(t0); riser.stop(t0 + 0.70);
+
+  // 2. Velvet deep sub-drop at reveal moment (t = 0.66s)
+  const hit = t0 + 0.66;
+  const sub = ctx.createOscillator();
+  const sg = ctx.createGain();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(140, hit);
+  sub.frequency.exponentialRampToValueAtTime(46, hit + 0.48);
+  sg.gain.setValueAtTime(0.0001, hit);
+  sg.gain.linearRampToValueAtTime(0.42, hit + 0.015);
+  sg.gain.exponentialRampToValueAtTime(0.0001, hit + 0.56);
+  sub.connect(sg); sg.connect(dest);
+  sub.start(hit); sub.stop(hit + 0.58);
+
+  // 3. Broad crystalline chord + shimmering bell/harp arpeggio (~1.5s tail)
+  const arp = [
+    [523.25, 0.00, 1.35, 'triangle', 0.14], // C5
+    [659.25, 0.06, 1.25, 'sine', 0.13],     // E5
+    [783.99, 0.12, 1.25, 'triangle', 0.14], // G5
+    [987.77, 0.19, 1.20, 'sine', 0.12],     // B5
+    [1174.66, 0.27, 1.15, 'sine', 0.11],    // D6
+    [1567.98, 0.36, 1.05, 'sine', 0.10],    // G6
+    [2093.00, 0.46, 0.95, 'sine', 0.08]     // C7 bell sparkle
+  ];
+  for (const [f, d, dur, tp, vol] of arp) {
+    const o = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    const g = ctx.createGain();
+    const st = hit + d;
+    o.type = tp;
+    o2.type = 'sine';
+    o.frequency.setValueAtTime(f, st);
+    o2.frequency.setValueAtTime(f * 2.0, st);
+    g.gain.setValueAtTime(0.0001, st);
+    g.gain.linearRampToValueAtTime(vol, st + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+    o.connect(g);
+    const hg = ctx.createGain();
+    hg.gain.value = 0.28;
+    o2.connect(hg); hg.connect(g);
+    g.connect(dest);
+    o.onended = () => { try { o.disconnect(); o2.disconnect(); hg.disconnect(); g.disconnect(); } catch {} };
+    o.start(st); o2.start(st);
+    o.stop(st + dur + 0.03); o2.stop(st + dur + 0.03);
+  }
+}
+
 export function initAudio() {
   subscribe('pause_changed', syncAudioMuteState);
   subscribe('settings_changed', syncAudioMuteState);
@@ -433,6 +494,10 @@ export function playSfx(kind, opts = null) {
   }
   if (kind === 'unlock_region') {
     runWhenAudioReady((ctx, dest) => synthUnlockRegion(ctx, dest));
+    return;
+  }
+  if (kind === 'exclusive_drop') {
+    runWhenAudioReady((ctx, dest) => synthExclusiveDrop(ctx, dest));
     return;
   }
 

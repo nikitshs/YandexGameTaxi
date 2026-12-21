@@ -292,7 +292,7 @@ window.__BAKE_ALL_PREVIEWS = () => {
       : createDetailedCarMesh(carNew, paint, true);
     out[`cars/${item.key}.webp`] = fitAndRender(builtNew.group, 256, 160, 2.48, 0.34, 0.96, collectCarExcludes(builtNew));
 
-    if (item.carClass !== 'heli') {
+    if (item.carClass !== 'heli' && !item.shopHidden) {
       const carUsed = { modelKey: item.key, class: item.carClass, condition: 42, cleanliness: 36, isUsed: true, isBroken: false, mileage: 145000 };
       const builtUsed = createDetailedCarMesh(carUsed, paint, true);
       out[`cars/${item.key}_used.webp`] = fitAndRender(builtUsed.group, 256, 160, 2.48, 0.34, 0.96, collectCarExcludes(builtUsed));

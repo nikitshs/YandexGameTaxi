@@ -44,6 +44,8 @@ import { getTotalRevenueMultiplier, formatRubles } from './economy.js';
 import {
   checkCarReadyForTrip,
   isElectricCar,
+  isExclusiveCar,
+  getExclusiveStars,
   isHelicopter,
   evaluateTireSeasonFit,
   applyTripStepWearToCar,
@@ -148,7 +150,7 @@ export function estimateOrderDurationSec(distanceKm, speedFactor = 1.14, isHeli 
   return Math.max(7.5, Math.round(raw * 10) / 10);
 }
 
-const CLASS_RANK = Object.freeze({ economy: 1, comfort: 2, comfort_plus: 2, electro: 3, business: 4, heli: 5 });
+const CLASS_RANK = Object.freeze({ economy: 1, comfort: 2, comfort_plus: 2, electro: 3, business: 4, exclusive: 5, heli: 6 });
 
 export function canCarTakeOrderClass(car, order) {
   if (!car || !order) return { allowed: false, reason: L('Некорректные данные', 'Invalid data') };
@@ -199,6 +201,8 @@ export function canCarTakeOrderClass(car, order) {
       return { allowed: false, reason: L('Нужен электромобиль (Электро EV)', 'Requires Electro EV taxi') };
     case 'business':
       return { allowed: false, reason: L('Нужен класс Бизнес', 'Requires Business class') };
+    case 'exclusive':
+      return { allowed: false, reason: L('Нужен класс ★ Эксклюзив', 'Requires ★ Exclusive car') };
     default:
       return { allowed: false, reason: L('Неизвестный тариф', 'Unknown tariff') };
   }
@@ -311,6 +315,7 @@ function pickSpawnOrderClass() {
     if (ownedClasses.has('comfort')) pool.push('comfort', 'comfort', 'comfort_plus');
     if (ownedClasses.has('electro')) pool.push('electro', 'electro', 'comfort_plus');
     if (ownedClasses.has('business')) pool.push('business', 'business');
+    if (ownedClasses.has('exclusive')) pool.push('exclusive');
     if (ownedClasses.has('heli')) pool.push('heli', 'heli');
     if (pool.length > 0) return pool[randomInt(0, pool.length - 1)];
   }
@@ -324,6 +329,7 @@ function pickSpawnOrderClass() {
     let w = e.weight;
     const rank = CLASS_RANK[e.id] || 1;
     if (e.id === 'heli' && !ownedClasses.has('heli')) w = 0;
+    else if (e.id === 'exclusive' && !ownedClasses.has('exclusive')) w = 0;
     else if (rank > maxOwnedRank && (hasHigherBait || rank > maxOwnedRank + 1)) w = 0;
     if (evClassMults[e.id]) w *= evClassMults[e.id];
     if (localClassMults[e.id]) w *= localClassMults[e.id];
@@ -383,9 +389,9 @@ export function spawnSingleOrder({ silent = false, isFlash = false } = {}) {
   const distanceKm = Math.max(2.0, Math.round(randomRange(clsCfg.minKm, clsCfg.maxKm) * season.distanceMultiplier * 10) / 10);
 
   const isHeliOrder = orderClass === 'heli';
-  const canBeVip = isHeliOrder || (isVipUnlocked() && ['comfort_plus', 'business', 'electro'].includes(orderClass));
+  const canBeVip = isHeliOrder || (isVipUnlocked() && ['comfort_plus', 'business', 'electro', 'exclusive'].includes(orderClass));
   const vipChance = CONFIG.ORDERS.RATING.VIP_BASE_CHANCE + mkt.vipExtraChance + hubVipBonus + contractVipBonus;
-  const isVip = isHeliOrder || (canBeVip && Math.random() < vipChance);
+  const isVip = isHeliOrder || orderClass === 'exclusive' || (canBeVip && Math.random() < vipChance);
 
   const dispShift = getActiveShiftStatus('dispatcher');
   const dispLvl = dispShift.isAvailable ? dispShift.level : 0;
@@ -466,7 +472,9 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
   const clsFit = canCarTakeOrderClass(car, order);
   removeOrder(orderId);
 
-  const speedFactor = getDriverSpeedFactor(driver) * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
+  const carTpl = CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey);
+  const speedBonusMult = carTpl?.speedBonusPct ? 1 + carTpl.speedBonusPct / 100 : 1.0;
+  const speedFactor = getDriverSpeedFactor(driver) * speedBonusMult * (hasResearch('gps_dispatch') ? 1.15 : 1.0);
   const isManualRide = false; // Western 3D cruise: cab drives visibly on street so player can tap for Nitro!
   const isFounderShift = Boolean(driver.isPlayer);
   const durationSec = estimateOrderDurationSec(order.distanceKm, speedFactor, Boolean(order.isHeli || isHelicopter(car)));
@@ -638,7 +646,7 @@ export function calculatePassengerScore({ car, driverSnapshot, order, brokeDown,
   }
 
   score += randomRange(-r.NOISE_AMPLITUDE, r.NOISE_AMPLITUDE);
-  if (order?.isClassUpgrade) score += 0.1;
+  if (order?.isClassUpgrade) score += isExclusiveCar(car) ? 0.15 : 0.1;
 
   let finalScore = clamp(score, r.MIN_SCORE, r.MAX_SCORE);
   if (brokeDown) finalScore = Math.min(r.MAX_SCORE_ON_BREAKDOWN, finalScore);
@@ -784,7 +792,16 @@ function finalizeTrip(trip) {
   const disciplineMult = state.director?.discipline ?? 1.0;
   const rushMult = getRushComboMultiplier();
   const bgMult = isBackgroundSim() ? CONFIG.NETWORK_SIM.BG_REVENUE_MULT : 1.0;
-  const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult * rushMult * bgMult));
+  const carTpl = CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey);
+  const isExcl = isExclusiveCar(car);
+  const exclStars = isExcl ? getExclusiveStars(car, state) : 0;
+  const starIncomeMult = isExcl ? 1 + (exclStars - 1) * 0.25 : 1.0;
+  const modelFareBoost = carTpl?.fareMult && car.class === 'exclusive'
+    ? Math.max(1.0, carTpl.fareMult / 1.76)
+    : carTpl?.fareMult && carTpl?.wheelOnly
+      ? carTpl.fareMult
+      : 1.0;
+  const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult * rushMult * bgMult * starIncomeMult * modelFareBoost));
 
   adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });
   const loanRes = applyTripAutoLoanDeduction(payout);
@@ -803,7 +820,10 @@ function finalizeTrip(trip) {
     tipAmount = calculateDriverTip(liveDriver.rating, payout, score, trip.order.isNightUnpleasant);
   }
   if (trip.isClassUpgrade) {
-    tipAmount += Math.max(15, Math.round(payout * 0.15));
+    tipAmount += Math.max(15, Math.round(payout * (isExcl ? 0.30 : 0.15)));
+  }
+  if (carTpl?.tipBonusPct) {
+    tipAmount += Math.round(tipAmount * (carTpl.tipBonusPct / 100));
   }
   if (tipAmount > 0) {
     adjustMoney(tipAmount, 'tips', { driverId: liveDriver?.id || 'player', orderId: trip.order.id });
@@ -837,11 +857,12 @@ function finalizeTrip(trip) {
   pushFloatingFeedback({
     text: `+${formatRubles(totalEarned)}`,
     subtext: '',
-    color: isGold ? '#fbbf24' : '#4ade80',
+    color: isExcl ? '#e879f9' : isGold ? '#fbbf24' : '#4ade80',
+    exclusive: isExcl,
     priceBadge: null,
     worldPos: stayInCityWithOperator ? null : { x: 2.5, y: 0, z: 10.5 }
   });
-  emitEvent('trip_completed', { trip, carId: car.id, isClassUpgrade: Boolean(trip.isClassUpgrade), payout: totalEarned, score, priceBadge: null });
+  emitEvent('trip_completed', { trip, carId: car.id, isExclusive: isExcl, isClassUpgrade: Boolean(trip.isClassUpgrade), payout: totalEarned, score, priceBadge: null });
 
   if (!trip.driverSnapshot.isPlayer && liveDriver) {
     if (isFeatureUnlocked('fines', state)) {
