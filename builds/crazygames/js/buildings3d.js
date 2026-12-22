@@ -16,6 +16,7 @@ import {
   getAwningTexture,
   getBuildingShadowMat
 } from './textures3d.js';
+import { cloneBuildingGlb } from './models3d.js';
 
 export const BASE_CORE_POSITIONS = Object.freeze({
   parking_canopy: { x: 0.0, z: -0.3 },
@@ -960,6 +961,34 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   // Живая благоустроенная территория: парковка, подъезд к дороге, фонари, клумбы, скамейка и техблок
   if (zoneId !== 'roadside_fuel' && !isInflatable) {
     addBuildingSiteGrounds(g, slotCfg, BUILDING_SITE_THEMES[zoneId] || {});
+  }
+
+  // Optional self-contained binary .glb override (falls back silently to procedural architecture below)
+  const glbBuilding = cloneBuildingGlb(zoneId, {
+    width: Math.max(2.4, w - 1.2),
+    depth: Math.max(2.4, d - 1.2),
+    baseY: zoneId === 'roadside_fuel' || isInflatable ? 0 : 0.12
+  });
+  if (glbBuilding) {
+    g.add(glbBuilding.root);
+    if (!isInflatable) addBuildingShadow(g, w - 0.6, d - 0.8, 0, -0.1, 0.112);
+    registerPickBox(
+      g,
+      pickTargets,
+      {
+        kind: 'building',
+        zoneId,
+        title,
+        sub,
+        bounds: { cx: slotCfg.x, cz: slotCfg.z, w, d }
+      },
+      w,
+      5.5,
+      d
+    );
+    parent.add(g);
+    activeBuildPalette = null;
+    return;
   }
 
   switch (zoneId) {

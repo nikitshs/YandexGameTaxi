@@ -24,6 +24,7 @@ const SHARED_MODULES = [
   'main.js',
   'market.js',
   'minigames.js',
+  'models3d.js',
   'orders.js',
   'preview3d.js',
   'render.js',
@@ -66,6 +67,18 @@ for (const rel of ['banner_en.jpg', 'icon_en.jpg', 'favicon_en.png', path.join('
   }
 }
 
+// 2a. Sync local vendor loaders (GLTFLoader + BufferGeometryUtils, Three.js r160, zero CDN)
+for (const vFile of ['GLTFLoader.js', 'BufferGeometryUtils.js']) {
+  const vSrc = path.join(SRC_JS, 'vendor', vFile);
+  if (!fs.existsSync(vSrc)) continue;
+  for (const t of TARGETS) {
+    if (t.name === 'playgama') continue;
+    const vDst = path.join(t.dir, 'js', 'vendor', vFile);
+    fs.mkdirSync(path.dirname(vDst), { recursive: true });
+    fs.copyFileSync(vSrc, vDst);
+  }
+}
+
 function copyDirRecursive(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
   for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
@@ -76,8 +89,8 @@ function copyDirRecursive(src, dst) {
   }
 }
 
-// 2b. Mirror baked 3D WebP previews and compressed audio assets to TaxiSim and CrazyGames
-for (const sub of ['previews', 'audio']) {
+// 2b. Mirror baked 3D WebP previews, compressed audio assets, and optional GLB models to TaxiSim and CrazyGames
+for (const sub of ['previews', 'audio', 'models']) {
   const srcDir = path.join(ROOT, 'builds', 'playgama', 'assets', sub);
   if (!fs.existsSync(srcDir)) continue;
   for (const t of TARGETS) {

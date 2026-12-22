@@ -86,6 +86,7 @@ import {
   getCoreDelta
 } from './buildings3d.js';
 import { setTextureMaxAnisotropy, getGrassTexture } from './textures3d.js';
+import { initModels3D, getModelsDebugInfo } from './models3d.js';
 import {
   createDetailedCarMesh,
   createDetailedHelicopterMesh,
@@ -4501,7 +4502,7 @@ function stepVehicleKinematics(actor, totalDtSec, vehicleId = null) {
     actor.z += (moveZ / norm) * stepDist;
 
     if (actor.wheels) {
-      const spin = stepDist / 0.23;
+      const spin = (stepDist / 0.23) * (actor.wheelSpinSign || 1);
       for (const w of actor.wheels) w.rotation.x -= spin;
     }
     if (stepDist > 0.001) movedAny = true;
@@ -6924,6 +6925,10 @@ export function initRenderer(canvasElement) {
   renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   setTextureMaxAnisotropy(renderer.capabilities?.getMaxAnisotropy?.() || 2);
+  initModels3D((kind) => {
+    if (kind === 'buildings') zonesDirty = true;
+    sceneDirty = true;
+  });
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color('#b8c8be');
@@ -7623,4 +7628,20 @@ export function renderTerritoryFrame(realDtSec) {
     lastMarkersMs = nowMs;
     markersForceUpdate = false;
   }
+}
+
+export function getRendererDebugInfo() {
+  if (!renderer) return null;
+  const info = renderer.info || {};
+  return {
+    drawCalls: info.render?.calls ?? 0,
+    triangles: info.render?.triangles ?? 0,
+    lines: info.render?.lines ?? 0,
+    points: info.render?.points ?? 0,
+    geometries: info.memory?.geometries ?? 0,
+    textures: info.memory?.textures ?? 0,
+    programs: info.programs?.length ?? 0,
+    lowGraphics: Boolean(getState().settings?.lowGraphics),
+    models: getModelsDebugInfo()
+  };
 }

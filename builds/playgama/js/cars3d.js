@@ -13,6 +13,7 @@ import {
   getCarbonTexture,
   getContactShadowTexture
 } from './textures3d.js';
+import { hasCarGlb, cloneCarGlb } from './models3d.js';
 
 function markSharedGeo(geo) {
   geo.userData.shared = true;
@@ -351,7 +352,8 @@ export function getCarVisualKey(car, paintHex, isTaxi = true) {
   const dirty = (car?.cleanliness ?? 100) < 55 ? 1 : 0;
   const broken = car?.isBroken || car?.accidentBreakdown ? 1 : 0;
   const stars = Number(car?.stars || 1);
-  return `${car?.modelKey || car?.class || 'sedan'}|${paintHex}|w${wearTier}|d${dirty}|b${broken}|s${stars}|${isTaxi ? 1 : 0}`;
+  const glbFlag = hasCarGlb(car?.modelKey) ? 1 : 0;
+  return `${car?.modelKey || car?.class || 'sedan'}|${paintHex}|w${wearTier}|d${dirty}|b${broken}|s${stars}|${isTaxi ? 1 : 0}|g${glbFlag}`;
 }
 
 export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
@@ -386,6 +388,88 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   // Subtle suspension roll tilt when broken / critically worn
   if (isBroken) bodyRoot.rotation.z = 0.055;
   else if (wearTier === 3) bodyRoot.rotation.z = -0.036;
+
+  // Optional self-contained binary .glb override (falls back silently to procedural mesh below)
+  const glbCar = cloneCarGlb(car?.modelKey, spec);
+  if (glbCar) {
+    bodyRoot.add(glbCar.root);
+    const totalH = spec.sillY + spec.lowerH + spec.cabinH;
+    const hitMat = getTexturedSharedMat('car_glb_pick', () => new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    }));
+    const bodyMesh = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, hitMat);
+    bodyMesh.scale.set(spec.width, totalH, spec.length);
+    bodyMesh.position.set(0, totalH * 0.5, 0);
+    bodyRoot.add(bodyMesh);
+
+    const headHex = wearTier >= 2 ? 0xc8a45c : spec.isCyber ? 0x67e8f9 : spec.isEv ? 0x6ee7b7 : spec.isBiz ? 0xe0f2fe : 0xffe58f;
+    if ((spec.isExcl || spec.isEv) && !isBroken) {
+      const ugHex = spec.isExcl ? new THREE.Color(themeA).getHex() : (spec.isCyber ? 0x22d3ee : 0x10b981);
+      const ugOp = spec.isExcl ? Math.min(0.62, 0.36 + exclStars * 0.08) : 0.28;
+      const ug = new THREE.Mesh(GLOW_PLANE_GEO, getAdditiveGlowMat(ugHex, ugOp, 'radial'));
+      ug.scale.set(spec.width * 1.44, 1, spec.length * 1.18);
+      ug.position.set(0, 0.056, 0);
+      ug.renderOrder = 1;
+      g.add(ug);
+    }
+    const shadowMesh = new THREE.Mesh(GLOW_PLANE_GEO, getVehicleShadowMat());
+    shadowMesh.scale.set(spec.width * 1.48, 1, spec.length * 1.32);
+    shadowMesh.position.set(0, 0.054, 0);
+    shadowMesh.renderOrder = 1;
+    g.add(shadowMesh);
+
+    const beam = new THREE.Mesh(BEAM_PLANE_GEO, getAdditiveGlowMat(headHex, wearTier >= 2 ? 0.26 : 0.44, 'beam'));
+    beam.position.set(0, 0.062, -spec.length * 0.5 - 2.85);
+    beam.renderOrder = 2;
+    beam.visible = false;
+    g.add(beam);
+
+    const tailGlow = new THREE.Mesh(GLOW_PLANE_GEO, getAdditiveGlowMat(0xef4444, 0.32, 'radial'));
+    tailGlow.scale.set(spec.width * 1.45, 1, 1.45);
+    tailGlow.position.set(0, 0.062, spec.length * 0.5 + 0.45);
+    tailGlow.renderOrder = 2;
+    tailGlow.visible = false;
+    g.add(tailGlow);
+
+    const smoke = new THREE.Group();
+    smoke.position.set(0, spec.sillY + spec.lowerH + 0.12, spec.hoodZ);
+    for (let i = 0; i < 3; i += 1) {
+      const puff = new THREE.Mesh(SMOKE_GEO, getSmokeMat(0.62 - i * 0.15));
+      puff.position.set((i - 1) * 0.16, i * 0.28, 0);
+      puff.scale.setScalar(0.72 + i * 0.24);
+      smoke.add(puff);
+    }
+    smoke.visible = isBroken || wearTier === 3;
+    g.add(smoke);
+
+    const nitroFlame = new THREE.Group();
+    nitroFlame.position.set(0, spec.sillY + 0.14, spec.length * 0.5 + 0.10);
+    addPart(nitroFlame, 0.22, 0.14, 0.56, getBasicMat(0x38bdf8), -0.22, 0, 0.22, { castShadow: false });
+    addPart(nitroFlame, 0.22, 0.14, 0.56, getBasicMat(0x38bdf8), 0.22, 0, 0.22, { castShadow: false });
+    nitroFlame.visible = false;
+    g.add(nitroFlame);
+
+    return {
+      group: g,
+      bodyMesh,
+      shadowMesh,
+      wheels: glbCar.wheels,
+      wheelSpinSign: glbCar.wheelSpinSign || 1,
+      headlights: [],
+      headlightBeams: [beam],
+      taillightGlows: [tailGlow],
+      smoke,
+      nitroFlame,
+      exclCrystal: null,
+      isExclusive: spec.isExcl,
+      isGlb: true,
+      exclSparkHex: spec.isExcl ? new THREE.Color(themeB).getHex() : null,
+      wearTier,
+      visualKey: getCarVisualKey(car, paintHex, isTaxi)
+    };
+  }
 
   const bodyMat = getCarMat(effectivePaint, isPremium, wearTier, spec.isExcl);
   const exclGlowMatA = spec.isExcl ? getBasicMat(new THREE.Color(themeA).getHex()) : null;
