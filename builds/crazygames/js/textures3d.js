@@ -58,15 +58,22 @@ export function getAsphaltTexture() {
     if (!cvs) return null;
     const ctx = cvs.getContext('2d');
     const rnd = seededRand(101);
-    ctx.fillStyle = '#3b434f';
+    ctx.fillStyle = '#4c5563';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.fillStyle = 'rgba(26,31,38,0.12)';
-    ctx.fillRect(72, 0, 112, 512);
-    ctx.fillRect(328, 0, 112, 512);
-    for (let i = 0; i < 9500; i += 1) {
-      const v = rnd() > 0.48 ? 168 : 28;
-      ctx.fillStyle = `rgba(${v},${v + 2},${v + 8},${0.03 + rnd() * 0.045})`;
-      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
+    // Subtle worn tire tracks & curb darkening
+    ctx.fillStyle = 'rgba(28,33,42,0.18)';
+    ctx.fillRect(68, 0, 108, 512);
+    ctx.fillRect(336, 0, 108, 512);
+    ctx.fillStyle = 'rgba(24,28,35,0.14)';
+    ctx.fillRect(0, 0, 26, 512);
+    ctx.fillRect(486, 0, 26, 512);
+    // Visible stylized gravel aggregate speckle
+    for (let i = 0; i < 14000; i += 1) {
+      const bright = rnd() > 0.45;
+      ctx.fillStyle = bright
+        ? `rgba(185,194,208,${0.055 + rnd() * 0.08})`
+        : `rgba(26,31,38,${0.065 + rnd() * 0.09})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, 2 + (rnd() > 0.85 ? 2 : 0), 2 + (rnd() > 0.85 ? 1 : 0));
     }
     return finalizeTex(cvs, { repeatX: 2, repeatY: 2 });
   });
@@ -78,20 +85,22 @@ export function getParkingYardTexture() {
     if (!cvs) return null;
     const ctx = cvs.getContext('2d');
     const rnd = seededRand(202);
-    ctx.fillStyle = '#3c434f';
+    ctx.fillStyle = '#56606e';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = 'rgba(24,29,36,0.22)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(30,36,46,0.28)';
+    ctx.lineWidth = 2;
     for (let i = 0; i <= 512; i += 128) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
     }
-    for (let i = 0; i < 7200; i += 1) {
-      const v = rnd() > 0.5 ? 175 : 30;
-      ctx.fillStyle = `rgba(${v},${v + 2},${v + 6},${0.03 + rnd() * 0.04})`;
+    for (let i = 0; i < 10500; i += 1) {
+      const bright = rnd() > 0.48;
+      ctx.fillStyle = bright
+        ? `rgba(205,212,222,${0.045 + rnd() * 0.06})`
+        : `rgba(34,40,48,${0.055 + rnd() * 0.07})`;
       ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
     }
-    return finalizeTex(cvs, { repeatX: 6, repeatY: 6 });
+    return finalizeTex(cvs, { repeatX: 5, repeatY: 4 });
   });
 }
 
@@ -532,6 +541,119 @@ export function getBuildingShadowMat() {
     cachedBuildingShadowMat.userData = { shared: true };
   }
   return cachedBuildingShadowMat;
+}
+
+export function getSolarPanelTexture() {
+  return cached('solar_panel', () => {
+    const cvs = makeCanvas(256, 256);
+    if (!cvs) return null;
+    const ctx = cvs.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 256, 256);
+    grad.addColorStop(0, '#0f3f7a');
+    grad.addColorStop(0.5, '#13529c');
+    grad.addColorStop(1, '#0c305e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = 'rgba(218,236,255,0.72)';
+    ctx.lineWidth = 3;
+    for (let x = 0; x <= 256; x += 64) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+    }
+    for (let y = 0; y <= 256; y += 32) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(226,232,240,0.92)';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 246, 246);
+    return finalizeTex(cvs, { repeatX: 1, repeatY: 1 });
+  });
+}
+
+export function getCorrugatedTexture() {
+  return cached('corrugated', () => {
+    const cvs = makeCanvas(256, 256);
+    if (!cvs) return null;
+    const ctx = cvs.getContext('2d');
+    ctx.fillStyle = '#c8d0dc';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let x = 0; x < 256; x += 16) {
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(x, 0, 6, 256);
+      ctx.fillStyle = 'rgba(30,38,48,0.24)';
+      ctx.fillRect(x + 8, 0, 6, 256);
+    }
+    const ao = ctx.createLinearGradient(0, 180, 0, 256);
+    ao.addColorStop(0, 'rgba(0,0,0,0)');
+    ao.addColorStop(1, 'rgba(0,0,0,0.26)');
+    ctx.fillStyle = ao;
+    ctx.fillRect(0, 180, 256, 76);
+    return finalizeTex(cvs, { repeatX: 1, repeatY: 1 });
+  });
+}
+
+export function getStuccoWallTexture() {
+  return cached('stucco_neutral', () => {
+    const cvs = makeCanvas(256, 256);
+    if (!cvs) return null;
+    const ctx = cvs.getContext('2d');
+    const rnd = seededRand(515);
+    ctx.fillStyle = '#edeae4';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 2400; i += 1) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(80,75,68,0.10)';
+      ctx.fillRect(rnd() * 256, rnd() * 256, 3, 2);
+    }
+    ctx.strokeStyle = 'rgba(60,66,76,0.12)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y <= 256; y += 64) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+    }
+    const ao = ctx.createLinearGradient(0, 185, 0, 256);
+    ao.addColorStop(0, 'rgba(0,0,0,0)');
+    ao.addColorStop(1, 'rgba(0,0,0,0.20)');
+    ctx.fillStyle = ao;
+    ctx.fillRect(0, 185, 256, 71);
+    return finalizeTex(cvs, { repeatX: 1, repeatY: 1 });
+  });
+}
+
+export function getGlbWindowTextures() {
+  return cached('glb_win_pair', () => {
+    const dif = makeCanvas(256, 256);
+    const emi = makeCanvas(256, 256);
+    if (!dif || !emi) return { map: null, emissiveMap: null };
+    const ctx = dif.getContext('2d');
+    const ectx = emi.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 256, 256);
+    grad.addColorStop(0, '#1e324a');
+    grad.addColorStop(0.5, '#2b4764');
+    grad.addColorStop(1, '#142233');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    // Crisp diagonal sky reflection bands
+    ctx.fillStyle = 'rgba(186,230,253,0.20)';
+    ctx.beginPath(); ctx.moveTo(20, 0); ctx.lineTo(76, 0); ctx.lineTo(0, 160); ctx.lineTo(0, 90); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(148, 0); ctx.lineTo(192, 0); ctx.lineTo(76, 256); ctx.lineTo(28, 256); ctx.closePath(); ctx.fill();
+    // Structural mullions + transom
+    ctx.fillStyle = '#0f172a';
+    for (let x = 0; x <= 256; x += 64) ctx.fillRect(x - 3, 0, 6, 256);
+    for (let y = 0; y <= 256; y += 128) ctx.fillRect(0, y - 4, 256, 8);
+    // Warm lit night panes
+    ectx.fillStyle = '#000000';
+    ectx.fillRect(0, 0, 256, 256);
+    const litPanes = [[0, 0], [1, 0], [2, 1], [3, 0], [0, 1], [2, 0]];
+    for (const [cx, cy] of litPanes) {
+      const g = ectx.createLinearGradient(cx * 64, cy * 128, cx * 64, cy * 128 + 128);
+      g.addColorStop(0, '#fff3b0');
+      g.addColorStop(1, '#e8a23c');
+      ectx.fillStyle = g;
+      ectx.fillRect(cx * 64 + 6, cy * 128 + 6, 52, 116);
+    }
+    return {
+      map: finalizeTex(dif, { repeatX: 1, repeatY: 1 }),
+      emissiveMap: finalizeTex(emi, { repeatX: 1, repeatY: 1 })
+    };
+  });
 }
 
 export function getTexturesDebugList() {

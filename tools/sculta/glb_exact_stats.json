@@ -344,7 +344,7 @@
   },
   {
     "rel": "buildings/auto_showroom.glb",
-    "kb": 43.2,
+    "kb": 43.1,
     "tris": 436,
     "meshes": 21,
     "wheels": [],
@@ -362,9 +362,9 @@
   },
   {
     "rel": "buildings/car_wash_t1.glb",
-    "kb": 21.8,
-    "tris": 312,
-    "meshes": 8,
+    "kb": 31.8,
+    "tris": 420,
+    "meshes": 13,
     "wheels": [],
     "rotors": [],
     "brushes": [
@@ -375,9 +375,9 @@
   },
   {
     "rel": "buildings/car_wash_t2.glb",
-    "kb": 25.6,
-    "tris": 352,
-    "meshes": 10,
+    "kb": 33.3,
+    "tris": 432,
+    "meshes": 14,
     "wheels": [],
     "rotors": [],
     "brushes": [
@@ -388,9 +388,9 @@
   },
   {
     "rel": "buildings/car_wash_t3.glb",
-    "kb": 25.6,
-    "tris": 352,
-    "meshes": 10,
+    "kb": 35.6,
+    "tris": 456,
+    "meshes": 15,
     "wheels": [],
     "rotors": [],
     "brushes": [
@@ -455,27 +455,27 @@
   },
   {
     "rel": "buildings/fuel_station_t1.glb",
-    "kb": 21.8,
-    "tris": 224,
-    "meshes": 12,
+    "kb": 34.7,
+    "tris": 340,
+    "meshes": 19,
     "wheels": [],
     "rotors": [],
     "brushes": []
   },
   {
     "rel": "buildings/fuel_station_t2.glb",
-    "kb": 33.1,
-    "tris": 332,
-    "meshes": 17,
+    "kb": 48.7,
+    "tris": 460,
+    "meshes": 25,
     "wheels": [],
     "rotors": [],
     "brushes": []
   },
   {
     "rel": "buildings/fuel_station_t3.glb",
-    "kb": 37.6,
-    "tris": 380,
-    "meshes": 19,
+    "kb": 53.2,
+    "tris": 508,
+    "meshes": 27,
     "wheels": [],
     "rotors": [],
     "brushes": []
@@ -485,33 +485,6 @@
     "kb": 12,
     "tris": 156,
     "meshes": 4,
-    "wheels": [],
-    "rotors": [],
-    "brushes": []
-  },
-  {
-    "rel": "buildings/inflatable_cafe.glb",
-    "kb": 7.4,
-    "tris": 84,
-    "meshes": 3,
-    "wheels": [],
-    "rotors": [],
-    "brushes": []
-  },
-  {
-    "rel": "buildings/inflatable_fuel.glb",
-    "kb": 7.4,
-    "tris": 84,
-    "meshes": 3,
-    "wheels": [],
-    "rotors": [],
-    "brushes": []
-  },
-  {
-    "rel": "buildings/inflatable_shop.glb",
-    "kb": 7.4,
-    "tris": 84,
-    "meshes": 3,
     "wheels": [],
     "rotors": [],
     "brushes": []
@@ -545,27 +518,27 @@
   },
   {
     "rel": "buildings/parking_canopy_t1.glb",
-    "kb": 12.7,
-    "tris": 88,
-    "meshes": 6,
-    "wheels": [],
-    "rotors": [],
-    "brushes": []
-  },
-  {
-    "rel": "buildings/parking_canopy_t2.glb",
-    "kb": 17.8,
-    "tris": 124,
+    "kb": 19.3,
+    "tris": 140,
     "meshes": 9,
     "wheels": [],
     "rotors": [],
     "brushes": []
   },
   {
+    "rel": "buildings/parking_canopy_t2.glb",
+    "kb": 24.3,
+    "tris": 176,
+    "meshes": 12,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
     "rel": "buildings/parking_canopy_t3.glb",
-    "kb": 28.8,
-    "tris": 252,
-    "meshes": 13,
+    "kb": 42.9,
+    "tris": 356,
+    "meshes": 20,
     "wheels": [],
     "rotors": [],
     "brushes": []
@@ -590,9 +563,9 @@
   },
   {
     "rel": "buildings/roadside_fuel.glb",
-    "kb": 33.1,
-    "tris": 332,
-    "meshes": 17,
+    "kb": 48.7,
+    "tris": 460,
+    "meshes": 25,
     "wheels": [],
     "rotors": [],
     "brushes": []
@@ -644,7 +617,7 @@
   },
   {
     "rel": "buildings/towing_depot.glb",
-    "kb": 32.3,
+    "kb": 32.4,
     "tris": 332,
     "meshes": 15,
     "wheels": [],
@@ -671,27 +644,27 @@
   },
   {
     "rel": "buildings/workshop_t1.glb",
-    "kb": 15.9,
-    "tris": 180,
-    "meshes": 7,
+    "kb": 22,
+    "tris": 240,
+    "meshes": 10,
     "wheels": [],
     "rotors": [],
     "brushes": []
   },
   {
     "rel": "buildings/workshop_t2.glb",
-    "kb": 17.4,
-    "tris": 196,
-    "meshes": 7,
+    "kb": 25.4,
+    "tris": 284,
+    "meshes": 11,
     "wheels": [],
     "rotors": [],
     "brushes": []
   },
   {
     "rel": "buildings/workshop_t3.glb",
-    "kb": 24.1,
-    "tris": 272,
-    "meshes": 10,
+    "kb": 33.8,
+    "tris": 372,
+    "meshes": 15,
     "wheels": [],
     "rotors": [],
     "brushes": []
@@ -770,9 +743,9 @@
   },
   {
     "rel": "env/construction_site.glb",
-    "kb": 10.4,
-    "tris": 96,
-    "meshes": 5,
+    "kb": 27.3,
+    "tris": 244,
+    "meshes": 14,
     "wheels": [],
     "rotors": [],
     "brushes": []
@@ -989,6 +962,33 @@
     "kb": 9.2,
     "tris": 112,
     "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tube_man_a.glb",
+    "kb": 22.7,
+    "tris": 342,
+    "meshes": 7,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tube_man_b.glb",
+    "kb": 22.7,
+    "tris": 342,
+    "meshes": 7,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tube_man_c.glb",
+    "kb": 22.7,
+    "tris": 342,
+    "meshes": 7,
     "wheels": [],
     "rotors": [],
     "brushes": []

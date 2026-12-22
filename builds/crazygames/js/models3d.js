@@ -5,6 +5,13 @@
 
 import * as THREE from './vendor/three.module.min.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import {
+  getSolarPanelTexture,
+  getCorrugatedTexture,
+  getStuccoWallTexture,
+  getGlbWindowTextures,
+  getAsphaltTexture
+} from './textures3d.js';
 
 const MANIFEST_URL = './assets/models/manifest.json';
 const MODELS_BASE_URL = './assets/models/';
@@ -52,7 +59,26 @@ function normalizeEntry(entry) {
   return null;
 }
 
-function registerGlbMaterials(root) {
+function applyBoxProjectedUVs(geo, tileScale = 0.35) {
+  const pos = geo?.attributes?.position;
+  if (!pos || pos.count === 0) return;
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  const nrm = geo.attributes.normal;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i += 1) {
+    const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+    const nx = Math.abs(nrm.getX(i)), ny = Math.abs(nrm.getY(i)), nz = Math.abs(nrm.getZ(i));
+    let u = 0, v = 0;
+    if (ny >= nx && ny >= nz) { u = px * tileScale; v = pz * tileScale; }
+    else if (nx >= nz) { u = pz * tileScale; v = py * tileScale; }
+    else { u = px * tileScale; v = py * tileScale; }
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+function registerGlbMaterials(root, category = 'env') {
   let tris = 0;
   let meshes = 0;
   let wheelNodes = 0;
@@ -61,6 +87,11 @@ function registerGlbMaterials(root) {
   let texMax = 0;
   const seenTex = new Set();
   const wheelNames = [];
+  const winPair = getGlbWindowTextures();
+  const solarTex = getSolarPanelTexture();
+  const corrTex = getCorrugatedTexture();
+  const stuccoTex = getStuccoWallTexture();
+  const asphaltTex = getAsphaltTexture();
 
   root.traverse((obj) => {
     const nm = obj.name || '';
@@ -81,8 +112,50 @@ function registerGlbMaterials(root) {
       m.userData = m.userData || {};
       m.userData.shared = true;
       const matName = String(m.name || '').toLowerCase();
+
+      // Box-projected procedural UVs + textures for crisp buildings, windows, roofs & solar panels
+      if (category === 'buildings' || category === 'env') {
+        if (geo && !geo.attributes.uv) {
+          if (matName === 'solar') {
+            geo.computeBoundingBox();
+            const bb = geo.boundingBox;
+            const span = bb ? Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z, 0.5) : 2.0;
+            applyBoxProjectedUVs(geo, 1 / span);
+          } else {
+            applyBoxProjectedUVs(geo, matName === 'win_glass' || matName === 'win_glow' || matName === 'glass_sky' ? 0.42 : 0.34);
+          }
+        }
+        if (matName === 'solar' && solarTex && !m.map) {
+          m.map = solarTex;
+          m.color?.setHex(0xffffff);
+          m.needsUpdate = true;
+        } else if ((matName === 'win_glass' || matName === 'glass_sky') && winPair.map && !m.map) {
+          m.map = winPair.map;
+          m.emissiveMap = winPair.emissiveMap || null;
+          m.color?.setHex(0xffffff);
+          m.roughness = 0.22;
+          m.needsUpdate = true;
+        } else if ((matName === 'wall' || matName === 'wall2' || matName === 'parapet' || matName === 'concrete' || matName === 'plinth') && stuccoTex && !m.map) {
+          m.map = stuccoTex;
+          m.needsUpdate = true;
+        } else if ((matName === 'bay_door' || matName === 'roof' || matName === 'metal_wall' || matName === 'shutter') && corrTex && !m.map) {
+          m.map = corrTex;
+          m.needsUpdate = true;
+        } else if ((matName === 'floor' || matName === 'wet_floor') && asphaltTex && !m.map) {
+          m.map = asphaltTex;
+          m.roughness = matName === 'wet_floor' ? 0.25 : 0.85;
+          m.needsUpdate = true;
+        }
+      } else if (category === 'cars' && (matName === 'glass' || matName === 'win_glass')) {
+        // Unified deep metallic-slate windows (#162230) across ALL cars (zero bright neon blue!)
+        m.color?.setHex(0x162230);
+        m.roughness = 0.20;
+        m.metalness = 0.28;
+        m.needsUpdate = true;
+      }
+
       const boost = EMISSIVE_MAT_BOOST[matName];
-      if (boost && m.emissive) {
+      if (boost && m.emissive && !(category === 'cars' && (matName === 'glass' || matName === 'win_glass'))) {
         m.emissive.setHex(boost.hex);
         m.emissiveIntensity = Math.max(0, lastEmissiveLevel >= 0 ? (lastEmissiveLevel > 0.7 ? boost.night : lastEmissiveLevel > 0.2 ? boost.dusk : 0.08) : 0.08);
         m.userData.emissiveSpec = boost;
@@ -123,7 +196,7 @@ function parseGlbBuffer(buffer, baseUrl = MODELS_BASE_URL) {
   });
 }
 
-async function fetchAndStore(cache, key, relPath, cfg, baseUrl = MODELS_BASE_URL) {
+async function fetchAndStore(cache, key, relPath, cfg, baseUrl = MODELS_BASE_URL, category = 'env') {
   const url = relPath.startsWith('./') || relPath.startsWith('/') || relPath.startsWith('../')
     ? relPath
     : `${baseUrl}${relPath.replace(/^\/+/, '')}`;
@@ -133,7 +206,7 @@ async function fetchAndStore(cache, key, relPath, cfg, baseUrl = MODELS_BASE_URL
     const buf = await res.arrayBuffer();
     const scene = await parseGlbBuffer(buf, baseUrl);
     if (!scene) return null;
-    const stats = { ...registerGlbMaterials(scene), bytes: buf.byteLength, path: relPath };
+    const stats = { ...registerGlbMaterials(scene, category), bytes: buf.byteLength, path: relPath };
     const record = { template: scene, cfg, stats };
     cache.set(key, record);
     return record;
@@ -165,7 +238,7 @@ export function initModels3D(onModelReady = null, baseUrl = MODELS_BASE_URL) {
       for (const [id, raw] of Object.entries(manifest?.cars || {})) {
         const cfg = normalizeEntry(raw);
         if (!cfg?.path) continue;
-        const job = () => fetchAndStore(carCache, id, cfg.path, cfg, baseUrl).then((rec) => {
+        const job = () => fetchAndStore(carCache, id, cfg.path, cfg, baseUrl, 'cars').then((rec) => {
           if (rec && onModelReady) onModelReady('cars', id, rec.stats);
         });
         if (id === 'econ_crown_cab' || id === 'excl_aether_gtx') prioJobs.push(job);
@@ -178,13 +251,13 @@ export function initModels3D(onModelReady = null, baseUrl = MODELS_BASE_URL) {
         if (Array.isArray(cfg.tiers)) {
           cfg.tiers.forEach((rel, idx) => {
             const tierNum = idx + 1;
-            const job = () => fetchAndStore(buildingCache, `${id}#t${tierNum}`, rel, cfg, baseUrl).then((rec) => {
+            const job = () => fetchAndStore(buildingCache, `${id}#t${tierNum}`, rel, cfg, baseUrl, 'buildings').then((rec) => {
               if (rec && onModelReady) onModelReady('buildings', `${id}#t${tierNum}`, rec.stats);
             });
             prioJobs.push(job);
           });
         } else if (cfg.path) {
-          const job = () => fetchAndStore(buildingCache, id, cfg.path, cfg, baseUrl).then((rec) => {
+          const job = () => fetchAndStore(buildingCache, id, cfg.path, cfg, baseUrl, 'buildings').then((rec) => {
             if (rec && onModelReady) onModelReady('buildings', id, rec.stats);
           });
           if (id === 'car_showroom') prioJobs.push(job);
@@ -195,7 +268,7 @@ export function initModels3D(onModelReady = null, baseUrl = MODELS_BASE_URL) {
       for (const [id, raw] of Object.entries(manifest?.env || {})) {
         const cfg = normalizeEntry(raw);
         if (!cfg?.path) continue;
-        restJobs.push(() => fetchAndStore(envCache, id, cfg.path, cfg, baseUrl).then((rec) => {
+        restJobs.push(() => fetchAndStore(envCache, id, cfg.path, cfg, baseUrl, 'env').then((rec) => {
           if (rec && onModelReady) onModelReady('env', id, rec.stats);
         }));
       }
@@ -298,7 +371,9 @@ export function cloneBuildingGlb(zoneId, { width = 5.8, depth = 4.4, baseY = 0.1
   model.traverse((obj) => {
     if (BRUSH_NODE_RE.test(obj.name || '')) brushes.push(obj);
   });
-  return { root, brushes, stats: rec.stats };
+  root.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(root);
+  return { root, brushes, bounds, stats: rec.stats };
 }
 
 export function cloneEnvGlb(name, { scale = 1, rotY = 0, baseY = 0, castShadow = true } = {}) {
@@ -318,6 +393,81 @@ export function cloneEnvGlb(name, { scale = 1, rotY = 0, baseY = 0, castShadow =
   const box = new THREE.Box3().setFromObject(model);
   if (Number.isFinite(box.min.y)) model.position.y += baseY - box.min.y;
   return wrap;
+}
+
+export function cloneTubeManGlb(variant = 'a', scale = 1.0) {
+  const key = `tube_man_${variant}`;
+  const rec = envCache.get(key) || envCache.get('tube_man_a');
+  if (!rec) return null;
+  const src = rec.template.clone(true);
+  src.updateMatrixWorld(true);
+  const byName = new Map();
+  src.traverse((o) => {
+    if (o.name) byName.set(o.name, o);
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+  });
+  const take = (nm) => byName.get(nm) || null;
+  const wrapPivot = (names, pivotPos) => {
+    const p = new THREE.Group();
+    p.position.copy(pivotPos);
+    for (const nm of names) {
+      const m = take(nm);
+      if (!m) continue;
+      m.position.sub(pivotPos);
+      p.add(m);
+    }
+    return p;
+  };
+  const bMinY = (nm) => {
+    const o = take(nm);
+    if (!o) return 0;
+    const b = new THREE.Box3().setFromObject(o);
+    return b.min.y;
+  };
+  const bCenter = (nm) => {
+    const o = take(nm);
+    const v = new THREE.Vector3();
+    if (o) new THREE.Box3().setFromObject(o).getCenter(v);
+    return v;
+  };
+
+  const root = new THREE.Group();
+  root.scale.setScalar(scale);
+  const blower = take('Base_Blower');
+  if (blower) root.add(blower);
+
+  const pLowPos = new THREE.Vector3(0, bMinY('Torso_Lower') || 0.48, 0);
+  const pMidPos = new THREE.Vector3(0, bMinY('Torso_Mid') || 1.30, 0);
+  const pUpPos = new THREE.Vector3(0, bMinY('Torso_Upper') || 2.12, 0);
+  const pHeadPos = new THREE.Vector3(0, bMinY('Head') || 2.94, 0);
+  const alB = take('Arm_L_Base');
+  const arB = take('Arm_R_Base');
+  const pALPos = alB ? new THREE.Vector3(new THREE.Box3().setFromObject(alB).max.x, bCenter('Arm_L_Base').y, 0) : new THREE.Vector3(-0.24, 2.74, 0);
+  const pARPos = arB ? new THREE.Vector3(new THREE.Box3().setFromObject(arB).min.x, bCenter('Arm_R_Base').y, 0) : new THREE.Vector3(0.24, 2.74, 0);
+  const alT = take('Arm_L_Tip');
+  const arT = take('Arm_R_Tip');
+  const pALTPos = alT ? new THREE.Vector3(new THREE.Box3().setFromObject(alT).max.x, bCenter('Arm_L_Tip').y, 0) : new THREE.Vector3(-0.90, 2.74, 0);
+  const pARTPos = arT ? new THREE.Vector3(new THREE.Box3().setFromObject(arT).min.x, bCenter('Arm_R_Tip').y, 0) : new THREE.Vector3(0.90, 2.74, 0);
+
+  const pLow = wrapPivot(['Torso_Lower'], pLowPos);
+  const pMid = wrapPivot(['Torso_Mid'], pMidPos);
+  const pUp = wrapPivot(['Torso_Upper'], pUpPos);
+  const pHead = wrapPivot(['Head', 'Head_Hair'], pHeadPos);
+  const pAL = wrapPivot(['Arm_L_Base'], pALPos);
+  const pALT = wrapPivot(['Arm_L_Tip'], pALTPos);
+  const pAR = wrapPivot(['Arm_R_Base'], pARPos);
+  const pART = wrapPivot(['Arm_R_Tip'], pARTPos);
+
+  pALT.position.sub(pALPos); pAL.add(pALT);
+  pART.position.sub(pARPos); pAR.add(pART);
+  pAL.position.sub(pUpPos); pUp.add(pAL);
+  pAR.position.sub(pUpPos); pUp.add(pAR);
+  pHead.position.sub(pUpPos); pUp.add(pHead);
+  pUp.position.sub(pMidPos); pMid.add(pUp);
+  pMid.position.sub(pLowPos); pLow.add(pMid);
+  root.add(pLow);
+
+  return { root, segs: [pLow, pMid, pUp], head: pHead, leftArm: pAL, leftTip: pALT, rightArm: pAR, rightTip: pART };
 }
 
 export function getModelsDebugInfo() {

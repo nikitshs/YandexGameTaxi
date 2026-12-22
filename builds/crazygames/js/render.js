@@ -131,7 +131,7 @@ let microSpotRig = null;
 let eventRigsGlbKey = '';
 let envGlbDirtyAt = 0;
 const animatedWaterTextures = [];
-const STATIC_ENV_GLBS = new Set(['kpp_booth', 'boat_cruiser', 'water_buoy', 'quay_wall', 'mooring_bollard']);
+const STATIC_ENV_GLBS = new Set(['kpp_booth', 'boat_cruiser', 'water_buoy', 'quay_wall', 'mooring_bollard', 'tube_man_a', 'tube_man_b', 'tube_man_c']);
 const zoneBounceTimers = new Map();
 let zonesSignature = '';
 let lastStreetCutoutSig = '';
@@ -862,11 +862,12 @@ export function getCourtyardObstacles(state = getState(), cityCfg = getCurrentCi
     });
   }
   if (fuel) {
-    // Real 3D operator booth & storage tanks
+    // Real 3D operator booth & far-left price totem pylon (OUTSIDE drive/exit lanes!)
     const dFuel = getCoreDelta('fuel_station', cityCfg);
-    const boothX = -22.4 + dFuel.dx;
-    const boothZ = -2.6 + dFuel.dz;
-    list.push({ zoneId: 'fuel_station', minX: boothX - 1.75, maxX: boothX + 1.75, minZ: boothZ - 1.65, maxZ: boothZ + 1.65 });
+    const boothX = -22.8 + dFuel.dx;
+    const boothZ = -8.9 + dFuel.dz;
+    list.push({ zoneId: 'fuel_station', minX: boothX - 1.8, maxX: boothX + 1.8, minZ: boothZ - 1.8, maxZ: boothZ + 1.8 });
+    list.push({ zoneId: 'fuel_totem', minX: -25.1 + dFuel.dx, maxX: -24.1 + dFuel.dx, minZ: -1.9 + dFuel.dz, maxZ: -0.9 + dFuel.dz });
   }
   const brokenLot = getBrokenCarLotLayout(cityCfg);
   if (brokenLot) {
@@ -2173,10 +2174,13 @@ function addConstructionScaffolding(parent, zoneId, bounds) {
   addBox(warnBeacon, 0.34, 0.26, 0.22, '#ffb800', 0, 0, 0);
   g.add(warnBeacon);
 
-  addStaffWorkerFigure(g, -hw * 0.5, hd + 0.38, '#ffb800', Math.PI);
+  const groundWorkerY = 0.08;
+  const wkL = addStaffWorkerFigure(g, -hw * 0.52, hd + 0.58, '#ffb800', Math.PI);
+  wkL.position.y = groundWorkerY;
   const builderPivot = new THREE.Group();
-  builderPivot.position.set(hw * 0.4, 1.72, hd - 0.18);
-  addStaffWorkerFigure(builderPivot, 0, 0, '#ffb800', Math.PI);
+  // Grounded cleanly on lot ground outside scaffold frame (never hovering in mid-air!)
+  builderPivot.position.set(hw * 0.48, glbSite ? groundWorkerY : 1.75, glbSite ? hd + 0.52 : hd - 0.18);
+  addStaffWorkerFigure(builderPivot, 0, 0, '#f97316', Math.PI);
   const hammerPivot = new THREE.Group();
   hammerPivot.position.set(0.24, 0.96, -0.02);
   addBox(hammerPivot, 0.10, 0.10, 0.32, '#ffb800', 0, -0.05, -0.14, { castShadow: false });
@@ -3229,11 +3233,11 @@ function rebuildStaticEnvironment() {
   addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#363d48', lay.entryX, 0, 18.5, { castShadow: false });
   addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#363d48', lay.exitX, 0, 18.5, { castShadow: false });
 
-  // Съезды через дорогу к участку большой АЗС (останавливаются ровно на южной кромке шоссе Z = 32.8)
-  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#363d48', afX - 5.6, 0, 34.7, { castShadow: false, ry: -0.14 });
-  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#363d48', afX + 5.6, 0, 34.7, { castShadow: false, ry: 0.14 });
-  addRoadArrow(worldStaticGroup, afX - 5.6, 34.6, Math.PI, '#10b981');
-  addRoadArrow(worldStaticGroup, afX + 5.6, 34.6, 0, '#ffb800');
+  // Съезды через дорогу к участку большой АЗС — строго перпендикулярно и вплотную к бордюру Z = 32.8
+  addBox(worldStaticGroup, 4.2, 0.079, 4.0, '#4c5563', afX - 5.6, 0, 34.8, { castShadow: false });
+  addBox(worldStaticGroup, 4.2, 0.079, 4.0, '#4c5563', afX + 5.6, 0, 34.8, { castShadow: false });
+  addRoadArrow(worldStaticGroup, afX - 5.6, 34.7, Math.PI, '#22c58b', 0.080);
+  addRoadArrow(worldStaticGroup, afX + 5.6, 34.7, 0, '#f5b82e', 0.080);
 
   const hwyDashGaps = [];
   if (streetsLvl >= 2) hwyDashGaps.push([-54.8, -44.2]);
@@ -3485,19 +3489,22 @@ function rebuildStaticEnvironment() {
   sceneDirty = true;
 }
 
-function addInternalRoadStrip(parent, x1, z1, x2, z2, width = 3.8, roadHex = '#171b22', curbHex = '#4b5563', dashed = true) {
+function addInternalRoadStrip(parent, x1, z1, x2, z2, width = 3.8, roadHex = '#4c5563', curbHex = '#64748b', dashed = true) {
   const isHoriz = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
+  // Distinct non-coplanar Y layers prevent Z-fighting / black horizontal seam at laneZ intersections
+  const roadY = isHoriz ? 0.088 : 0.085;
+  const curbY = isHoriz ? 0.081 : 0.079;
   if (isHoriz) {
     const minX = Math.min(x1, x2);
     const maxX = Math.max(x1, x2);
     const len = Math.max(0.5, maxX - minX);
     const cx = (minX + maxX) * 0.5;
     const cz = (z1 + z2) * 0.5;
-    addGroundPlane(parent, len + 0.4, width + 0.36, curbHex, cx, 0.082, cz);
-    addGroundPlane(parent, len, width, roadHex, cx, 0.086, cz);
+    addGroundPlane(parent, len + 0.4, width + 0.36, curbHex, cx, curbY, cz);
+    addGroundPlane(parent, len, width, roadHex, cx, roadY, cz);
     if (dashed && len >= 5.0) {
       for (let dx = minX + 1.8; dx <= maxX - 1.8; dx += 3.6) {
-        addGroundPlane(parent, 1.4, 0.12, '#eab308', dx, 0.091, cz);
+        addGroundPlane(parent, 1.4, 0.12, '#eab308', dx, 0.095, cz);
       }
     }
   } else {
@@ -3506,11 +3513,11 @@ function addInternalRoadStrip(parent, x1, z1, x2, z2, width = 3.8, roadHex = '#1
     const len = Math.max(0.5, maxZ - minZ);
     const cx = (x1 + x2) * 0.5;
     const cz = (minZ + maxZ) * 0.5;
-    addGroundPlane(parent, width + 0.36, len + 0.4, curbHex, cx, 0.082, cz);
-    addGroundPlane(parent, width, len, roadHex, cx, 0.086, cz);
+    addGroundPlane(parent, width + 0.36, len + 0.4, curbHex, cx, curbY, cz);
+    addGroundPlane(parent, width, len, roadHex, cx, roadY, cz);
     if (dashed && len >= 5.0) {
       for (let dz = minZ + 1.8; dz <= maxZ - 1.8; dz += 3.6) {
-        addGroundPlane(parent, 0.12, 1.4, '#eab308', cx, 0.091, dz);
+        addGroundPlane(parent, 0.12, 1.4, '#eab308', cx, 0.095, dz);
       }
     }
   }
@@ -3519,7 +3526,7 @@ function addInternalRoadStrip(parent, x1, z1, x2, z2, width = 3.8, roadHex = '#1
 // Внутренняя дорожная сеть, объединяющая все здания таксопарка в единый комплекс
 function buildCompoundRoadNetwork(parent, state, cityCfg) {
   const lay = cityCfg.layout;
-  const roadHex = cityCfg.tier <= 1 ? '#343b46' : cityCfg.tier >= 5 ? '#263142' : '#323a46';
+  const roadHex = cityCfg.tier >= 5 ? '#2b3444' : '#4c5563';
   const curbHex = cityCfg.tier <= 1 ? '#57534e' : cityCfg.tier >= 5 ? '#38bdf8' : '#475569';
   const laneZ = lay.laneZ || 7.2;
 
@@ -5548,12 +5555,12 @@ function rebuildCityLifeActors(cityCfg, lowGfx = false) {
   const carCount = streetsLvl < 2 ? 0 : lowGfx ? 2 : streetsLvl === 2 ? 3 : streetsLvl === 3 ? 5 : 6;
   const nsMinZ = cityCfg?.biome === 'airport' ? -52 : -160;
   const routes = [
-    { axis: 'x', z: -37.1, fx: 1, fz: 0, yaw: -Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#38bdf8', modelKey: 'comf_octavia', carClass: 'comfort' },
-    { axis: 'x', z: -39.9, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#f8fafc', modelKey: 'econ_rio', carClass: 'economy' },
-    { axis: 'z', x: -49.9, fx: 0, fz: 1, yaw: Math.PI, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#a855f7', modelKey: 'ev_zeekr', carClass: 'electro' },
-    { axis: 'z', x: 49.9, fx: 0, fz: -1, yaw: 0, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#ef4444', modelKey: 'comf_jolion', carClass: 'comfort' },
-    { axis: 'z', x: 47.1, fx: 0, fz: 1, yaw: Math.PI, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#94a3b8', modelKey: 'econ_polo', carClass: 'economy' },
-    { axis: 'x', z: 50.1, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#1e293b', modelKey: 'biz_camry', carClass: 'business' }
+    { axis: 'x', z: -37.1, fx: 1, fz: 0, yaw: -Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#38bdf8', modelKey: 'comf_camry', carClass: 'comfort' },
+    { axis: 'x', z: -39.9, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#f8fafc', modelKey: 'econ_crown_cab', carClass: 'economy' },
+    { axis: 'z', x: -49.9, fx: 0, fz: 1, yaw: Math.PI, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#a855f7', modelKey: 'ev_tesla_3', carClass: 'electro' },
+    { axis: 'z', x: 49.9, fx: 0, fz: -1, yaw: 0, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#ef4444', modelKey: 'comf_ravix', carClass: 'comfort' },
+    { axis: 'z', x: 47.1, fx: 0, fz: 1, yaw: Math.PI, min: nsMinZ, max: streetsLvl >= 4 ? 160 : 28, color: '#94a3b8', modelKey: 'econ_euro_hatch', carClass: 'economy' },
+    { axis: 'x', z: 50.1, fx: -1, fz: 0, yaw: Math.PI / 2, min: -HORIZON_X, max: HORIZON_X, color: '#1e293b', modelKey: 'biz_merc_e', carClass: 'business' }
   ];
   for (let i = 0; i < carCount; i += 1) {
     const rt = routes[i % routes.length];
@@ -5627,10 +5634,10 @@ function tickCityLifeActors(simDtSec, streetLightsOn, lowGfx = false) {
 function initAmbientHighwayTraffic() {
   ambientTraffic.length = 0;
   const specs = [
-    { x: -45, z: 30.0, speed: 11.0, dir: 1, color: '#3b82f6', modelKey: 'comf_octavia', carClass: 'comfort' },
-    { x: 24, z: 30.0, speed: 12.6, dir: 1, color: '#e2e8f0', modelKey: 'comf_jolion', carClass: 'comfort' },
-    { x: 38, z: 26.0, speed: 11.4, dir: -1, color: '#64748b', modelKey: 'econ_logan', carClass: 'economy' },
-    { x: -20, z: 26.0, speed: 10.5, dir: -1, color: '#1e293b', modelKey: 'biz_bmw_x5', carClass: 'business' }
+    { x: -45, z: 30.0, speed: 11.0, dir: 1, color: '#3b82f6', modelKey: 'comf_camry', carClass: 'comfort' },
+    { x: 24, z: 30.0, speed: 12.6, dir: 1, color: '#e2e8f0', modelKey: 'comf_ravix', carClass: 'comfort' },
+    { x: 38, z: 26.0, speed: 11.4, dir: -1, color: '#64748b', modelKey: 'econ_civix', carClass: 'economy' },
+    { x: -20, z: 26.0, speed: 10.5, dir: -1, color: '#1e293b', modelKey: 'biz_bmw5', carClass: 'business' }
   ];
   for (const sp of specs) {
     const built = createDetailedCarMesh({ modelKey: sp.modelKey, class: sp.carClass, isUsed: false, condition: 95, cleanliness: 95 }, sp.color, false);
@@ -6698,9 +6705,9 @@ function renderSceneDomMarkers(state = getState()) {
     }
   }
 
-  // 4. Station breakdowns & Constructions
+  // 4. Station breakdowns & Constructions (single priority state: never show repair while constructing!)
   for (const stationId of ['fuel_station', 'car_wash', 'workshop', 'tire_center']) {
-    if (!isStationBroken(stationId)) continue;
+    if (state.zones[stationId]?.isConstructing || !isStationBroken(stationId)) continue;
     const b = getZoneScaffoldBounds(stationId, state);
     const pt = projectWorldToScreen(b.cx, 3.6, b.cz + 1.5, width, height);
     if (!pt) continue;
@@ -7014,8 +7021,16 @@ export function initRenderer(canvasElement) {
   });
   renderer.shadowMap.enabled = !settings.lowGraphics;
   renderer.shadowMap.type = settings.lowGraphics ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = false;
+  // Live shadow updates so moving cars never leave frozen/ghost shadows
+  renderer.shadowMap.autoUpdate = !settings.lowGraphics;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); }, false);
+  canvas.addEventListener('webglcontextrestored', () => { shadowNeedsUpdate = true; sceneDirty = true; }, false);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { shadowNeedsUpdate = true; sceneDirty = true; }
+    });
+  }
   setTextureMaxAnisotropy(renderer.capabilities?.getMaxAnisotropy?.() || 2);
   initModels3D((kind, id) => {
     if (kind === 'buildings') zonesDirty = true;
@@ -7651,26 +7666,40 @@ export function renderTerritoryFrame(realDtSec) {
       ca.dustMesh.rotation.y += simDt * 1.6;
     }
     for (const ia of inflatableAnimators) {
-      const t = animClock * 4.2 + ia.phase;
+      const t = animClock * 4.4 + ia.phase;
+      if (ia.root) {
+        const bSy = ia.baseScaleY || 1.0;
+        ia.root.scale.y = bSy * (1 + Math.sin(t * 2.1) * 0.035);
+      }
       if (ia.segs[0]) {
-        ia.segs[0].rotation.z = Math.sin(t) * 0.16;
-        ia.segs[0].rotation.x = Math.cos(t * 0.85) * 0.12;
+        ia.segs[0].rotation.z = Math.sin(t) * 0.14;
+        ia.segs[0].rotation.x = Math.cos(t * 0.85) * 0.10;
       }
       if (ia.segs[1]) {
-        ia.segs[1].rotation.z = Math.sin(t + 1.1) * 0.24;
-        ia.segs[1].rotation.x = Math.cos(t * 1.15 + 0.7) * 0.18;
+        ia.segs[1].rotation.z = Math.sin(t + 0.95) * 0.22;
+        ia.segs[1].rotation.x = Math.cos(t * 1.15 + 0.7) * 0.16;
       }
       if (ia.segs[2]) {
-        ia.segs[2].rotation.z = Math.sin(t + 2.2) * 0.28;
-        ia.segs[2].rotation.x = Math.cos(t * 1.4 + 1.3) * 0.22;
+        ia.segs[2].rotation.z = Math.sin(t + 1.9) * 0.26;
+        ia.segs[2].rotation.x = Math.cos(t * 1.4 + 1.3) * 0.20;
+      }
+      if (ia.head) {
+        ia.head.rotation.z = Math.sin(t * 2.3 + 2.4) * 0.28;
+        ia.head.rotation.x = Math.cos(t * 2.7 + 1.1) * 0.18;
       }
       if (ia.leftArm) {
-        ia.leftArm.rotation.z = 0.65 + Math.sin(t * 1.9 + 0.4) * 0.75;
-        ia.leftArm.rotation.x = Math.cos(t * 1.4) * 0.35;
+        ia.leftArm.rotation.z = 0.55 + Math.sin(t * 2.1 + 0.4) * 0.72;
+        ia.leftArm.rotation.x = Math.cos(t * 1.6) * 0.32;
+      }
+      if (ia.leftTip) {
+        ia.leftTip.rotation.z = Math.sin(t * 3.1 + 1.3) * 0.65;
       }
       if (ia.rightArm) {
-        ia.rightArm.rotation.z = -0.65 - Math.sin(t * 1.85 + 1.7) * 0.75;
-        ia.rightArm.rotation.x = Math.sin(t * 1.35) * 0.35;
+        ia.rightArm.rotation.z = -0.55 - Math.sin(t * 1.95 + 1.9) * 0.72;
+        ia.rightArm.rotation.x = Math.sin(t * 1.45) * 0.32;
+      }
+      if (ia.rightTip) {
+        ia.rightTip.rotation.z = -Math.sin(t * 2.9 + 2.2) * 0.65;
       }
     }
     for (let i = 0; i < ambientTraffic.length; i += 1) {

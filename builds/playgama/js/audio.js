@@ -45,7 +45,7 @@ const SFX_COOLDOWN_MS = Object.freeze({
   order_new: 400,
   buy_car: 450,
   heli_rotor: 450,
-  horn: 450,
+  horn: 550,
   coin_shower: 500,
   buy_building: 550,
   quest_done: 550,
@@ -557,11 +557,11 @@ export function playSfx(kind, opts = null) {
 
   if (slot === 'buy_car') {
     sampleName = opts?.isHeli ? 'buy_car_heli' : opts?.isEv ? 'buy_car_ev' : 'buy_car_ice';
-    volume = 0.92;
+    volume = 0.86;
   } else if (slot === 'buy_upgrade') {
     const lvl = Math.min(7, Math.max(1, Number(opts?.level) || 1));
     rate = Math.round((0.95 + ((lvl - 1) / 6) * 0.20) * 1000) / 1000;
-    volume = 0.86;
+    volume = 0.78;
   } else if (slot === 'cash') {
     cashStreakCount = lastCashStreakMs > 0 && nowMs - lastCashStreakMs <= CASH_STREAK_WINDOW_MS
       ? Math.min(6, cashStreakCount + 1)
@@ -569,11 +569,24 @@ export function playSfx(kind, opts = null) {
     lastCashStreakMs = nowMs;
     lastCashRate = Math.min(1.24, Math.round((1 + (cashStreakCount - 1) * 0.045) * 1000) / 1000);
     rate = lastCashRate;
-    volume = 0.78;
+    // Softened coin/cash payouts so rapid streaks stay pleasant
+    volume = sampleName === 'coin' ? 0.38 : 0.44;
+  } else if (slot === 'cash_big') {
+    volume = 0.52;
+  } else if (slot === 'coin_shower') {
+    volume = 0.46;
+  } else if (slot === 'big_register') {
+    volume = 0.52;
+  } else if (slot === 'shift_bonus') {
+    volume = 0.54;
+  } else if (slot === 'quest_done') {
+    volume = 0.56;
+  } else if (slot === 'horn') {
+    volume = 0.68;
   } else if (slot === 'exclusive_drop' || slot === 'unlock_region' || slot === 'buy_building') {
-    volume = 0.95;
+    volume = 0.90;
   } else if (LOW_PRIORITY_SFX.has(slot)) {
-    volume = 0.72;
+    volume = 0.62;
   }
 
   recordSfxEvent(sampleName, opts, nowMs);

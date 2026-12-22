@@ -340,8 +340,10 @@ function buildingBlockScript(w, d, h, wall, roof, accent, { windowsFront = true,
   lines.push(`parapet = (box(${(w + 0.26).toFixed(2)}, ${(d + 0.26).toFixed(2)}, 0.30, at=(0, 0.20, 0), z0=${(roofY + 0.08).toFixed(2)}) | cut(box(${(w - 0.22).toFixed(2)}, ${(d - 0.22).toFixed(2)}, 0.44, at=(0, 0.20, 0), z0=${(roofY + 0.10).toFixed(2)}))) | mat("parapet", color=(0.24,0.29,0.36), metallic=0.10, roughness=0.72)`);
   lines.push(`brand_cap = box(${(w + 0.30).toFixed(2)}, 0.14, 0.07, at=(0, ${(-hd + 0.12).toFixed(2)}, 0), z0=${(roofY + 0.36).toFixed(2)}) | mat("accent", color=${rgb(accent)}, metallic=0.10, roughness=0.35)`);
   if (signBand) {
-    lines.push(`fascia = box(${(w - 0.5).toFixed(2)}, 0.14, 0.54, at=(0, ${(-hd - (canopy ? 0.88 : -0.10)).toFixed(2)}, 0), z0=${(h - 0.40).toFixed(2)}) | bevel(outer_rim, 0.02, segs=1) | mat("sign_bg", color=(0.06,0.09,0.14), metallic=0.12, roughness=0.42)`);
-    lines.push(`fascia_t = box(${(w - 0.46).toFixed(2)}, 0.16, 0.07, at=(0, ${(-hd - (canopy ? 0.89 : -0.09)).toFixed(2)}, 0), z0=${(h + 0.11).toFixed(2)}) | mat("accent", color=${rgb(accent)}, metallic=0.10, roughness=0.28)`);
+    // Grounded fascia mounted directly onto wall/canopy front (zero floating gap!)
+    const fz = canopy ? -hd - 0.80 : -hd + 0.14;
+    lines.push(`fascia = box(${(w - 0.6).toFixed(2)}, 0.16, 0.50, at=(0, ${fz.toFixed(2)}, 0), z0=${(h - 0.42).toFixed(2)}) | bevel(outer_rim, 0.02, segs=1) | mat("sign_bg", color=(0.06,0.09,0.14), metallic=0.12, roughness=0.42)`);
+    lines.push(`fascia_t = box(${(w - 0.56).toFixed(2)}, 0.18, 0.06, at=(0, ${(fz - 0.01).toFixed(2)}, 0), z0=${(h + 0.07).toFixed(2)}) | mat("accent", color=${rgb(accent)}, metallic=0.10, roughness=0.28)`);
   }
   if (hvac) {
     lines.push(`hvac = box(1.10, 0.84, 0.44, at=(${(-w * 0.22).toFixed(2)}, 0.40, 0), z0=${(roofY + 0.14).toFixed(2)}) | bevel(top_rim, 0.03, segs=1) | mat("hvac", color=(0.56,0.61,0.68), metallic=0.15, roughness=0.62)`);
@@ -363,130 +365,173 @@ function buildingBlockScript(w, d, h, wall, roof, accent, { windowsFront = true,
 }
 
 function coreTerminalScript(tier) {
-  // Exact match to parking_canopy bays: T1=w9.6 cx=-4.0; T2=w17.8 cx=0; T3=two-row skybridge + solar hub!
+  // Exact match to parking_canopy bays: T1=w9.6 cx=-4.0; T2=w17.8 cx=0; T3=two-row glazed dispatch hub + sloped solar panels!
   const w = tier === 1 ? 9.6 : tier === 2 ? 17.8 : 20.6;
   const cx = tier === 1 ? -4.0 : 0;
-  const roofHex = tier === 1 ? '#2c3543' : tier === 2 ? '#1e293b' : '#e2e8f0';
+  const roofHex = tier === 1 ? '#38414f' : tier === 2 ? '#2b3444' : '#e2e8f0';
   const accentHex = tier === 3 ? '#10b981' : '#ffb800';
   const pillarXs = tier === 1 ? [-8.4, -5.5, -2.5, 0.4] : tier === 2 ? [-8.4, -2.8, 2.8, 8.4] : [-9.8, -4.9, 0, 4.9, 9.8];
   const lines = [
     'units("m")',
-    `deck = box(${w.toFixed(2)}, 4.70, 0.40, at=(${cx}, 0.30, 0), z0=3.58) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=${rgb(roofHex)}, metallic=0.14, roughness=0.55)`,
-    `fascia = box(${(w + 0.16).toFixed(2)}, 4.82, 0.16, at=(${cx}, 0.30, 0), z0=3.96) | mat("accent", color=${rgb(accentHex)}, metallic=0.12, roughness=0.35)`,
-    `led_under = box(${(w - 0.8).toFixed(2)}, 0.24, 0.06, at=(${cx}, -1.55, 0), z0=3.52) | mat("led", color=(1.0,0.94,0.68), metallic=0.05, roughness=0.20)`
+    `deck = box(${w.toFixed(2)}, 4.70, 0.36, at=(${cx}, 0.30, 0), z0=3.58) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=${rgb(roofHex)}, metallic=0.14, roughness=0.55)`,
+    `fascia = box(${(w + 0.16).toFixed(2)}, 4.86, 0.22, at=(${cx}, 0.30, 0), z0=3.92) | mat("accent", color=${rgb(accentHex)}, metallic=0.12, roughness=0.35)`,
+    `parapet_f = box(${(w + 0.20).toFixed(2)}, 0.18, 0.26, at=(${cx}, -2.02, 0), z0=4.08) | mat("parapet", color=(0.24,0.29,0.36), metallic=0.12, roughness=0.65)`,
+    `parapet_b = box(${(w + 0.20).toFixed(2)}, 0.18, 0.26, at=(${cx}, 2.62, 0), z0=4.08) | mat("parapet", color=(0.24,0.29,0.36), metallic=0.12, roughness=0.65)`,
+    // Steel cross-beams / truss ribs & warm bay ceiling lamps
+    `truss_f = box(${(w - 0.3).toFixed(2)}, 0.24, 0.22, at=(${cx}, -1.55, 0), z0=3.36) | mat("pillar_d", color=(0.22,0.26,0.33), metallic=0.22, roughness=0.45)`,
+    `truss_b = box(${(w - 0.3).toFixed(2)}, 0.24, 0.22, at=(${cx}, 1.95, 0), z0=3.36) | mat("pillar_d", color=(0.22,0.26,0.33), metallic=0.22, roughness=0.45)`,
+    `led_under = box(${(w - 1.0).toFixed(2)}, 0.26, 0.06, at=(${cx}, -1.10, 0), z0=3.52) | mat("led", color=(1.0,0.94,0.72), metallic=0.05, roughness=0.20)`
   ];
   pillarXs.forEach((px, i) => {
     lines.push(`p_${i} = box(0.34, 0.34, 3.55, at=(${px}, 2.40, 0), z0=0.05) | mat("pillar", color=(0.76,0.80,0.86), metallic=0.18, roughness=0.45)`);
-    lines.push(`pb_${i} = box(0.46, 0.46, 0.56, at=(${px}, 2.40, 0), z0=0.05) | mat("accent", color=${rgb(accentHex)}, metallic=0.1, roughness=0.42)`);
+    lines.push(`pb_${i} = box(0.48, 0.48, 0.56, at=(${px}, 2.40, 0), z0=0.05) | mat("accent", color=${rgb(accentHex)}, metallic=0.1, roughness=0.42)`);
     lines.push(`beam_${i} = box(0.24, 4.40, 0.26, at=(${px}, 0.35, 0), z0=3.36) | mat("pillar_d", color=(0.24,0.28,0.35), metallic=0.16, roughness=0.50)`);
+    lines.push(`bin_${i} = cyl(0.18, 0.52, segs=8, at=(${(px + 0.55).toFixed(2)}, 2.55, 0.05)) | mat("dark", color=(0.20,0.24,0.30), metallic=0.16, roughness=0.58)`);
   });
   if (tier >= 2) {
-    lines.push(`booth = box(2.40, 1.85, 2.55, at=(${cx}, 1.85, 0), z0=0.08) | mat("booth", color=(0.14,0.18,0.24), metallic=0.10, roughness=0.60)`);
-    lines.push(`booth_win = box(2.15, 0.12, 1.15, at=(${cx}, 0.90, 0), z0=1.20) | mat("win_glass", color=(0.18,0.42,0.58), metallic=0.18, roughness=0.28)`);
-    lines.push(`arch_l = box(0.22, 4.82, 0.58, at=(${(cx - w * 0.5 + 0.18).toFixed(2)}, 0.30, 0), z0=3.98) | mat("accent", color=(0.98,0.72,0.05), metallic=0.10, roughness=0.35)`);
-    lines.push(`arch_r = box(0.22, 4.82, 0.58, at=(${(cx + w * 0.5 - 0.18).toFixed(2)}, 0.30, 0), z0=3.98) | mat("accent", color=(0.98,0.72,0.05), metallic=0.10, roughness=0.35)`);
+    lines.push(`booth = box(2.50, 1.90, 2.55, at=(${cx}, 1.85, 0), z0=0.08) | mat("wall", color=(0.24,0.29,0.36), metallic=0.10, roughness=0.62)`);
+    lines.push(`booth_win = box(2.15, 0.12, 1.20, at=(${cx}, 0.88, 0), z0=1.20) | mat("win_glass", color=(0.18,0.42,0.58), metallic=0.18, roughness=0.28)`);
+    lines.push(`arch_l = box(0.22, 4.86, 0.50, at=(${(cx - w * 0.5 + 0.18).toFixed(2)}, 0.30, 0), z0=3.96) | mat("accent", color=(0.98,0.72,0.05), metallic=0.10, roughness=0.35)`);
+    lines.push(`arch_r = box(0.22, 4.86, 0.50, at=(${(cx + w * 0.5 - 0.18).toFixed(2)}, 0.30, 0), z0=3.96) | mat("accent", color=(0.98,0.72,0.05), metallic=0.10, roughness=0.35)`);
   }
   if (tier >= 3) {
     lines.push(`back_deck = box(19.6, 4.40, 0.38, at=(0, 5.75, 0), z0=3.58) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=${rgb(roofHex)}, metallic=0.14, roughness=0.55)`);
-    lines.push(`skybridge = box(4.60, 4.80, 1.85, at=(0, 2.95, 0), z0=4.08) | bevel(vertical, 0.06, segs=1) | mat("glass_sky", color=(0.16,0.34,0.48), metallic=0.20, roughness=0.26)`);
-    lines.push(`sky_cap = box(4.80, 5.00, 0.18, at=(0, 2.95, 0), z0=5.92) | mat("accent", color=(0.06,0.72,0.50), metallic=0.12, roughness=0.30)`);
-    lines.push(`solar = [box(2.20, 3.20, 0.10, at=(-7.2 + i * 3.6, 0.30, 0), z0=4.14) for i in range(5)] | mat("solar", color=(0.08,0.32,0.58), metallic=0.22, roughness=0.32)`);
+    // Panoramic glazed dispatch tower + rooftop AC + comms mast & rail
+    lines.push(`skybridge = box(4.80, 4.80, 1.95, at=(0, 2.95, 0), z0=4.08) | bevel(vertical, 0.05, segs=1) | mat("wall", color=(0.24,0.30,0.38), metallic=0.12, roughness=0.56)`);
+    lines.push(`sky_win_f = box(4.30, 0.14, 1.25, at=(0, 0.50, 0), z0=4.44) | mat("win_glass", color=(0.22,0.44,0.62), metallic=0.20, roughness=0.22)`);
+    lines.push(`sky_win_b = box(4.30, 0.14, 1.25, at=(0, 5.40, 0), z0=4.44) | mat("win_glass", color=(0.22,0.44,0.62), metallic=0.20, roughness=0.22)`);
+    lines.push(`sky_win_l = box(0.14, 4.20, 1.25, at=(-2.42, 2.95, 0), z0=4.44) | mat("win_glass", color=(0.22,0.44,0.62), metallic=0.20, roughness=0.22)`);
+    lines.push(`sky_win_r = box(0.14, 4.20, 1.25, at=(2.42, 2.95, 0), z0=4.44) | mat("win_glass", color=(0.22,0.44,0.62), metallic=0.20, roughness=0.22)`);
+    lines.push(`sky_cap = box(5.10, 5.10, 0.22, at=(0, 2.95, 0), z0=6.00) | mat("accent", color=(0.06,0.72,0.50), metallic=0.12, roughness=0.30)`);
+    lines.push(`ant_mast = cyl(0.06, 1.85, segs=8, at=(1.6, 3.6, 6.22)) | mat("metal", color=(0.82,0.85,0.90), metallic=0.3, roughness=0.35)`);
+    lines.push(`ant_dish = cyl(0.36, 0.10, segs=10, axis=y, at=(1.6, 3.4, 7.65)) | mat("accent", color=(0.98,0.72,0.05), metallic=0.15, roughness=0.32)`);
+    lines.push(`ac_top = box(1.05, 0.78, 0.42, at=(-1.2, 3.4, 0), z0=6.22) | mat("hvac", color=(0.56,0.61,0.68), metallic=0.18, roughness=0.55)`);
+    // Sloped solar panel array with frame mounts
+    lines.push(`solar_l = [box(2.35, 3.10, 0.10) | rot(-14, 0, 0) | move(-7.4 + i * 3.1, 0.35, 4.42) for i in range(2)] | mat("solar", color=(0.12,0.40,0.75), metallic=0.20, roughness=0.28)`);
+    lines.push(`solar_r = [box(2.35, 3.10, 0.10) | rot(-14, 0, 0) | move(4.3 + i * 3.1, 0.35, 4.42) for i in range(2)] | mat("solar", color=(0.12,0.40,0.75), metallic=0.20, roughness=0.28)`);
   }
   return lines.join('\n');
 }
 
 function coreFuelScript(tier) {
-  // Centered around local (-19.5, -6.0) mapped to origin (0,0,0) -> x shifts by +19.5, y flips (z=-6.0 -> 0)!
+  // Centered around local (-19.5, -6.0); price totem MOVED far left OUTSIDE car drive/exit lane!
   const lines = [
     'units("m")',
-    `kiosk = box(${tier >= 2 ? 3.2 : 2.3}, ${tier >= 2 ? 3.0 : 2.2}, 2.45, at=(-2.8, -3.2, 0), z0=0.08) | bevel(vertical, 0.05, segs=1) | mat("wall", color=(0.24,0.29,0.36), metallic=0.06, roughness=0.72)`,
-    `kiosk_win = box(${tier >= 2 ? 2.4 : 1.7}, 0.10, 1.15, at=(-2.8, -1.68, 0), z0=1.02) | mat("win_glass", color=(0.18,0.42,0.56), metallic=0.18, roughness=0.28)`,
-    `kiosk_cap = box(${tier >= 2 ? 3.5 : 2.6}, ${tier >= 2 ? 3.3 : 2.5}, 0.18, at=(-2.8, -3.2, 0), z0=2.52) | mat("accent", color=(0.06,0.72,0.50), metallic=0.12, roughness=0.34)`,
-    // Enclosed clean fuel tank pad with painted white/emerald storage tanks & protective bund wall (NO smooth brown barrel!)
-    `bund = box(${tier >= 2 ? 6.4 : 4.2}, 2.40, 0.34, at=(0.4, 3.8, 0), z0=0.08) | mat("concrete", color=(0.38,0.42,0.48), metallic=0.05, roughness=0.88)`,
-    `tank_0 = cyl(0.60, 2.50, segs=12, axis=x, at=(${tier >= 2 ? -1.0 : 0.4}, 3.8, 0.92)) | mat("tank_white", color=(0.86,0.89,0.92), metallic=0.18, roughness=0.38)`,
-    `tank_band_0 = cyl(0.62, 0.32, segs=12, axis=x, at=(${tier >= 2 ? -1.0 : 0.4}, 3.8, 0.92)) | mat("accent", color=(0.06,0.72,0.50), metallic=0.10, roughness=0.36)`,
-    // Pump 1
-    `isle_0 = box(1.05, 2.25, 0.18, at=(-0.2, -2.4, 0), z0=0.08) | mat("concrete", color=(0.42,0.46,0.52), metallic=0.05, roughness=0.85)`,
-    `pump_0 = box(0.58, 0.72, 1.55, at=(-0.2, -2.4, 0), z0=0.26) | mat("pump_body", color=(0.88,0.90,0.94), metallic=0.12, roughness=0.45)`,
-    `pump_h0 = box(0.62, 0.78, 0.40, at=(-0.2, -2.4, 0), z0=1.52) | mat("accent", color=(0.06,0.72,0.50), metallic=0.10, roughness=0.32)`,
-    // Price totem pylon
-    `totem = box(0.72, 0.30, 3.60, at=(4.4, -4.4, 0), z0=0.08) | mat("dark", color=(0.11,0.14,0.19), metallic=0.12, roughness=0.50)`,
-    `totem_ev = box(0.58, 0.34, 0.85, at=(4.4, -4.4, 0), z0=2.55) | mat("accent", color=(0.06,0.72,0.50), metallic=0.05, roughness=0.25)`,
-    `totem_g = box(0.58, 0.34, 0.55, at=(4.4, -4.4, 0), z0=1.80) | mat("amber", color=(0.98,0.72,0.05), metallic=0.05, roughness=0.25)`
+    `kiosk = box(${tier >= 2 ? 3.2 : 2.4}, ${tier >= 2 ? 3.0 : 2.4}, 2.55, at=(-3.3, -2.9, 0), z0=0.08) | bevel(vertical, 0.05, segs=1) | mat("wall", color=(0.86,0.88,0.90), metallic=0.05, roughness=0.72)`,
+    `kiosk_plinth = box(${tier >= 2 ? 3.35 : 2.55}, ${tier >= 2 ? 3.15 : 2.55}, 0.28, at=(-3.3, -2.9, 0), z0=0.08) | mat("concrete", color=(0.30,0.34,0.40), metallic=0.05, roughness=0.86)`,
+    `kiosk_win = box(${tier >= 2 ? 2.45 : 1.75}, 0.12, 1.25, at=(-3.3, -1.36, 0), z0=0.98) | mat("win_glass", color=(0.18,0.42,0.56), metallic=0.18, roughness=0.24)`,
+    `kiosk_door = box(0.75, 0.12, 1.85, at=(-2.15, -1.36, 0), z0=0.16) | mat("bay_door", color=(0.16,0.22,0.28), metallic=0.18, roughness=0.45)`,
+    `kiosk_awn = box(${tier >= 2 ? 3.4 : 2.6}, 0.72, 0.12) | rot(-16, 0, 0) | move(-3.3, -1.05, 2.26) | mat("accent", color=(0.06,0.72,0.50), metallic=0.10, roughness=0.35)`,
+    `kiosk_cap = box(${tier >= 2 ? 3.5 : 2.7}, ${tier >= 2 ? 3.3 : 2.7}, 0.22, at=(-3.3, -2.9, 0), z0=2.62) | mat("parapet", color=(0.20,0.25,0.32), metallic=0.10, roughness=0.65)`,
+    `kiosk_ac = box(0.82, 0.64, 0.34, at=(-3.5, -3.1, 0), z0=2.84) | mat("hvac", color=(0.56,0.61,0.68), metallic=0.18, roughness=0.58)`,
+    // Enclosed clean fuel tank pad with painted white/emerald storage tanks, pipes & bund wall
+    `bund = box(${tier >= 2 ? 6.4 : 4.2}, 2.40, 0.36, at=(0.4, 3.8, 0), z0=0.08) | mat("concrete", color=(0.42,0.46,0.52), metallic=0.05, roughness=0.86)`,
+    `tank_0 = cyl(0.60, 2.50, segs=12, axis=x, at=(${tier >= 2 ? -1.0 : 0.4}, 3.8, 0.96)) | mat("tank_white", color=(0.88,0.91,0.94), metallic=0.18, roughness=0.38)`,
+    `tank_band_0 = cyl(0.62, 0.32, segs=12, axis=x, at=(${tier >= 2 ? -1.0 : 0.4}, 3.8, 0.96)) | mat("accent", color=(0.06,0.72,0.50), metallic=0.10, roughness=0.36)`,
+    `pipe_0 = cyl(0.08, 1.4, segs=8, at=(${tier >= 2 ? -1.0 : 0.4}, 2.95, 0.44)) | mat("metal", color=(0.68,0.72,0.78), metallic=0.28, roughness=0.35)`,
+    // Pump 1 island + yellow protective bollards + hose nozzle
+    `isle_0 = box(1.10, 2.30, 0.18, at=(-0.2, -2.4, 0), z0=0.08) | mat("concrete", color=(0.46,0.50,0.56), metallic=0.05, roughness=0.82)`,
+    `pump_0 = box(0.60, 0.72, 1.62, at=(-0.2, -2.4, 0), z0=0.26) | mat("pump_body", color=(0.90,0.92,0.96), metallic=0.12, roughness=0.42)`,
+    `pump_scr0 = box(0.42, 0.08, 0.32, at=(-0.2, -2.02, 0), z0=1.22) | mat("ev_cyan", color=(0.18,0.78,0.96), metallic=0.08, roughness=0.22)`,
+    `pump_h0 = box(0.66, 0.80, 0.40, at=(-0.2, -2.4, 0), z0=1.54) | mat("accent", color=(0.06,0.72,0.50), metallic=0.10, roughness=0.32)`,
+    `bol_0a = cyl(0.09, 0.65, segs=8, at=(-0.2, -3.45, 0.08)) | mat("amber", color=(0.98,0.74,0.06), metallic=0.12, roughness=0.40)`,
+    `bol_0b = cyl(0.09, 0.65, segs=8, at=(-0.2, -1.35, 0.08)) | mat("amber", color=(0.98,0.74,0.06), metallic=0.12, roughness=0.40)`,
+    // Price totem pylon safely on FAR-LEFT grassy side corner (OUTSIDE car lanes & turns!)
+    `totem = box(0.76, 0.32, 3.85, at=(-5.1, -4.6, 0), z0=0.08) | mat("dark", color=(0.12,0.16,0.22), metallic=0.14, roughness=0.48)`,
+    `totem_ev = box(0.62, 0.36, 0.88, at=(-5.1, -4.6, 0), z0=2.70) | mat("accent", color=(0.06,0.72,0.50), metallic=0.05, roughness=0.25)`,
+    `totem_g = box(0.62, 0.36, 0.56, at=(-5.1, -4.6, 0), z0=1.92) | mat("amber", color=(0.98,0.72,0.05), metallic=0.05, roughness=0.25)`
   ];
   if (tier >= 2) {
-    lines.push(`tank_1 = cyl(0.60, 2.50, segs=12, axis=x, at=(2.0, 3.8, 0.92)) | mat("tank_white", color=(0.86,0.89,0.92), metallic=0.18, roughness=0.38)`);
-    lines.push(`tank_band_1 = cyl(0.62, 0.32, segs=12, axis=x, at=(2.0, 3.8, 0.92)) | mat("amber", color=(0.98,0.72,0.05), metallic=0.10, roughness=0.36)`);
-    lines.push(`isle_1 = box(1.05, 2.25, 0.18, at=(3.0, -2.4, 0), z0=0.08) | mat("concrete", color=(0.42,0.46,0.52), metallic=0.05, roughness=0.85)`);
-    lines.push(`pump_1 = box(0.58, 0.72, 1.55, at=(3.0, -2.4, 0), z0=0.26) | mat("pump_body", color=(0.88,0.90,0.94), metallic=0.12, roughness=0.45)`);
-    lines.push(`pump_h1 = box(0.62, 0.78, 0.40, at=(3.0, -2.4, 0), z0=1.52) | mat("ev_blue", color=(0.22,0.74,0.97), metallic=0.10, roughness=0.30)`);
-    lines.push(`canopy = box(8.8, 5.8, 0.38, at=(1.1, -1.3, 0), z0=3.70) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=(0.14,0.18,0.24), metallic=0.14, roughness=0.50)`);
-    lines.push(`c_trim = box(8.92, 5.92, 0.16, at=(1.1, -1.3, 0), z0=4.06) | mat("accent", color=(0.06,0.72,0.50), metallic=0.10, roughness=0.32)`);
-    lines.push(`c_led = box(7.0, 0.28, 0.06, at=(1.1, -1.3, 0), z0=3.64) | mat("led", color=(0.98,0.96,0.78), metallic=0.05, roughness=0.20)`);
+    lines.push(`tank_1 = cyl(0.60, 2.50, segs=12, axis=x, at=(2.0, 3.8, 0.96)) | mat("tank_white", color=(0.88,0.91,0.94), metallic=0.18, roughness=0.38)`);
+    lines.push(`tank_band_1 = cyl(0.62, 0.32, segs=12, axis=x, at=(2.0, 3.8, 0.96)) | mat("amber", color=(0.98,0.72,0.05), metallic=0.10, roughness=0.36)`);
+    lines.push(`isle_1 = box(1.10, 2.30, 0.18, at=(3.0, -2.4, 0), z0=0.08) | mat("concrete", color=(0.46,0.50,0.56), metallic=0.05, roughness=0.82)`);
+    lines.push(`pump_1 = box(0.60, 0.72, 1.62, at=(3.0, -2.4, 0), z0=0.26) | mat("pump_body", color=(0.90,0.92,0.96), metallic=0.12, roughness=0.42)`);
+    lines.push(`pump_scr1 = box(0.42, 0.08, 0.32, at=(3.0, -2.02, 0), z0=1.22) | mat("ev_cyan", color=(0.18,0.78,0.96), metallic=0.08, roughness=0.22)`);
+    lines.push(`pump_h1 = box(0.66, 0.80, 0.40, at=(3.0, -2.4, 0), z0=1.54) | mat("ev_blue", color=(0.22,0.74,0.97), metallic=0.10, roughness=0.30)`);
+    lines.push(`canopy = box(8.8, 5.8, 0.34, at=(1.1, -1.3, 0), z0=3.70) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=(0.16,0.20,0.28), metallic=0.14, roughness=0.50)`);
+    lines.push(`c_trim = box(8.92, 5.92, 0.22, at=(1.1, -1.3, 0), z0=4.02) | mat("accent", color=(0.06,0.72,0.50), metallic=0.10, roughness=0.32)`);
+    lines.push(`c_led = box(7.2, 0.28, 0.06, at=(1.1, -1.3, 0), z0=3.64) | mat("led", color=(0.98,0.96,0.78), metallic=0.05, roughness=0.20)`);
     for (const [cx, cy] of [[-2.4, -2.4], [4.5, -2.4], [-2.4, 0.4], [4.5, 0.4]]) {
-      lines.push(`col_${cx}_${cy}`.replace(/[-.]/g, '_') + ` = box(0.28, 0.28, 3.62, at=(${cx}, ${cy}, 0), z0=0.08) | mat("pillar", color=(0.76,0.80,0.86), metallic=0.18, roughness=0.45)`);
+      const k = `col_${cx}_${cy}`.replace(/[-.]/g, '_');
+      lines.push(`${k} = box(0.28, 0.28, 3.62, at=(${cx}, ${cy}, 0), z0=0.08) | mat("pillar", color=(0.78,0.82,0.88), metallic=0.18, roughness=0.45)`);
+      lines.push(`${k}_g = box(0.42, 0.42, 0.46, at=(${cx}, ${cy}, 0), z0=0.08) | mat("amber", color=(0.98,0.74,0.06), metallic=0.12, roughness=0.42)`);
     }
   }
   if (tier >= 3) {
-    lines.push(`solar = [box(2.0, 3.6, 0.10, at=(-1.8 + i * 2.9, -1.3, 0), z0=4.22) for i in range(3)] | mat("solar", color=(0.08,0.34,0.62), metallic=0.22, roughness=0.30)`);
-    lines.push(`ev_arch = box(8.92, 0.26, 0.26, at=(1.1, -4.15, 0), z0=4.18) | mat("ev_blue", color=(0.22,0.74,0.97), metallic=0.05, roughness=0.22)`);
+    lines.push(`solar = [box(2.1, 3.4, 0.10) | rot(-14, 0, 0) | move(-1.8 + i * 2.9, -1.3, 4.46) for i in range(3)] | mat("solar", color=(0.12,0.40,0.75), metallic=0.20, roughness=0.28)`);
+    lines.push(`ev_arch = box(8.92, 0.22, 0.22, at=(1.1, -4.15, 0), z0=4.22) | mat("ev_blue", color=(0.22,0.74,0.97), metallic=0.05, roughness=0.22)`);
   }
   return lines.join('\n');
 }
 
 function coreWashScript(tier) {
-  // Centered around local (18.1, 1.0) -> z=1.0 maps to Y=0; clear lane between x=-1.15 and +1.15!
+  // Open glazed drive-through portal with wet floor, payment kiosk, chemical drums & separate Brush_L/R/Top
   const lines = [
     'units("m")',
-    `floor = box(${tier >= 3 ? 8.2 : 5.4}, 6.2, 0.08, at=(0, 0, 0), z0=0.02) | mat("wet_floor", color=(0.14,0.22,0.30), metallic=0.18, roughness=0.22)`,
+    `floor = box(${tier >= 3 ? 8.2 : 5.4}, 6.2, 0.08, at=(0, 0, 0), z0=0.02) | mat("wet_floor", color=(0.18,0.28,0.38), metallic=0.20, roughness=0.20)`,
+    `drain = box(${tier >= 3 ? 6.6 : 3.2}, 0.26, 0.03, at=(0, 0, 0), z0=0.10) | mat("dark", color=(0.08,0.10,0.14), metallic=0.28, roughness=0.45)`,
     `Brush_L = (cyl(0.26, 2.05, segs=10, at=(-1.20, 0, 1.32)) | add(box(0.68, 0.10, 1.85, at=(-1.20, 0, 1.32))) | add(box(0.10, 0.68, 1.85, at=(-1.20, 0, 1.32)))) | mat("brush", color=(0.18,0.70,0.96), metallic=0.05, roughness=0.52) | pivot("center")`,
     `Brush_R = (cyl(0.26, 2.05, segs=10, at=(1.20, 0, 1.32)) | add(box(0.68, 0.10, 1.85, at=(1.20, 0, 1.32))) | add(box(0.10, 0.68, 1.85, at=(1.20, 0, 1.32)))) | mat("brush", color=(0.18,0.70,0.96), metallic=0.05, roughness=0.52) | pivot("center")`,
-    `Brush_Top = cyl(0.24, 2.40, segs=10, axis=x, at=(0, 0.60, 2.55)) | mat("brush", color=(0.22,0.78,0.98), metallic=0.05, roughness=0.48) | pivot("center")`
+    `Brush_Top = cyl(0.24, 2.40, segs=10, axis=x, at=(0, 0.60, 2.55)) | mat("brush", color=(0.22,0.78,0.98), metallic=0.05, roughness=0.48) | pivot("center")`,
+    `chem_a = cyl(0.16, 0.48, segs=8, at=(2.0, -2.55, 0.10)) | mat("ev_blue", color=(0.18,0.58,0.96), metallic=0.06, roughness=0.50)`,
+    `chem_b = cyl(0.16, 0.48, segs=8, at=(2.36, -2.55, 0.10)) | mat("amber", color=(0.98,0.74,0.08), metallic=0.06, roughness=0.50)`
   ];
   if (tier === 1) {
-    lines.push(`arch_l = box(0.28, 0.34, 3.10, at=(-1.85, 0, 0), z0=0.06) | mat("pillar", color=(0.74,0.78,0.84), metallic=0.18, roughness=0.45)`);
-    lines.push(`arch_r = box(0.28, 0.34, 3.10, at=(1.85, 0, 0), z0=0.06) | mat("pillar", color=(0.74,0.78,0.84), metallic=0.18, roughness=0.45)`);
-    lines.push(`arch_top = box(4.10, 0.48, 0.38, at=(0, 0, 0), z0=3.14) | mat("accent", color=(0.14,0.68,0.96), metallic=0.10, roughness=0.32)`);
-    lines.push(`office = box(1.80, 2.80, 2.30, at=(3.05, 0, 0), z0=0.06) | mat("wall", color=(0.20,0.24,0.32), metallic=0.08, roughness=0.68)`);
+    lines.push(`arch_l = box(0.28, 0.36, 3.10, at=(-1.85, 0, 0), z0=0.06) | mat("pillar", color=(0.78,0.82,0.88), metallic=0.18, roughness=0.45)`);
+    lines.push(`arch_r = box(0.28, 0.36, 3.10, at=(1.85, 0, 0), z0=0.06) | mat("pillar", color=(0.78,0.82,0.88), metallic=0.18, roughness=0.45)`);
+    lines.push(`arch_top = box(4.10, 0.56, 0.42, at=(0, 0, 0), z0=3.14) | mat("accent", color=(0.14,0.68,0.96), metallic=0.10, roughness=0.32)`);
+    lines.push(`office = box(1.90, 2.80, 2.35, at=(3.05, 0, 0), z0=0.06) | bevel(vertical, 0.04, segs=1) | mat("wall", color=(0.82,0.86,0.90), metallic=0.06, roughness=0.68)`);
+    lines.push(`office_win = box(1.30, 0.12, 1.05, at=(3.05, -1.40, 0), z0=0.95) | mat("win_glass", color=(0.18,0.42,0.58), metallic=0.18, roughness=0.24)`);
+    lines.push(`office_cap = box(2.10, 3.00, 0.16, at=(3.05, 0, 0), z0=2.40) | mat("accent", color=(0.14,0.68,0.96), metallic=0.10, roughness=0.34)`);
   } else {
     const tw = tier >= 3 ? 7.6 : 4.5;
-    lines.push(`wall_l = box(0.32, 6.0, 3.35, at=(${(-tw * 0.5).toFixed(2)}, 0, 0), z0=0.06) | mat("wall", color=(0.22,0.27,0.34), metallic=0.08, roughness=0.65)`);
-    lines.push(`wall_r = box(0.32, 6.0, 3.35, at=(${(tw * 0.5).toFixed(2)}, 0, 0), z0=0.06) | mat("wall", color=(0.22,0.27,0.34), metallic=0.08, roughness=0.65)`);
-    lines.push(`glass_l = box(0.14, 4.2, 2.0, at=(${(-tw * 0.5 - 0.14).toFixed(2)}, 0, 0), z0=0.68) | mat("win_glass", color=(0.18,0.46,0.64), metallic=0.18, roughness=0.25)`);
-    lines.push(`glass_r = box(0.14, 4.2, 2.0, at=(${(tw * 0.5 + 0.14).toFixed(2)}, 0, 0), z0=0.68) | mat("win_glass", color=(0.18,0.46,0.64), metallic=0.18, roughness=0.25)`);
-    lines.push(`roof = box(${(tw + 0.56).toFixed(2)}, 6.3, 0.44, at=(0, 0, 0), z0=3.40) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=(0.14,0.19,0.26), metallic=0.14, roughness=0.50)`);
-    lines.push(`trim = box(${(tw + 0.66).toFixed(2)}, 6.4, 0.16, at=(0, 0, 0), z0=3.84) | mat("accent", color=(0.22,0.74,0.97), metallic=0.10, roughness=0.28)`);
+    lines.push(`wall_l = box(0.32, 6.0, 3.35, at=(${(-tw * 0.5).toFixed(2)}, 0, 0), z0=0.06) | mat("bay_door", color=(0.30,0.36,0.44), metallic=0.12, roughness=0.60)`);
+    lines.push(`wall_r = box(0.32, 6.0, 3.35, at=(${(tw * 0.5).toFixed(2)}, 0, 0), z0=0.06) | mat("bay_door", color=(0.30,0.36,0.44), metallic=0.12, roughness=0.60)`);
+    lines.push(`glass_l = box(0.16, 4.4, 2.05, at=(${(-tw * 0.5 - 0.14).toFixed(2)}, 0, 0), z0=0.66) | mat("win_glass", color=(0.18,0.46,0.64), metallic=0.18, roughness=0.22)`);
+    lines.push(`glass_r = box(0.16, 4.4, 2.05, at=(${(tw * 0.5 + 0.14).toFixed(2)}, 0, 0), z0=0.66) | mat("win_glass", color=(0.18,0.46,0.64), metallic=0.18, roughness=0.22)`);
+    lines.push(`roof = box(${(tw + 0.56).toFixed(2)}, 6.3, 0.38, at=(0, 0, 0), z0=3.40) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=(0.18,0.24,0.32), metallic=0.14, roughness=0.50)`);
+    lines.push(`trim = box(${(tw + 0.68).toFixed(2)}, 6.42, 0.22, at=(0, 0, 0), z0=3.78) | mat("accent", color=(0.22,0.74,0.97), metallic=0.10, roughness=0.28)`);
+    lines.push(`vent = box(0.95, 0.72, 0.36, at=(-1.1, 1.5, 0), z0=4.00) | mat("hvac", color=(0.58,0.62,0.68), metallic=0.18, roughness=0.55)`);
+    if (tier >= 3) {
+      lines.push(`solar = [box(2.1, 3.2, 0.10) | rot(-14, 0, 0) | move(-1.8 + i * 3.6, -0.4, 4.22) for i in range(2)] | mat("solar", color=(0.12,0.40,0.75), metallic=0.20, roughness=0.28)`);
+    }
   }
   return lines.join('\n');
 }
 
 function coreWorkshopScript(tier) {
-  // Technical industrial workshop (NO apartment windows!), local centered at (18.5, -10.5)
+  // Industrial corrugated steel workshop (NO apartment windows!) with 2-post lift, compressor & dispatch mezzanine
   const lines = [
     'units("m")',
-    `floor = box(9.2, 6.2, 0.08, at=(0, 0, 0), z0=0.02) | mat("floor", color=(0.18,0.21,0.26), metallic=0.05, roughness=0.88)`,
+    `floor = box(9.2, 6.2, 0.08, at=(0, 0, 0), z0=0.02) | mat("floor", color=(0.24,0.28,0.34), metallic=0.05, roughness=0.88)`,
     `tire_stack = [cyl(0.32, 0.22, segs=10, at=(-3.9, 2.1, 0.18 + i * 0.23)) for i in range(3)] | mat("tire", color=(0.11,0.12,0.15), metallic=0.05, roughness=0.90)`,
-    `tool_cab = box(1.10, 0.50, 1.15, at=(3.7, 2.1, 0), z0=0.10) | mat("tool_red", color=(0.76,0.16,0.18), metallic=0.15, roughness=0.45)`
+    `tool_cab = box(1.10, 0.50, 1.15, at=(3.7, 2.1, 0), z0=0.10) | mat("tool_red", color=(0.76,0.16,0.18), metallic=0.15, roughness=0.45)`,
+    `comp = cyl(0.24, 0.85, segs=10, axis=x, at=(3.6, 0.8, 0.36)) | mat("ev_blue", color=(0.16,0.52,0.88), metallic=0.20, roughness=0.40)`,
+    // 2-post hydraulic lift inside bay
+    `lift_l = box(0.18, 0.22, 2.45, at=(-2.55, 0.2, 0), z0=0.10) | mat("amber", color=(0.98,0.72,0.05), metallic=0.18, roughness=0.42)`,
+    `lift_r = box(0.18, 0.22, 2.45, at=(-0.15, 0.2, 0), z0=0.10) | mat("amber", color=(0.98,0.72,0.05), metallic=0.18, roughness=0.42)`
   ];
   if (tier === 1) {
     lines.push(`frame_l = box(0.26, 0.26, 2.95, at=(-2.8, -0.2, 0), z0=0.08) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.42)`);
     lines.push(`frame_r = box(0.26, 0.26, 2.95, at=(0.4, -0.2, 0), z0=0.08) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.42)`);
-    lines.push(`beam = box(3.55, 0.32, 0.30, at=(-1.2, -0.2, 0), z0=2.98) | mat("roof", color=(0.16,0.20,0.26), metallic=0.16, roughness=0.52)`);
-    lines.push(`office = box(2.8, 3.6, 2.6, at=(2.8, 0.4, 0), z0=0.08) | mat("wall", color=(0.24,0.28,0.34), metallic=0.08, roughness=0.72)`);
-    lines.push(`office_win = box(2.0, 0.12, 0.90, at=(2.8, -1.42, 0), z0=1.20) | mat("win_glass", color=(0.18,0.38,0.52), metallic=0.18, roughness=0.30)`);
+    lines.push(`beam = box(3.55, 0.34, 0.36, at=(-1.2, -0.2, 0), z0=2.98) | mat("roof", color=(0.18,0.22,0.28), metallic=0.16, roughness=0.52)`);
+    lines.push(`office = box(2.8, 3.6, 2.6, at=(2.8, 0.4, 0), z0=0.08) | mat("bay_door", color=(0.34,0.40,0.48), metallic=0.14, roughness=0.62)`);
+    lines.push(`office_win = box(2.0, 0.12, 0.90, at=(2.8, -1.42, 0), z0=1.20) | mat("win_glass", color=(0.18,0.38,0.52), metallic=0.18, roughness=0.25)`);
+    lines.push(`office_cap = box(3.0, 3.8, 0.16, at=(2.8, 0.4, 0), z0=2.66) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.36)`);
   } else {
-    lines.push(`wall_back = box(9.2, 0.34, 3.45, at=(0, 2.92, 0), z0=0.08) | mat("wall", color=(0.24,0.28,0.34), metallic=0.08, roughness=0.72)`);
-    lines.push(`wall_l = box(0.34, 6.0, 3.45, at=(-4.43, 0.08, 0), z0=0.08) | mat("wall", color=(0.24,0.28,0.34), metallic=0.08, roughness=0.72)`);
-    lines.push(`wall_r = box(0.34, 6.0, 3.45, at=(4.43, 0.08, 0), z0=0.08) | mat("wall", color=(0.24,0.28,0.34), metallic=0.08, roughness=0.72)`);
+    lines.push(`wall_back = box(9.2, 0.34, 3.45, at=(0, 2.92, 0), z0=0.08) | mat("bay_door", color=(0.34,0.40,0.48), metallic=0.14, roughness=0.62)`);
+    lines.push(`wall_l = box(0.34, 6.0, 3.45, at=(-4.43, 0.08, 0), z0=0.08) | mat("bay_door", color=(0.34,0.40,0.48), metallic=0.14, roughness=0.62)`);
+    lines.push(`wall_r = box(0.34, 6.0, 3.45, at=(4.43, 0.08, 0), z0=0.08) | mat("bay_door", color=(0.34,0.40,0.48), metallic=0.14, roughness=0.62)`);
     lines.push(`divider = box(0.42, 3.2, 3.45, at=(0, 1.35, 0), z0=0.08) | mat("dark", color=(0.16,0.20,0.26), metallic=0.12, roughness=0.60)`);
-    lines.push(`lintel = box(9.2, 0.38, 0.90, at=(0, -2.92, 0), z0=2.62) | mat("wall", color=(0.24,0.28,0.34), metallic=0.08, roughness=0.72)`);
-    lines.push(`roof = box(9.5, 6.3, 0.36, at=(0, 0.08, 0), z0=3.50) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=(0.15,0.19,0.25), metallic=0.14, roughness=0.55)`);
-    lines.push(`roof_trim = box(9.6, 6.4, 0.16, at=(0, 0.08, 0), z0=3.86) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.35)`);
+    lines.push(`lintel = box(9.2, 0.38, 0.90, at=(0, -2.92, 0), z0=2.62) | mat("wall", color=(0.28,0.34,0.42), metallic=0.10, roughness=0.66)`);
+    lines.push(`roof = box(9.5, 6.3, 0.34, at=(0, 0.08, 0), z0=3.50) | bevel(outer_rim, 0.04, segs=1) | mat("roof", color=(0.18,0.22,0.30), metallic=0.14, roughness=0.55)`);
+    lines.push(`roof_trim = box(9.62, 6.42, 0.22, at=(0, 0.08, 0), z0=3.84) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.35)`);
+    lines.push(`exh_pipe = cyl(0.14, 1.35, segs=8, at=(-3.4, 1.8, 3.92)) | mat("metal", color=(0.68,0.72,0.78), metallic=0.32, roughness=0.36)`);
     if (tier >= 3) {
-      lines.push(`diag_bay = box(4.6, 3.8, 1.95, at=(0, 0.65, 0), z0=3.96) | bevel(vertical, 0.05, segs=1) | mat("wall2", color=(0.18,0.23,0.30), metallic=0.10, roughness=0.60)`);
-      lines.push(`diag_glass = box(3.9, 0.12, 1.05, at=(0, -1.26, 0), z0=4.42) | mat("win_glass", color=(0.18,0.44,0.62), metallic=0.18, roughness=0.25)`);
+      lines.push(`diag_bay = box(4.6, 3.8, 1.95, at=(0, 0.65, 0), z0=3.96) | bevel(vertical, 0.05, segs=1) | mat("wall2", color=(0.26,0.32,0.40), metallic=0.10, roughness=0.60)`);
+      lines.push(`diag_glass = box(3.9, 0.14, 1.05, at=(0, -1.26, 0), z0=4.42) | mat("win_glass", color=(0.18,0.44,0.62), metallic=0.18, roughness=0.22)`);
       lines.push(`mull = [box(0.10, 0.18, 1.12, at=(-1.2 + i * 1.2, -1.26, 0), z0=4.38) for i in range(3)] | mat("dark", color=(0.12,0.16,0.22), metallic=0.18, roughness=0.45)`);
+      lines.push(`diag_cap = box(4.8, 4.0, 0.16, at=(0, 0.65, 0), z0=5.90) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.34)`);
     }
   }
   return lines.join('\n');
@@ -518,7 +563,25 @@ const ENV_DEFS = {
   tool_cabinet: `units("m")\ncab = box(1.10, 0.52, 1.18, z0=0) | bevel(outer_rim, 0.02, segs=1) | mat("red", color=(0.76,0.16,0.18), metallic=0.16, roughness=0.44)\ndrawers = [box(0.96, 0.06, 0.16, at=(0, -0.25, 0.16 + i * 0.24)) for i in range(4)] | mat("metal", color=(0.80,0.84,0.88), metallic=0.28, roughness=0.35)`,
   wheel_stop: `units("m")\nbar = box(1.55, 0.18, 0.14, z0=0) | bevel(top_rim, 0.03, segs=1) | mat("amber", color=(0.98,0.72,0.05), metallic=0.08, roughness=0.52)`,
   flagpole: `units("m")\npole = cyl(0.05, 3.80, segs=8, z0=0) | mat("metal", color=(0.82,0.85,0.90), metallic=0.25, roughness=0.35)\nflag = box(0.92, 0.05, 0.60, at=(0.48, 0, 0), z0=3.10) | mat("flag", color=(0.22,0.74,0.97), metallic=0.05, roughness=0.60)`,
-  construction_site: `units("m")\npad = box(5.4, 4.4, 0.12, z0=0) | mat("dirt", color=(0.38,0.34,0.28), metallic=0.02, roughness=0.92)\nposts = [box(0.14, 0.14, 2.2, at=(-2.5 + (i % 2) * 5.0, -2.0 + (i // 2) * 4.0, 0), z0=0.12) for i in range(4)] | mat("amber", color=(0.96,0.68,0.08), metallic=0.12, roughness=0.48)\nrail_f = box(5.1, 0.10, 0.14, at=(0, -2.0, 0), z0=1.10) | mat("amber", color=(0.96,0.68,0.08), metallic=0.12, roughness=0.48)\nrail_b = box(5.1, 0.10, 0.14, at=(0, 2.0, 0), z0=1.10) | mat("amber", color=(0.96,0.68,0.08), metallic=0.12, roughness=0.48)\npal = box(1.2, 1.0, 0.72, at=(-1.2, -0.5, 0), z0=0.12) | mat("brick", color=(0.74,0.38,0.22), metallic=0.02, roughness=0.88)\ncrane_m = box(0.28, 0.28, 3.8, at=(1.3, 0.6, 0), z0=0.12) | mat("amber", color=(0.96,0.68,0.08), metallic=0.18, roughness=0.42)\ncrane_j = box(2.4, 0.22, 0.22, at=(0.5, 0.6, 0), z0=3.75) | mat("amber", color=(0.96,0.68,0.08), metallic=0.18, roughness=0.42)`,
+  construction_site: `units("m")
+pad = box(5.8, 4.8, 0.10, z0=0) | mat("dirt", color=(0.40,0.36,0.30), metallic=0.02, roughness=0.92)
+barrier_f = box(5.6, 0.14, 0.34, at=(0, -2.30, 0), z0=0.10) | mat("amber", color=(0.98,0.72,0.05), metallic=0.10, roughness=0.45)
+barrier_b = box(5.6, 0.14, 0.34, at=(0, 2.30, 0), z0=0.10) | mat("dark", color=(0.14,0.16,0.20), metallic=0.10, roughness=0.58)
+posts = [box(0.12, 0.12, 2.55, at=(-2.5 + (i % 2) * 5.0, -2.0 + (i // 2) * 4.0, 0), z0=0.10) for i in range(4)] | mat("steel", color=(0.68,0.72,0.78), metallic=0.28, roughness=0.42)
+deck_1 = box(5.1, 0.56, 0.10, at=(0, -2.0, 0), z0=1.42) | mat("wood", color=(0.68,0.48,0.24), metallic=0.02, roughness=0.84)
+deck_2 = box(5.1, 0.56, 0.10, at=(0, 2.0, 0), z0=1.42) | mat("wood", color=(0.68,0.48,0.24), metallic=0.02, roughness=0.84)
+rail_f = box(5.1, 0.08, 0.08, at=(0, -2.25, 0), z0=2.30) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.42)
+brace_a = box(0.06, 0.06, 2.85) | rot(0, 52, 0) | move(-1.3, -2.0, 1.35) | mat("steel", color=(0.68,0.72,0.78), metallic=0.28, roughness=0.42)
+brace_b = box(0.06, 0.06, 2.85) | rot(0, -52, 0) | move(1.3, -2.0, 1.35) | mat("steel", color=(0.68,0.72,0.78), metallic=0.28, roughness=0.42)
+pal_base = box(1.25, 0.95, 0.12, at=(-1.45, 0.1, 0), z0=0.10) | mat("wood", color=(0.62,0.42,0.20), metallic=0.02, roughness=0.86)
+bricks = box(0.95, 0.72, 0.52, at=(-1.45, 0.1, 0), z0=0.22) | mat("brick", color=(0.74,0.34,0.20), metallic=0.02, roughness=0.88)
+mixer_drum = cyl(0.32, 0.58, segs=10, axis=x, at=(1.35, -0.45, 0.56)) | mat("amber", color=(0.96,0.52,0.08), metallic=0.14, roughness=0.45)
+mixer_stand = box(0.46, 0.34, 0.34, at=(1.35, -0.45, 0), z0=0.10) | mat("dark", color=(0.18,0.22,0.28), metallic=0.18, roughness=0.55)
+cone_a = cone(0.18, 0.04, 0.44, segs=8, at=(-2.15, -1.35, 0.10)) | mat("orange", color=(0.98,0.40,0.06), metallic=0.05, roughness=0.48)
+cone_b = cone(0.18, 0.04, 0.44, segs=8, at=(2.15, -1.35, 0.10)) | mat("orange", color=(0.98,0.40,0.06), metallic=0.05, roughness=0.48)
+toolbox = box(0.64, 0.32, 0.28, at=(0.35, -0.85, 0), z0=0.10) | mat("tool_red", color=(0.78,0.16,0.16), metallic=0.15, roughness=0.45)
+crane_m = box(0.28, 0.28, 3.65, at=(1.55, 1.05, 0), z0=0.10) | mat("amber", color=(0.98,0.72,0.05), metallic=0.18, roughness=0.42)
+crane_j = box(2.55, 0.20, 0.20, at=(0.65, 1.05, 0), z0=3.68) | mat("amber", color=(0.98,0.72,0.05), metallic=0.18, roughness=0.42)`,
   lot_border: `units("m")\nframe = (box(6.2, 5.2, 0.42, z0=0) | cut(box(5.7, 4.7, 0.60, z0=-0.05))) | mat("rail_slate", color=(0.32,0.38,0.46), metallic=0.10, roughness=0.72)\ntop_rail = (box(6.3, 5.3, 0.12, z0=0.42) | cut(box(5.7, 4.7, 0.30, z0=0.38))) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.38)`,
   fence_t1: `units("m")\nbase = box(4.0, 0.22, 0.35, z0=0) | mat("conc", color=(0.44,0.48,0.52), metallic=0.05, roughness=0.88)\npanel = box(3.8, 0.10, 1.35, z0=0.35) | mat("mesh", color=(0.32,0.38,0.44), metallic=0.12, roughness=0.70)\npost = box(0.26, 0.28, 1.85, at=(-1.95, 0, 0), z0=0) | mat("post", color=(0.24,0.29,0.36), metallic=0.12, roughness=0.68)`,
   fence_t2: `units("m")\nbase = box(4.0, 0.28, 0.55, z0=0) | mat("conc", color=(0.36,0.40,0.46), metallic=0.05, roughness=0.84)\npanel = box(3.8, 0.16, 1.35, z0=0.55) | mat("wall", color=(0.22,0.27,0.34), metallic=0.10, roughness=0.64)\ncap = box(4.02, 0.30, 0.14, z0=1.88) | mat("amber", color=(0.98,0.72,0.05), metallic=0.12, roughness=0.36)\npost = box(0.32, 0.34, 2.08, at=(-1.95, 0, 0), z0=0) | mat("post", color=(0.18,0.22,0.29), metallic=0.14, roughness=0.58)`,
@@ -531,6 +594,40 @@ const ENV_DEFS = {
   // 3D Events
   event_cash_van: `units("m")\nbody = box(1.78, 3.92, 1.50, z0=0.28) | bevel(outer_rim, 0.06, segs=1) | mat("van_navy", color=(0.11,0.22,0.48), metallic=0.14, roughness=0.42)\nstripe = box(1.83, 3.95, 0.24, z0=0.80) | mat("gold", color=(0.98,0.75,0.14), metallic=0.24, roughness=0.28)\nwind = box(1.52, 0.14, 0.54, at=(0, -1.94, 0), z0=1.08) | mat("win_glass", color=(0.14,0.24,0.34), metallic=0.18, roughness=0.28)\ngrille = box(1.16, 0.12, 0.36, at=(0, -1.96, 0), z0=0.44) | mat("chrome", color=(0.76,0.80,0.86), metallic=0.30, roughness=0.34)\nhead_l = box(0.28, 0.08, 0.18, at=(-0.62, -1.96, 0), z0=0.52) | mat("hl", color=(1.0,0.94,0.65), metallic=0.05, roughness=0.22)\nhead_r = box(0.28, 0.08, 0.18, at=(0.62, -1.96, 0), z0=0.52) | mat("hl", color=(1.0,0.94,0.65), metallic=0.05, roughness=0.22)\nroof_gold = box(1.22, 2.24, 0.14, at=(0, 0.30, 0), z0=1.74) | mat("gold", color=(0.98,0.76,0.14), metallic=0.24, roughness=0.28)\nbeacon = box(0.56, 0.24, 0.18, at=(0, -1.15, 0), z0=1.76) | mat("beacon", color=(0.22,0.74,0.97), metallic=0.06, roughness=0.22)\nw = [cyl(0.29, 0.24, segs=10, axis=x, at=(-0.86 + (i % 2) * 1.72, -1.18 + (i // 2) * 2.36, 0.29)) for i in range(4)] | mat("tire", color=(0.11,0.12,0.15), metallic=0.05, roughness=0.90)`,
   event_sky_blimp: `units("m")\nenv = sphere(1.45, segs=14, rings=10) | scale(0.95, 2.35, 0.90) | move(0, 0, 1.50) | mat("gold", color=(0.98,0.76,0.14), metallic=0.22, roughness=0.30)\nband = cyl(1.36, 0.58, segs=14, axis=y, at=(0, 0, 1.50)) | mat("amber_dark", color=(0.16,0.20,0.28), metallic=0.14, roughness=0.45)\nfin_t = box(0.12, 1.05, 0.72, at=(0, 2.55, 0), z0=1.80) | mat("amber", color=(0.98,0.52,0.10), metallic=0.12, roughness=0.42)\nfin_l = box(0.82, 0.95, 0.10, at=(-1.05, 2.55, 0), z0=1.45) | mat("amber", color=(0.98,0.52,0.10), metallic=0.12, roughness=0.42)\nfin_r = box(0.82, 0.95, 0.10, at=(1.05, 2.55, 0), z0=1.45) | mat("amber", color=(0.98,0.52,0.10), metallic=0.12, roughness=0.42)\ngondola = box(0.62, 1.35, 0.42, at=(0, -0.1, 0), z0=0.0) | mat("dark", color=(0.14,0.18,0.26), metallic=0.14, roughness=0.45)`,
+  // Detailed cheerful Inflatable Air Dancer variants (hierarchical animation nodes!)
+  tube_man_a: `units("m")
+Base_Blower = (cyl(0.46, 0.34, segs=8, z0=0) | add(cyl(0.32, 0.16, segs=8, z0=0.34))) | mat("blower", color=(0.14,0.18,0.24), metallic=0.22, roughness=0.48)
+Torso_Lower = cyl(0.28, 0.85, segs=10, z0=0.48) | mat("tm_main", color=(0.06,0.78,0.52), metallic=0.04, roughness=0.62)
+Torso_Mid = cyl(0.26, 0.85, segs=10, z0=1.30) | mat("tm_stripe", color=(0.98,0.78,0.14), metallic=0.04, roughness=0.62)
+Torso_Upper = cyl(0.24, 0.85, segs=10, z0=2.12) | mat("tm_main", color=(0.06,0.78,0.52), metallic=0.04, roughness=0.62)
+Head = (cyl(0.24, 0.56, segs=10, z0=2.94) | add(box(0.08, 0.06, 0.10, at=(-0.09, -0.24, 3.24))) | add(box(0.08, 0.06, 0.10, at=(0.09, -0.24, 3.24))) | add(box(0.22, 0.06, 0.06, at=(0, -0.24, 3.06)))) | mat("tm_main", color=(0.06,0.78,0.52), metallic=0.04, roughness=0.60)
+Head_Hair = (box(0.06, 0.06, 0.28, at=(-0.10, 0, 3.60)) | add(box(0.06, 0.06, 0.34, at=(0, 0, 3.63))) | add(box(0.06, 0.06, 0.28, at=(0.10, 0, 3.60)))) | mat("tm_stripe", color=(0.98,0.78,0.14), metallic=0.04, roughness=0.62)
+Arm_L_Base = cyl(0.095, 0.68, segs=8, z0=0) | rot(0, -90, 0) | move(-0.24, 0, 2.74) | mat("tm_stripe", color=(0.98,0.78,0.14), metallic=0.04, roughness=0.62)
+Arm_L_Tip = cyl(0.085, 0.62, segs=8, z0=0) | rot(0, -90, 0) | move(-0.90, 0, 2.74) | mat("tm_main", color=(0.06,0.78,0.52), metallic=0.04, roughness=0.62)
+Arm_R_Base = cyl(0.095, 0.68, segs=8, z0=0) | rot(0, 90, 0) | move(0.24, 0, 2.74) | mat("tm_stripe", color=(0.98,0.78,0.14), metallic=0.04, roughness=0.62)
+Arm_R_Tip = cyl(0.085, 0.62, segs=8, z0=0) | rot(0, 90, 0) | move(0.90, 0, 2.74) | mat("tm_main", color=(0.06,0.78,0.52), metallic=0.04, roughness=0.62)`,
+  tube_man_b: `units("m")
+Base_Blower = (cyl(0.46, 0.34, segs=8, z0=0) | add(cyl(0.32, 0.16, segs=8, z0=0.34))) | mat("blower", color=(0.14,0.18,0.24), metallic=0.22, roughness=0.48)
+Torso_Lower = cyl(0.28, 0.85, segs=10, z0=0.48) | mat("tm_main", color=(0.96,0.32,0.46), metallic=0.04, roughness=0.62)
+Torso_Mid = cyl(0.26, 0.85, segs=10, z0=1.30) | mat("tm_stripe", color=(0.98,0.86,0.24), metallic=0.04, roughness=0.62)
+Torso_Upper = cyl(0.24, 0.85, segs=10, z0=2.12) | mat("tm_main", color=(0.96,0.32,0.46), metallic=0.04, roughness=0.62)
+Head = (cyl(0.24, 0.56, segs=10, z0=2.94) | add(box(0.08, 0.06, 0.10, at=(-0.09, -0.24, 3.24))) | add(box(0.08, 0.06, 0.10, at=(0.09, -0.24, 3.24))) | add(box(0.22, 0.06, 0.06, at=(0, -0.24, 3.06)))) | mat("tm_main", color=(0.96,0.32,0.46), metallic=0.04, roughness=0.60)
+Head_Hair = (box(0.06, 0.06, 0.28, at=(-0.10, 0, 3.60)) | add(box(0.06, 0.06, 0.34, at=(0, 0, 3.63))) | add(box(0.06, 0.06, 0.28, at=(0.10, 0, 3.60)))) | mat("tm_stripe", color=(0.98,0.86,0.24), metallic=0.04, roughness=0.62)
+Arm_L_Base = cyl(0.095, 0.68, segs=8, z0=0) | rot(0, -90, 0) | move(-0.24, 0, 2.74) | mat("tm_stripe", color=(0.98,0.86,0.24), metallic=0.04, roughness=0.62)
+Arm_L_Tip = cyl(0.085, 0.62, segs=8, z0=0) | rot(0, -90, 0) | move(-0.90, 0, 2.74) | mat("tm_main", color=(0.96,0.32,0.46), metallic=0.04, roughness=0.62)
+Arm_R_Base = cyl(0.095, 0.68, segs=8, z0=0) | rot(0, 90, 0) | move(0.24, 0, 2.74) | mat("tm_stripe", color=(0.98,0.86,0.24), metallic=0.04, roughness=0.62)
+Arm_R_Tip = cyl(0.085, 0.62, segs=8, z0=0) | rot(0, 90, 0) | move(0.90, 0, 2.74) | mat("tm_main", color=(0.96,0.32,0.46), metallic=0.04, roughness=0.62)`,
+  tube_man_c: `units("m")
+Base_Blower = (cyl(0.46, 0.34, segs=8, z0=0) | add(cyl(0.32, 0.16, segs=8, z0=0.34))) | mat("blower", color=(0.14,0.18,0.24), metallic=0.22, roughness=0.48)
+Torso_Lower = cyl(0.28, 0.85, segs=10, z0=0.48) | mat("tm_main", color=(0.20,0.72,0.98), metallic=0.04, roughness=0.62)
+Torso_Mid = cyl(0.26, 0.85, segs=10, z0=1.30) | mat("tm_stripe", color=(0.98,0.72,0.06), metallic=0.04, roughness=0.62)
+Torso_Upper = cyl(0.24, 0.85, segs=10, z0=2.12) | mat("tm_main", color=(0.20,0.72,0.98), metallic=0.04, roughness=0.62)
+Head = (cyl(0.24, 0.56, segs=10, z0=2.94) | add(box(0.08, 0.06, 0.10, at=(-0.09, -0.24, 3.24))) | add(box(0.08, 0.06, 0.10, at=(0.09, -0.24, 3.24))) | add(box(0.22, 0.06, 0.06, at=(0, -0.24, 3.06)))) | mat("tm_main", color=(0.20,0.72,0.98), metallic=0.04, roughness=0.60)
+Head_Hair = (box(0.06, 0.06, 0.28, at=(-0.10, 0, 3.60)) | add(box(0.06, 0.06, 0.34, at=(0, 0, 3.63))) | add(box(0.06, 0.06, 0.28, at=(0.10, 0, 3.60)))) | mat("tm_stripe", color=(0.98,0.72,0.06), metallic=0.04, roughness=0.62)
+Arm_L_Base = cyl(0.095, 0.68, segs=8, z0=0) | rot(0, -90, 0) | move(-0.24, 0, 2.74) | mat("tm_stripe", color=(0.98,0.72,0.06), metallic=0.04, roughness=0.62)
+Arm_L_Tip = cyl(0.085, 0.62, segs=8, z0=0) | rot(0, -90, 0) | move(-0.90, 0, 2.74) | mat("tm_main", color=(0.20,0.72,0.98), metallic=0.04, roughness=0.62)
+Arm_R_Base = cyl(0.095, 0.68, segs=8, z0=0) | rot(0, 90, 0) | move(0.24, 0, 2.74) | mat("tm_stripe", color=(0.98,0.72,0.06), metallic=0.04, roughness=0.62)
+Arm_R_Tip = cyl(0.085, 0.62, segs=8, z0=0) | rot(0, 90, 0) | move(0.90, 0, 2.74) | mat("tm_main", color=(0.20,0.72,0.98), metallic=0.04, roughness=0.62)`,
   event_briefcase: `units("m")\ncase_b = box(0.92, 0.30, 0.64, z0=0) | bevel(outer_rim, 0.04, segs=1) | mat("leather", color=(0.48,0.26,0.12), metallic=0.08, roughness=0.52)\nclasp_l = box(0.12, 0.34, 0.10, at=(-0.24, 0, 0), z0=0.52) | mat("gold", color=(0.98,0.78,0.18), metallic=0.28, roughness=0.28)\nclasp_r = box(0.12, 0.34, 0.10, at=(0.24, 0, 0), z0=0.52) | mat("gold", color=(0.98,0.78,0.18), metallic=0.28, roughness=0.28)\nhandle = box(0.32, 0.08, 0.16, at=(0, 0, 0), z0=0.62) | mat("gold", color=(0.98,0.78,0.18), metallic=0.28, roughness=0.28)`
 };
 
@@ -558,10 +655,7 @@ const SLOT_BUILDINGS = {
   cargo_hub: buildingBlockScript(5.8, 3.8, 3.0, '#64748b', '#1e293b', '#ffb800', { windowsFront: false, sideDoor: true, garageBays: 2, hvac: true }),
   business_lounge: buildingBlockScript(5.2, 3.6, 3.4, '#1e293b', '#0f172a', '#22d3ee', { windowsFront: true, sideDoor: true, canopy: true, upperFloor: true }),
   heli_vip_pad: `units("m")\npad = box(5.6, 5.2, 0.24, z0=0) | bevel(top_rim, 0.04, segs=1) | mat("conc", color=(0.24,0.29,0.36), metallic=0.06, roughness=0.78)\nh_l = box(0.28, 2.40, 0.04, at=(-0.92, 0, 0), z0=0.24) | mat("amber", color=(0.98,0.74,0.08), metallic=0.05, roughness=0.40)\nh_r = box(0.28, 2.40, 0.04, at=(0.92, 0, 0), z0=0.24) | mat("amber", color=(0.98,0.74,0.08), metallic=0.05, roughness=0.40)\nh_m = box(1.85, 0.28, 0.04, at=(0, 0, 0), z0=0.24) | mat("amber", color=(0.98,0.74,0.08), metallic=0.05, roughness=0.40)\nbeacons = [cyl(0.14, 0.16, segs=8, at=(-2.45 + (i % 2) * 4.90, -2.25 + (i // 2) * 4.50, 0.24)) for i in range(4)] | mat("led", color=(0.14,0.88,0.96), metallic=0.05, roughness=0.20)\nterm = box(1.5, 2.4, 1.9, at=(2.0, 1.2, 0), z0=0.24) | mat("wall", color=(0.16,0.22,0.30), metallic=0.10, roughness=0.58)`,
-  aero_express: buildingBlockScript(5.8, 3.8, 3.3, '#f1f5f9', '#0f172a', '#fbbf24', { windowsFront: true, sideDoor: true, canopy: true, upperFloor: true, skylight: true }),
-  inflatable_fuel: `units("m")\nbase = cyl(0.42, 0.36, segs=10, z0=0) | mat("dark", color=(0.16,0.20,0.26), metallic=0.12, roughness=0.55)\nbody = cyl(0.28, 2.15, segs=10, z0=0.36) | mat("inf", color=(0.06,0.74,0.50), metallic=0.04, roughness=0.65)\narm_l = box(0.16, 0.16, 0.95) | rot(0, -35, 0) | move(-0.42, 0, 2.05) | mat("accent", color=(0.98,0.72,0.05), metallic=0.04, roughness=0.65)\narm_r = box(0.16, 0.16, 0.95) | rot(0, 35, 0) | move(0.42, 0, 2.05) | mat("accent", color=(0.98,0.72,0.05), metallic=0.04, roughness=0.65)`,
-  inflatable_shop: `units("m")\nbase = cyl(0.42, 0.36, segs=10, z0=0) | mat("dark", color=(0.16,0.20,0.26), metallic=0.12, roughness=0.55)\nbody = cyl(0.28, 2.15, segs=10, z0=0.36) | mat("inf", color=(0.98,0.44,0.52), metallic=0.04, roughness=0.65)\narm_l = box(0.16, 0.16, 0.95) | rot(0, -35, 0) | move(-0.42, 0, 2.05) | mat("accent", color=(0.98,0.88,0.28), metallic=0.04, roughness=0.65)\narm_r = box(0.16, 0.16, 0.95) | rot(0, 35, 0) | move(0.42, 0, 2.05) | mat("accent", color=(0.98,0.88,0.28), metallic=0.04, roughness=0.65)`,
-  inflatable_cafe: `units("m")\nbase = cyl(0.42, 0.36, segs=10, z0=0) | mat("dark", color=(0.16,0.20,0.26), metallic=0.12, roughness=0.55)\nbody = cyl(0.28, 2.15, segs=10, z0=0.36) | mat("inf", color=(0.22,0.74,0.97), metallic=0.04, roughness=0.65)\narm_l = box(0.16, 0.16, 0.95) | rot(0, -35, 0) | move(-0.42, 0, 2.05) | mat("accent", color=(0.98,0.72,0.05), metallic=0.04, roughness=0.65)\narm_r = box(0.16, 0.16, 0.95) | rot(0, 35, 0) | move(0.42, 0, 2.05) | mat("accent", color=(0.98,0.72,0.05), metallic=0.04, roughness=0.65)`
+  aero_express: buildingBlockScript(5.8, 3.8, 3.3, '#f1f5f9', '#0f172a', '#fbbf24', { windowsFront: true, sideDoor: true, canopy: true, upperFloor: true, skylight: true })
 };
 
 (async () => {

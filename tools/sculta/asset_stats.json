@@ -1,5 +1,5 @@
 {
-  "totalBytes": 3915100,
+  "totalBytes": 4121488,
   "count": 98,
   "items": [
     {
@@ -174,91 +174,91 @@
       "category": "core",
       "label": "parking_canopy_t1",
       "rel": "buildings/parking_canopy_t1.glb",
-      "bytes": 13016,
+      "bytes": 19804,
       "faces": 0
     },
     {
       "category": "core",
       "label": "fuel_station_t1",
       "rel": "buildings/fuel_station_t1.glb",
-      "bytes": 22292,
+      "bytes": 35528,
       "faces": 0
     },
     {
       "category": "core",
       "label": "car_wash_t1",
       "rel": "buildings/car_wash_t1.glb",
-      "bytes": 22332,
+      "bytes": 32552,
       "faces": 0
     },
     {
       "category": "core",
       "label": "workshop_t1",
       "rel": "buildings/workshop_t1.glb",
-      "bytes": 16320,
+      "bytes": 22492,
       "faces": 0
     },
     {
       "category": "core",
       "label": "parking_canopy_t2",
       "rel": "buildings/parking_canopy_t2.glb",
-      "bytes": 18184,
+      "bytes": 24896,
       "faces": 0
     },
     {
       "category": "core",
       "label": "fuel_station_t2",
       "rel": "buildings/fuel_station_t2.glb",
-      "bytes": 33892,
+      "bytes": 49872,
       "faces": 0
     },
     {
       "category": "core",
       "label": "car_wash_t2",
       "rel": "buildings/car_wash_t2.glb",
-      "bytes": 26176,
+      "bytes": 34120,
       "faces": 0
     },
     {
       "category": "core",
       "label": "workshop_t2",
       "rel": "buildings/workshop_t2.glb",
-      "bytes": 17792,
+      "bytes": 26028,
       "faces": 0
     },
     {
       "category": "core",
       "label": "parking_canopy_t3",
       "rel": "buildings/parking_canopy_t3.glb",
-      "bytes": 29460,
+      "bytes": 43920,
       "faces": 0
     },
     {
       "category": "core",
       "label": "fuel_station_t3",
       "rel": "buildings/fuel_station_t3.glb",
-      "bytes": 38464,
+      "bytes": 54492,
       "faces": 0
     },
     {
       "category": "core",
       "label": "car_wash_t3",
       "rel": "buildings/car_wash_t3.glb",
-      "bytes": 26168,
+      "bytes": 36416,
       "faces": 0
     },
     {
       "category": "core",
       "label": "workshop_t3",
       "rel": "buildings/workshop_t3.glb",
-      "bytes": 24668,
+      "bytes": 34568,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "car_showroom",
       "rel": "buildings/auto_showroom.glb",
-      "bytes": 44216,
+      "bytes": 44168,
       "faces": 0
     },
     {
@@ -272,7 +272,7 @@
       "category": "slot",
       "label": "roadside_fuel",
       "rel": "buildings/roadside_fuel.glb",
-      "bytes": 33892,
+      "bytes": 49872,
       "faces": 0
     },
     {
@@ -286,14 +286,14 @@
       "category": "slot",
       "label": "driver_cafe",
       "rel": "buildings/driver_cafe.glb",
-      "bytes": 42244,
+      "bytes": 42268,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "dispatch_hub",
       "rel": "buildings/dispatch_hub.glb",
-      "bytes": 40792,
+      "bytes": 40788,
       "faces": 0
     },
     {
@@ -307,49 +307,49 @@
       "category": "slot",
       "label": "tire_center",
       "rel": "buildings/tire_center.glb",
-      "bytes": 33212,
+      "bytes": 33224,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "training_academy",
       "rel": "buildings/training_academy.glb",
-      "bytes": 42628,
+      "bytes": 42644,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "park_hq",
       "rel": "buildings/park_hq.glb",
-      "bytes": 48544,
+      "bytes": 48576,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "med_station",
       "rel": "buildings/med_station.glb",
-      "bytes": 42576,
+      "bytes": 42580,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "towing_depot",
       "rel": "buildings/towing_depot.glb",
-      "bytes": 33124,
+      "bytes": 33140,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "street_bistro",
       "rel": "buildings/street_bistro.glb",
-      "bytes": 42256,
+      "bytes": 42284,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "street_boutique",
       "rel": "buildings/street_boutique.glb",
-      "bytes": 44240,
+      "bytes": 44256,
       "faces": 0
     },
     {
@@ -363,7 +363,7 @@
       "category": "slot",
       "label": "vip_auto_spa",
       "rel": "buildings/vip_auto_spa.glb",
-      "bytes": 44140,
+      "bytes": 44128,
       "faces": 0
     },
     {
@@ -377,35 +377,35 @@
       "category": "slot",
       "label": "farmers_bazaar",
       "rel": "buildings/farmers_bazaar.glb",
-      "bytes": 42260,
+      "bytes": 42284,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "resort_pier",
       "rel": "buildings/resort_pier.glb",
-      "bytes": 46660,
+      "bytes": 46664,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "station_kiosk",
       "rel": "buildings/station_kiosk.glb",
-      "bytes": 46896,
+      "bytes": 46900,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "cargo_hub",
       "rel": "buildings/cargo_hub.glb",
-      "bytes": 33000,
+      "bytes": 32996,
       "faces": 0
     },
     {
       "category": "slot",
       "label": "business_lounge",
       "rel": "buildings/business_lounge.glb",
-      "bytes": 46804,
+      "bytes": 46832,
       "faces": 0
     },
     {
@@ -419,28 +419,7 @@
       "category": "slot",
       "label": "aero_express",
       "rel": "buildings/aero_express.glb",
-      "bytes": 48520,
-      "faces": 0
-    },
-    {
-      "category": "slot",
-      "label": "inflatable_fuel",
-      "rel": "buildings/inflatable_fuel.glb",
-      "bytes": 7548,
-      "faces": 0
-    },
-    {
-      "category": "slot",
-      "label": "inflatable_shop",
-      "rel": "buildings/inflatable_shop.glb",
-      "bytes": 7544,
-      "faces": 0
-    },
-    {
-      "category": "slot",
-      "label": "inflatable_cafe",
-      "rel": "buildings/inflatable_cafe.glb",
-      "bytes": 7548,
+      "bytes": 48512,
       "faces": 0
     },
     {
@@ -608,7 +587,7 @@
       "category": "env",
       "label": "construction_site",
       "rel": "env/construction_site.glb",
-      "bytes": 10672,
+      "bytes": 27972,
       "faces": 0
     },
     {
@@ -650,7 +629,7 @@
       "category": "env",
       "label": "city_shop",
       "rel": "env/city_shop.glb",
-      "bytes": 38048,
+      "bytes": 38044,
       "faces": 0
     },
     {
@@ -679,6 +658,27 @@
       "label": "event_sky_blimp",
       "rel": "env/event_sky_blimp.glb",
       "bytes": 13924,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tube_man_a",
+      "rel": "env/tube_man_a.glb",
+      "bytes": 23232,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tube_man_b",
+      "rel": "env/tube_man_b.glb",
+      "bytes": 23232,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tube_man_c",
+      "rel": "env/tube_man_c.glb",
+      "bytes": 23232,
       "faces": 0
     },
     {

@@ -515,7 +515,8 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
 
   addActiveTrip(trip);
   if (manualClick) {
-    playSfx(isHelicopter(car) ? 'heli_rotor' : isElectricCar(car) ? 'ev_chime' : 'engine_start');
+    // Manual dispatch plays horn for ground cars (no overlap with engine_start/ev_chime)
+    playSfx(isHelicopter(car) ? 'heli_rotor' : 'horn');
     bumpRushCombo();
   }
 

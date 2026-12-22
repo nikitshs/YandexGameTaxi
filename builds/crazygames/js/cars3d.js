@@ -501,10 +501,11 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   }));
   const darkTrimMat = (spec.isBiz || spec.isSport || spec.isExcl) ? carbonMat : getLambertMat(wearTier >= 2 ? '#2f2b28' : '#161b24');
   const glassMat = getTexturedSharedMat(`car_glass_${isPremium ? 1 : 0}_w${wearTier >= 2 ? 1 : 0}`, () => new THREE.MeshPhongMaterial({
-    color: spec.bodyStyle === 'excl_shuttle' ? '#bae6fd' : (wearTier >= 2 ? '#64748b' : (isPremium ? '#3b82f6' : '#60a5fa')),
+    // Unified deep metallic-slate windows (#162230) — zero bright neon blue on NPC or fallback cars
+    color: wearTier >= 2 ? '#2c3745' : '#162230',
     map: getCarGlassTexture() || null,
-    shininess: usePremTrim ? 120 : 60,
-    specular: 0xe0f2fe
+    shininess: usePremTrim ? 110 : 80,
+    specular: 0x9fb8d4
   }));
   const panoRoofMat = getCarMat('#080d18', true, wearTier >= 2 ? 1 : 0, spec.isExcl);
   const chromeMat = getCarMat(usePremTrim ? '#e2e8f0' : '#64748b', usePremTrim, 0, false);
@@ -968,7 +969,7 @@ export function createDetailedHelicopterMesh(car, paintHex = '#06b6d4') {
   }
   const mainMat = getCarMat(isVip ? '#0f172a' : paintHex, true, wearTier);
   const trimMat = getCarMat(isVip ? '#eab308' : '#38bdf8', wearTier === 0, 0);
-  const glassMat = getCarMat('#22d3ee', true, 0);
+  const glassMat = getCarMat('#162230', true, 0);
   const skidMat = getLambertMat('#94a3b8');
 
   const bodyMesh = addPart(g, 1.15, 0.95, 2.2, mainMat, 0, 0.32, 0);

@@ -271,24 +271,6 @@
       "width": 5.8,
       "depth": 4.4,
       "baseY": 0.12
-    },
-    "inflatable_fuel": {
-      "path": "buildings/inflatable_fuel.glb",
-      "width": 1.8,
-      "depth": 1.8,
-      "baseY": 0
-    },
-    "inflatable_shop": {
-      "path": "buildings/inflatable_shop.glb",
-      "width": 1.8,
-      "depth": 1.8,
-      "baseY": 0
-    },
-    "inflatable_cafe": {
-      "path": "buildings/inflatable_cafe.glb",
-      "width": 1.8,
-      "depth": 1.8,
-      "baseY": 0
     }
   },
   "env": {
@@ -326,6 +308,9 @@
     "city_tower": "env/city_tower.glb",
     "event_cash_van": "env/event_cash_van.glb",
     "event_sky_blimp": "env/event_sky_blimp.glb",
+    "tube_man_a": "env/tube_man_a.glb",
+    "tube_man_b": "env/tube_man_b.glb",
+    "tube_man_c": "env/tube_man_c.glb",
     "event_briefcase": "env/event_briefcase.glb"
   }
 }
