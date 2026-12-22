@@ -1,0 +1,692 @@
+{
+  "totalBytes": 3915100,
+  "count": 98,
+  "items": [
+    {
+      "category": "cars",
+      "label": "econ_crown_cab",
+      "rel": "cars/econ_crown_cab.glb",
+      "bytes": 128384,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "econ_euro_hatch",
+      "rel": "cars/econ_euro_hatch.glb",
+      "bytes": 109440,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "econ_civix",
+      "rel": "cars/econ_civix.glb",
+      "bytes": 109560,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "econ_focus",
+      "rel": "cars/econ_focus.glb",
+      "bytes": 112628,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "comf_prios",
+      "rel": "cars/comf_prios.glb",
+      "bytes": 109440,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "comf_camry",
+      "rel": "cars/comf_camry.glb",
+      "bytes": 109264,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "comf_accordia",
+      "rel": "cars/comf_accordia.glb",
+      "bytes": 99904,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "comf_ravix",
+      "rel": "cars/comf_ravix.glb",
+      "bytes": 112588,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "ev_tesla_3",
+      "rel": "cars/ev_tesla_3.glb",
+      "bytes": 93500,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "ev_cybercab",
+      "rel": "cars/ev_cybercab.glb",
+      "bytes": 87184,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "ev_lucid",
+      "rel": "cars/ev_lucid.glb",
+      "bytes": 96692,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "ev_robotaxi",
+      "rel": "cars/ev_robotaxi.glb",
+      "bytes": 98924,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "biz_merc_e",
+      "rel": "cars/biz_merc_e.glb",
+      "bytes": 98532,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "biz_bmw5",
+      "rel": "cars/biz_bmw5.glb",
+      "bytes": 98472,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "biz_escalade",
+      "rel": "cars/biz_escalade.glb",
+      "bytes": 101280,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "biz_merc_v",
+      "rel": "cars/biz_merc_v.glb",
+      "bytes": 101380,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "biz_roulette_gt",
+      "rel": "cars/biz_roulette_gt.glb",
+      "bytes": 108100,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "excl_aether_gtx",
+      "rel": "cars/excl_aether_gtx.glb",
+      "bytes": 105196,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "excl_sovereign_v12",
+      "rel": "cars/excl_sovereign_v12.glb",
+      "bytes": 98460,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "excl_solstice_spyder",
+      "rel": "cars/excl_solstice_spyder.glb",
+      "bytes": 101600,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "excl_nova_6x6",
+      "rel": "cars/excl_nova_6x6.glb",
+      "bytes": 138100,
+      "faces": 0
+    },
+    {
+      "category": "cars",
+      "label": "excl_chronos_pod",
+      "rel": "cars/excl_chronos_pod.glb",
+      "bytes": 98424,
+      "faces": 0
+    },
+    {
+      "category": "heli",
+      "label": "heli_skybell",
+      "rel": "cars/heli_skybell.glb",
+      "bytes": 30056,
+      "faces": 0
+    },
+    {
+      "category": "heli",
+      "label": "heli_aerojet",
+      "rel": "cars/heli_aerojet.glb",
+      "bytes": 30064,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "parking_canopy_t1",
+      "rel": "buildings/parking_canopy_t1.glb",
+      "bytes": 13016,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "fuel_station_t1",
+      "rel": "buildings/fuel_station_t1.glb",
+      "bytes": 22292,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "car_wash_t1",
+      "rel": "buildings/car_wash_t1.glb",
+      "bytes": 22332,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "workshop_t1",
+      "rel": "buildings/workshop_t1.glb",
+      "bytes": 16320,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "parking_canopy_t2",
+      "rel": "buildings/parking_canopy_t2.glb",
+      "bytes": 18184,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "fuel_station_t2",
+      "rel": "buildings/fuel_station_t2.glb",
+      "bytes": 33892,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "car_wash_t2",
+      "rel": "buildings/car_wash_t2.glb",
+      "bytes": 26176,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "workshop_t2",
+      "rel": "buildings/workshop_t2.glb",
+      "bytes": 17792,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "parking_canopy_t3",
+      "rel": "buildings/parking_canopy_t3.glb",
+      "bytes": 29460,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "fuel_station_t3",
+      "rel": "buildings/fuel_station_t3.glb",
+      "bytes": 38464,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "car_wash_t3",
+      "rel": "buildings/car_wash_t3.glb",
+      "bytes": 26168,
+      "faces": 0
+    },
+    {
+      "category": "core",
+      "label": "workshop_t3",
+      "rel": "buildings/workshop_t3.glb",
+      "bytes": 24668,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "car_showroom",
+      "rel": "buildings/auto_showroom.glb",
+      "bytes": 44216,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "promo_plaza",
+      "rel": "buildings/promo_plaza.glb",
+      "bytes": 5136,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "roadside_fuel",
+      "rel": "buildings/roadside_fuel.glb",
+      "bytes": 33892,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "roadside_market",
+      "rel": "buildings/roadside_market.glb",
+      "bytes": 42252,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "driver_cafe",
+      "rel": "buildings/driver_cafe.glb",
+      "bytes": 42244,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "dispatch_hub",
+      "rel": "buildings/dispatch_hub.glb",
+      "bytes": 40792,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "logistics_depot",
+      "rel": "buildings/logistics_depot.glb",
+      "bytes": 32992,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "tire_center",
+      "rel": "buildings/tire_center.glb",
+      "bytes": 33212,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "training_academy",
+      "rel": "buildings/training_academy.glb",
+      "bytes": 42628,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "park_hq",
+      "rel": "buildings/park_hq.glb",
+      "bytes": 48544,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "med_station",
+      "rel": "buildings/med_station.glb",
+      "bytes": 42576,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "towing_depot",
+      "rel": "buildings/towing_depot.glb",
+      "bytes": 33124,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "street_bistro",
+      "rel": "buildings/street_bistro.glb",
+      "bytes": 42256,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "street_boutique",
+      "rel": "buildings/street_boutique.glb",
+      "bytes": 44240,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "ev_supercharger",
+      "rel": "buildings/ev_supercharger.glb",
+      "bytes": 9680,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "vip_auto_spa",
+      "rel": "buildings/vip_auto_spa.glb",
+      "bytes": 44140,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "city_billboard_hub",
+      "rel": "buildings/city_billboard_hub.glb",
+      "bytes": 8408,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "farmers_bazaar",
+      "rel": "buildings/farmers_bazaar.glb",
+      "bytes": 42260,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "resort_pier",
+      "rel": "buildings/resort_pier.glb",
+      "bytes": 46660,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "station_kiosk",
+      "rel": "buildings/station_kiosk.glb",
+      "bytes": 46896,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "cargo_hub",
+      "rel": "buildings/cargo_hub.glb",
+      "bytes": 33000,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "business_lounge",
+      "rel": "buildings/business_lounge.glb",
+      "bytes": 46804,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "heli_vip_pad",
+      "rel": "buildings/heli_vip_pad.glb",
+      "bytes": 12332,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "aero_express",
+      "rel": "buildings/aero_express.glb",
+      "bytes": 48520,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "inflatable_fuel",
+      "rel": "buildings/inflatable_fuel.glb",
+      "bytes": 7548,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "inflatable_shop",
+      "rel": "buildings/inflatable_shop.glb",
+      "bytes": 7544,
+      "faces": 0
+    },
+    {
+      "category": "slot",
+      "label": "inflatable_cafe",
+      "rel": "buildings/inflatable_cafe.glb",
+      "bytes": 7548,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tree_deciduous",
+      "rel": "env/tree_deciduous.glb",
+      "bytes": 17048,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tree_pine",
+      "rel": "env/tree_pine.glb",
+      "bytes": 9468,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tree_palm",
+      "rel": "env/tree_palm.glb",
+      "bytes": 14752,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "bush_hedge",
+      "rel": "env/bush_hedge.glb",
+      "bytes": 6056,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "planter_box",
+      "rel": "env/planter_box.glb",
+      "bytes": 11128,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "street_lamp",
+      "rel": "env/street_lamp.glb",
+      "bytes": 5924,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "traffic_light",
+      "rel": "env/traffic_light.glb",
+      "bytes": 12556,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "road_sign",
+      "rel": "env/road_sign.glb",
+      "bytes": 4172,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "bench_wood",
+      "rel": "env/bench_wood.glb",
+      "bytes": 4016,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "trash_bin",
+      "rel": "env/trash_bin.glb",
+      "bytes": 5540,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "hydrant",
+      "rel": "env/hydrant.glb",
+      "bytes": 4936,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "bollard",
+      "rel": "env/bollard.glb",
+      "bytes": 4864,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "kpp_booth",
+      "rel": "env/kpp_booth.glb",
+      "bytes": 7564,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "quay_wall",
+      "rel": "env/quay_wall.glb",
+      "bytes": 7296,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "mooring_bollard",
+      "rel": "env/mooring_bollard.glb",
+      "bytes": 6288,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "boat_cruiser",
+      "rel": "env/boat_cruiser.glb",
+      "bytes": 7340,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "water_buoy",
+      "rel": "env/water_buoy.glb",
+      "bytes": 7520,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "fuel_tank_group",
+      "rel": "env/fuel_tank_group.glb",
+      "bytes": 6084,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tire_stack",
+      "rel": "env/tire_stack.glb",
+      "bytes": 7904,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "supply_pallet",
+      "rel": "env/supply_pallet.glb",
+      "bytes": 5124,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "tool_cabinet",
+      "rel": "env/tool_cabinet.glb",
+      "bytes": 6340,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "wheel_stop",
+      "rel": "env/wheel_stop.glb",
+      "bytes": 2324,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "flagpole",
+      "rel": "env/flagpole.glb",
+      "bytes": 4192,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "construction_site",
+      "rel": "env/construction_site.glb",
+      "bytes": 10672,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "lot_border",
+      "rel": "env/lot_border.glb",
+      "bytes": 6856,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "fence_t1",
+      "rel": "env/fence_t1.glb",
+      "bytes": 5096,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "fence_t2",
+      "rel": "env/fence_t2.glb",
+      "bytes": 6736,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "fence_t3",
+      "rel": "env/fence_t3.glb",
+      "bytes": 6692,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "city_house",
+      "rel": "env/city_house.glb",
+      "bytes": 22216,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "city_shop",
+      "rel": "env/city_shop.glb",
+      "bytes": 38048,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "city_midrise",
+      "rel": "env/city_midrise.glb",
+      "bytes": 28736,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "city_tower",
+      "rel": "env/city_tower.glb",
+      "bytes": 26928,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "event_cash_van",
+      "rel": "env/event_cash_van.glb",
+      "bytes": 20452,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "event_sky_blimp",
+      "rel": "env/event_sky_blimp.glb",
+      "bytes": 13924,
+      "faces": 0
+    },
+    {
+      "category": "env",
+      "label": "event_briefcase",
+      "rel": "env/event_briefcase.glb",
+      "bytes": 4928,
+      "faces": 0
+    }
+  ]
+}

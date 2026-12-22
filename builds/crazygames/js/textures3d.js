@@ -54,64 +54,67 @@ function cached(key, factory) {
 
 export function getAsphaltTexture() {
   return cached('asphalt', () => {
-    const cvs = makeCanvas(256, 256);
+    const cvs = makeCanvas(512, 512);
     if (!cvs) return null;
     const ctx = cvs.getContext('2d');
     const rnd = seededRand(101);
-    ctx.fillStyle = '#4f5563';
-    ctx.fillRect(0, 0, 256, 256);
-    // Tire wear bands
-    ctx.fillStyle = 'rgba(28,32,40,0.16)';
-    ctx.fillRect(36, 0, 56, 256);
-    ctx.fillRect(164, 0, 56, 256);
-    // Aggregate grain
-    for (let i = 0; i < 4200; i += 1) {
-      const x = rnd() * 256;
-      const y = rnd() * 256;
-      const v = rnd() > 0.5 ? 255 : 20;
-      ctx.fillStyle = `rgba(${v},${v},${v + 8},${0.03 + rnd() * 0.05})`;
-      ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = '#3b434f';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = 'rgba(26,31,38,0.12)';
+    ctx.fillRect(72, 0, 112, 512);
+    ctx.fillRect(328, 0, 112, 512);
+    for (let i = 0; i < 9500; i += 1) {
+      const v = rnd() > 0.48 ? 168 : 28;
+      ctx.fillStyle = `rgba(${v},${v + 2},${v + 8},${0.03 + rnd() * 0.045})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
     }
-    // Hairline stylized cracks
-    ctx.strokeStyle = 'rgba(25,28,36,0.28)';
-    ctx.lineWidth = 1.2;
-    for (let c = 0; c < 4; c += 1) {
-      let cx = rnd() * 256;
-      let cy = rnd() * 256;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      for (let s = 0; s < 5; s += 1) {
-        cx += (rnd() - 0.5) * 26;
-        cy += (rnd() - 0.5) * 22;
-        ctx.lineTo(cx, cy);
-      }
-      ctx.stroke();
-    }
-    return finalizeTex(cvs, { repeatX: 1, repeatY: 1 });
+    return finalizeTex(cvs, { repeatX: 2, repeatY: 2 });
   });
 }
 
 export function getParkingYardTexture() {
   return cached('parking_yard', () => {
-    const cvs = makeCanvas(256, 256);
+    const cvs = makeCanvas(512, 512);
     if (!cvs) return null;
     const ctx = cvs.getContext('2d');
     const rnd = seededRand(202);
-    ctx.fillStyle = '#474e5c';
-    ctx.fillRect(0, 0, 256, 256);
-    // Subtle concrete slab joints
-    ctx.strokeStyle = 'rgba(30,35,44,0.28)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i <= 256; i += 64) {
-      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+    ctx.fillStyle = '#3c434f';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = 'rgba(24,29,36,0.22)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 512; i += 128) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
     }
-    for (let i = 0; i < 3200; i += 1) {
-      const v = rnd() > 0.5 ? 235 : 30;
-      ctx.fillStyle = `rgba(${v},${v},${v + 5},${0.03 + rnd() * 0.04})`;
-      ctx.fillRect(rnd() * 256, rnd() * 256, 2, 2);
+    for (let i = 0; i < 7200; i += 1) {
+      const v = rnd() > 0.5 ? 175 : 30;
+      ctx.fillStyle = `rgba(${v},${v + 2},${v + 6},${0.03 + rnd() * 0.04})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
     }
     return finalizeTex(cvs, { repeatX: 6, repeatY: 6 });
+  });
+}
+
+export function getWaterRippleTexture(variant = 0) {
+  return cached(`water_ripple_${variant}`, () => {
+    const cvs = makeCanvas(256, 256);
+    if (!cvs) return null;
+    const ctx = cvs.getContext('2d');
+    const rnd = seededRand(variant === 0 ? 707 : 808);
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.fillStyle = variant === 0 ? '#1d9bc4' : 'rgba(186,230,253,0.18)';
+    if (variant === 0) ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < (variant === 0 ? 110 : 65); i += 1) {
+      const x = rnd() * 256;
+      const y = rnd() * 256;
+      const w = 16 + rnd() * 34;
+      const h = 3 + rnd() * 4;
+      ctx.fillStyle = variant === 0
+        ? (rnd() > 0.5 ? 'rgba(125,211,252,0.22)' : 'rgba(14,116,144,0.26)')
+        : 'rgba(224,242,254,0.32)';
+      ctx.fillRect(x, y, w, h);
+    }
+    return finalizeTex(cvs, { repeatX: 12, repeatY: 4 });
   });
 }
 
@@ -140,24 +143,26 @@ export function getSidewalkTexture() {
 
 export function getGrassTexture() {
   return cached('grass', () => {
-    const cvs = makeCanvas(256, 256);
+    const cvs = makeCanvas(512, 512);
     if (!cvs) return null;
     const ctx = cvs.getContext('2d');
     const rnd = seededRand(404);
-    ctx.fillStyle = '#6db145';
-    ctx.fillRect(0, 0, 256, 256);
-    // Soft mowed lawn stripes
-    for (let y = 0; y < 256; y += 32) {
-      ctx.fillStyle = (y / 32) % 2 === 0 ? 'rgba(255,255,190,0.06)' : 'rgba(20,60,15,0.06)';
-      ctx.fillRect(0, y, 256, 16);
+    ctx.fillStyle = '#538343';
+    ctx.fillRect(0, 0, 512, 512);
+    // Subtle lawn strips (zero muddy dark olive blobs)
+    for (let y = 0; y < 512; y += 64) {
+      ctx.fillStyle = (y / 64) % 2 === 0 ? 'rgba(255,250,200,0.035)' : 'rgba(28,58,20,0.035)';
+      ctx.fillRect(0, y, 512, 32);
     }
-    // Mottled foliage tufts
-    for (let i = 0; i < 2400; i += 1) {
+    // Fine stylized grass blade strokes
+    for (let i = 0; i < 3800; i += 1) {
+      const x = rnd() * 512;
+      const y = rnd() * 512;
       const r = rnd();
-      ctx.fillStyle = r < 0.45 ? 'rgba(138,204,76,0.28)' : r < 0.8 ? 'rgba(66,130,38,0.22)' : 'rgba(245,230,110,0.12)';
-      ctx.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 3, 2 + rnd() * 2);
+      ctx.fillStyle = r < 0.5 ? 'rgba(98,150,74,0.32)' : 'rgba(66,110,50,0.24)';
+      ctx.fillRect(x, y, 1.8, 3.5 + rnd() * 2.5);
     }
-    return finalizeTex(cvs, { repeatX: 18, repeatY: 18 });
+    return finalizeTex(cvs, { repeatX: 16, repeatY: 16 });
   });
 }
 

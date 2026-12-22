@@ -221,7 +221,7 @@ export function claimStreetMicroSpot(screenPos = null) {
     st.runtime.greenWaveUntilMs = Date.now() + 20000;
     bumpRushCombo();
     recordSessionTaskEvent(true);
-    playSfx('nitro');
+    playSfx('coin');
     pushFloatingFeedback({
       text: L('ЗЕЛЁНАЯ ВОЛНА! +45% к скорости (20 с)!', 'GREEN WAVE! +45% Fleet Speed (20s)!'),
       color: '#4ade80'

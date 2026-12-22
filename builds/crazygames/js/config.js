@@ -80,13 +80,13 @@ export const CONFIG = Object.freeze({
     GAME_MINUTES_PER_REAL_SEC: 60 / 10.5,
     DAYS_PER_SEASON: 4,
     SKY_KEYFRAMES: Object.freeze([
-      { hour: 0, skyTop: '#1e2f5c', skyBottom: '#334d86', sunIntensity: 0.42, ambientIntensity: 0.72, streetLights: true },
-      { hour: 5, skyTop: '#2f4678', skyBottom: '#677fb0', sunIntensity: 0.56, ambientIntensity: 0.76, streetLights: true },
-      { hour: 7, skyTop: '#6da2dc', skyBottom: '#ffd19c', sunIntensity: 1.08, ambientIntensity: 0.85, streetLights: false },
-      { hour: 12, skyTop: '#6cb2f2', skyBottom: '#dcf0ff', sunIntensity: 1.48, ambientIntensity: 1.05, streetLights: false },
-      { hour: 18, skyTop: '#5e82ba', skyBottom: '#ffa87f', sunIntensity: 0.96, ambientIntensity: 0.80, streetLights: false },
-      { hour: 21, skyTop: '#273c6e', skyBottom: '#415a91', sunIntensity: 0.45, ambientIntensity: 0.74, streetLights: true },
-      { hour: 24, skyTop: '#1e2f5c', skyBottom: '#334d86', sunIntensity: 0.42, ambientIntensity: 0.72, streetLights: true }
+      { hour: 0, skyTop: '#0d1832', skyBottom: '#192a4f', sunIntensity: 0.24, ambientIntensity: 0.34, streetLights: true },
+      { hour: 5, skyTop: '#243a68', skyBottom: '#5a6f9c', sunIntensity: 0.42, ambientIntensity: 0.46, streetLights: true },
+      { hour: 7, skyTop: '#6da2dc', skyBottom: '#ffd19c', sunIntensity: 1.15, ambientIntensity: 0.72, streetLights: false },
+      { hour: 12, skyTop: '#6cb2f2', skyBottom: '#dcf0ff', sunIntensity: 1.56, ambientIntensity: 0.94, streetLights: false },
+      { hour: 18, skyTop: '#694b86', skyBottom: '#ff9b62', sunIntensity: 1.04, ambientIntensity: 0.56, streetLights: false },
+      { hour: 21, skyTop: '#111e3c', skyBottom: '#1d325c', sunIntensity: 0.28, ambientIntensity: 0.36, streetLights: true },
+      { hour: 24, skyTop: '#0d1832', skyBottom: '#192a4f', sunIntensity: 0.24, ambientIntensity: 0.34, streetLights: true }
     ]),
     SEASONS: Object.freeze([
       {
@@ -1576,7 +1576,7 @@ export const CONFIG = Object.freeze({
       descRu: 'High-tech neon hub · 15 lots · EV Fleet & Helipads.',
       descEn: 'Neon skyline hub · 15 lots · Helipads & EV Superhub.',
       defaultNameRu: 'Tokyo Express',
-      defaultNameEn: 'Tokyo Drift VIP',
+      defaultNameEn: 'Neo Tokyo VIP',
       fareScale: 13.0,
       priceScale: 11.5,
       unlockCost: 720000,

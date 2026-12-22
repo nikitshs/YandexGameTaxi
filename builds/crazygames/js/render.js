@@ -85,8 +85,8 @@ import {
   getSpinningWashBrushes,
   getCoreDelta
 } from './buildings3d.js';
-import { setTextureMaxAnisotropy, getGrassTexture } from './textures3d.js';
-import { initModels3D, getModelsDebugInfo } from './models3d.js';
+import { setTextureMaxAnisotropy, getGrassTexture, getWaterRippleTexture } from './textures3d.js';
+import { initModels3D, getModelsDebugInfo, hasCarGlb, hasEnvGlb, cloneEnvGlb, setGlbNightEmissive } from './models3d.js';
 import {
   createDetailedCarMesh,
   createDetailedHelicopterMesh,
@@ -128,6 +128,10 @@ let carSelectedHighlightRig = null;
 let cashVanRig = null;
 let skyBlimpRig = null;
 let microSpotRig = null;
+let eventRigsGlbKey = '';
+let envGlbDirtyAt = 0;
+const animatedWaterTextures = [];
+const STATIC_ENV_GLBS = new Set(['kpp_booth', 'boat_cruiser', 'water_buoy', 'quay_wall', 'mooring_bollard']);
 const zoneBounceTimers = new Map();
 let zonesSignature = '';
 let lastStreetCutoutSig = '';
@@ -2088,6 +2092,39 @@ function getZoneScaffoldBounds(zoneId, state = getState()) {
   }
 }
 
+function addAnimatedWaterPlane(parent, w, d, colorHex, x, y, z, { foamEdge = false } = {}) {
+  const baseTexSrc = getWaterRippleTexture(0);
+  const tex = baseTexSrc ? baseTexSrc.clone() : null;
+  if (tex) {
+    tex.needsUpdate = true;
+    tex.repeat.set(Math.max(2, Math.round(w / 18)), Math.max(1, Math.round(d / 10)));
+    animatedWaterTextures.push({ tex, vx: 0.045, vy: 0.01 });
+  }
+  const mat = new THREE.MeshLambertMaterial({ color: colorHex, map: tex || null });
+  const plane = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, mat);
+  plane.rotation.x = -Math.PI * 0.5;
+  plane.scale.set(w, d, 1);
+  plane.position.set(x, y, z);
+  plane.receiveShadow = true;
+  parent.add(plane);
+  if (foamEdge) {
+    const fTexSrc = getWaterRippleTexture(1);
+    const fTex = fTexSrc ? fTexSrc.clone() : null;
+    if (fTex) {
+      fTex.needsUpdate = true;
+      fTex.repeat.set(Math.max(4, Math.round(w / 14)), 1);
+      animatedWaterTextures.push({ tex: fTex, vx: -0.06, vy: 0.0 });
+    }
+    const fMat = new THREE.MeshBasicMaterial({ map: fTex || null, color: 0xe0f2fe, transparent: true, opacity: 0.52, depthWrite: false });
+    const foam = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, fMat);
+    foam.rotation.x = -Math.PI * 0.5;
+    foam.scale.set(w, Math.min(4.2, d * 0.25), 1);
+    foam.position.set(x, y + 0.015, z - d * 0.5 + Math.min(2.1, d * 0.125));
+    parent.add(foam);
+  }
+  return plane;
+}
+
 function addConstructionScaffolding(parent, zoneId, bounds) {
   const { cx, cz, w, d, h } = bounds;
   const g = new THREE.Group();
@@ -2095,19 +2132,29 @@ function addConstructionScaffolding(parent, zoneId, bounds) {
   const hw = w * 0.5 - 0.15;
   const hd = d * 0.5 - 0.15;
 
-  const corners = [
-    [-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd],
-    [0, -hd], [0, hd]
-  ];
-  for (const [px, pz] of corners) {
-    addBox(g, 0.16, h, 0.16, '#94a3b8', px, 0.08, pz);
-    addBox(g, 0.26, 0.4, 0.26, '#ffb800', px, 0.08, pz);
-  }
-  for (const tierY of [1.65, Math.min(3.15, h - 0.85)]) {
-    addBox(g, w - 0.3, 0.1, 0.45, '#d97706', 0, tierY, -hd + 0.18);
-    addBox(g, w - 0.3, 0.1, 0.45, '#d97706', 0, tierY, hd - 0.18);
-    addBox(g, 0.45, 0.1, d - 0.4, '#d97706', -hw + 0.18, tierY, 0);
-    addBox(g, 0.45, 0.1, d - 0.4, '#d97706', hw - 0.18, tierY, 0);
+  const glbSite = cloneEnvGlb('construction_site', { baseY: 0.06 });
+  if (glbSite) {
+    const box = new THREE.Box3().setFromObject(glbSite);
+    const sz = new THREE.Vector3();
+    box.getSize(sz);
+    const sc = Math.min((w - 0.2) / Math.max(0.1, sz.x), (d - 0.2) / Math.max(0.1, sz.z));
+    glbSite.scale.setScalar(Math.max(0.4, Math.min(2.4, sc)));
+    g.add(glbSite);
+  } else {
+    const corners = [
+      [-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd],
+      [0, -hd], [0, hd]
+    ];
+    for (const [px, pz] of corners) {
+      addBox(g, 0.16, h, 0.16, '#94a3b8', px, 0.08, pz);
+      addBox(g, 0.26, 0.4, 0.26, '#ffb800', px, 0.08, pz);
+    }
+    for (const tierY of [1.65, Math.min(3.15, h - 0.85)]) {
+      addBox(g, w - 0.3, 0.1, 0.45, '#d97706', 0, tierY, -hd + 0.18);
+      addBox(g, w - 0.3, 0.1, 0.45, '#d97706', 0, tierY, hd - 0.18);
+      addBox(g, 0.45, 0.1, d - 0.4, '#d97706', -hw + 0.18, tierY, 0);
+      addBox(g, 0.45, 0.1, d - 0.4, '#d97706', hw - 0.18, tierY, 0);
+    }
   }
 
   const hoistPivot = new THREE.Group();
@@ -2944,9 +2991,13 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex, state = getState()
       addUrbanTree(parent, tx, tz, sc, seasonIndex);
     }
   } else if (biome === 'forest') {
-    // Густой хвойный бор, лесная речка с мостиком, лесопилка и палаточный привал
-    addGroundPlane(parent, 180, 10, seasonIndex === 3 ? '#bfdbfe' : '#38bdf8', 0, 0.03, -62);
-    addBox(parent, 7.5, 0.35, 12.5, '#78350f', 0, 0.15, -62, { castShadow: false }); // Деревянный мост
+    // Густой хвойный бор, лесная речка с мостиком на сваях, лесопилка и палаточный привал
+    if (seasonIndex === 3) addGroundPlane(parent, 180, 10, '#bfdbfe', 0, 0.03, -62);
+    else addAnimatedWaterPlane(parent, 180, 10, '#5ec8f2', 0, 0.03, -62);
+    addBox(parent, 7.5, 0.26, 12.5, '#78350f', 0, 0.06, -62, { castShadow: false }); // Деревянный мост
+    for (const [px, pz] of [[-3.1, -67.0], [3.1, -67.0], [-3.1, -57.0], [3.1, -57.0]]) {
+      addBox(parent, 0.38, 0.55, 0.38, '#451a03', px, -0.22, pz, { castShadow: false });
+    }
     addBox(parent, 8.5, 3.8, 6.4, '#7c2d12', -76, 0.05, -60, { castShadow: false }); // Лесопилка
     for (let l = 0; l < 4; l += 1) {
       const log = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#854d0e'));
@@ -2976,9 +3027,15 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex, state = getState()
       addSurroundingBuilding(parent, 6.4, 3.2, 5.2, wall, roof, cx, cz, 1, 0xfef08a);
       addBox(parent, 0.7, 1.2, 0.7, '#475569', cx + 1.4, 3.5, cz - 1.0, { castShadow: false });
     }
-    // Пруд с пристанью и белая сельская часовня
-    addGroundPlane(parent, 22, 12, '#38bdf8', 0, 0.03, -63);
-    addBox(parent, 3.2, 0.25, 5.5, '#92400e', 0, 0.1, -57, { castShadow: false });
+    // Пруд с пристанью на сваях (утоплена в воду без висящего прямоугольника) и белая сельская часовня
+    addAnimatedWaterPlane(parent, 22, 12, '#62ccf5', 0, 0.025, -63);
+    addBox(parent, 3.2, 0.18, 5.5, '#7c4a2d', 0, 0.02, -57, { castShadow: false });
+    addBox(parent, 3.32, 0.06, 0.24, '#5c341d', 0, 0.20, -59.65, { castShadow: false });
+    for (const [px, pz] of [[-1.3, -59.4], [1.3, -59.4], [-1.3, -57.0], [1.3, -57.0], [-1.3, -54.7], [1.3, -54.7]]) {
+      addBox(parent, 0.28, 0.42, 0.28, '#451a03', px, -0.2, pz, { castShadow: false });
+      const mb = cloneEnvGlb('mooring_bollard', { scale: 0.72, baseY: 0.18, castShadow: false });
+      if (mb && pz === -59.4) { mb.position.set(px, 0, pz); parent.add(mb); }
+    }
     addBox(parent, 4.4, 7.2, 4.4, '#f8fafc', -26, 0.05, -64, { castShadow: false });
     addBox(parent, 2.2, 3.4, 2.2, '#eab308', -26, 7.2, -64, { castShadow: false });
     for (const [tx, tz, sc] of [[-56, -59, 1.15], [56, -59, 1.15], [-60, 48, 1.1], [60, 48, 1.1], [18, -64, 1.15]]) {
@@ -3034,12 +3091,35 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex, state = getState()
     }
   } else if (biome === 'waterfront') {
     addGroundPlane(parent, 260, 22, '#f5e6b3', 0, 0.02, 68);
-    addGroundPlane(parent, 260, 56, '#22a6d4', 0, 0.03, 104);
-    addBox(parent, 5.4, 0.45, 34, '#92400e', 0, 0.15, 78, { castShadow: false });
-    addBox(parent, 3.2, 1.1, 8.2, '#ffffff', -8, 0.12, 86, { castShadow: false });
-    addBox(parent, 0.25, 4.5, 2.8, '#e2e8f0', -8, 1.2, 86, { castShadow: false });
-    addBox(parent, 3.2, 1.1, 8.2, '#ffffff', 8, 0.12, 84, { castShadow: false });
-    addBox(parent, 0.25, 4.5, 2.8, '#38bdf8', 8, 1.2, 84, { castShadow: false });
+    addAnimatedWaterPlane(parent, 260, 56, '#5cc6ee', 0, 0.03, 104, { foamEdge: true });
+    // 3-tier quay wall along shoreline when GLB loaded
+    if (hasEnvGlb('quay_wall')) {
+      for (let qx = -72; qx <= 72; qx += 18) {
+        const qw = cloneEnvGlb('quay_wall', { scale: 1.5, baseY: -0.05, castShadow: false });
+        if (qw) { qw.position.set(qx, 0, 76); parent.add(qw); }
+      }
+    }
+    addBox(parent, 5.4, 0.28, 34, '#7c4a2d', 0, 0.06, 78, { castShadow: false });
+    for (const [px, pz] of [[-2.3, 64], [2.3, 64], [-2.3, 74], [2.3, 74], [-2.3, 84], [2.3, 84], [-2.3, 93], [2.3, 93]]) {
+      addBox(parent, 0.42, 0.55, 0.42, '#451a03', px, -0.22, pz, { castShadow: false });
+    }
+    if (hasEnvGlb('boat_cruiser')) {
+      const b1 = cloneEnvGlb('boat_cruiser', { scale: 1.65, rotY: 0.22, baseY: 0.04, castShadow: false });
+      const b2 = cloneEnvGlb('boat_cruiser', { scale: 1.55, rotY: -0.18, baseY: 0.04, castShadow: false });
+      if (b1) { b1.position.set(-10, 0, 86); parent.add(b1); }
+      if (b2) { b2.position.set(10, 0, 84); parent.add(b2); }
+    } else {
+      addBox(parent, 3.2, 1.1, 8.2, '#ffffff', -8, 0.12, 86, { castShadow: false });
+      addBox(parent, 0.25, 4.5, 2.8, '#e2e8f0', -8, 1.2, 86, { castShadow: false });
+      addBox(parent, 3.2, 1.1, 8.2, '#ffffff', 8, 0.12, 84, { castShadow: false });
+      addBox(parent, 0.25, 4.5, 2.8, '#38bdf8', 8, 1.2, 84, { castShadow: false });
+    }
+    if (hasEnvGlb('water_buoy')) {
+      for (const [bx, bz] of [[-24, 88], [24, 92]]) {
+        const buoy = cloneEnvGlb('water_buoy', { scale: 1.1, baseY: 0.03, castShadow: false });
+        if (buoy) { buoy.position.set(bx, 0, bz); parent.add(buoy); }
+      }
+    }
     const lh = new THREE.Mesh(SHARED_GEOS.UNIT_CYL_12, getLambertMat('#f8fafc'));
     lh.scale.set(1.6, 13, 1.6);
     lh.position.set(-64, 6.5, 63);
@@ -3122,6 +3202,7 @@ function rebuildStaticEnvironment() {
   lampBulbs.length = 0;
   staticNightGlowMeshes.length = 0;
   trafficLightSignals.length = 0;
+  animatedWaterTextures.length = 0;
 
   worldStaticGroup = new THREE.Group();
   const state = getState();
@@ -3131,7 +3212,7 @@ function rebuildStaticEnvironment() {
 
   // 1. Просторное покрытие основного комплекса (60.4 x 34.6)
   const yardEdgeHex = cityCfg.tier <= 1 ? '#856d42' : cityCfg.tier >= 5 ? '#38bdf8' : '#ffb800';
-  const yardFillHex = cityCfg.tier <= 1 ? '#3b3935' : cityCfg.tier === 2 ? '#2e2b29' : cityCfg.tier >= 5 ? '#18202c' : '#22262e';
+  const yardFillHex = cityCfg.tier <= 1 ? '#454a54' : cityCfg.tier === 2 ? '#3f444f' : cityCfg.tier >= 5 ? '#2c3645' : '#3a414c';
   addBox(worldStaticGroup, 60.8, 0.06, 35.0, yardEdgeHex, 0, 0, -3.2, { castShadow: false });
   addBox(worldStaticGroup, 60.0, 0.07, 34.2, yardFillHex, 0, 0, -3.2, { castShadow: false });
 
@@ -3144,13 +3225,13 @@ function rebuildStaticEnvironment() {
   const leftGate = Math.min(lay.entryX, lay.exitX);
   const rightGate = Math.max(lay.entryX, lay.exitX);
 
-  addBox(worldStaticGroup, 480, 0.080, 9.6, cityCfg.tier <= 1 ? '#2b2d30' : '#1b1f26', 0, 0, 28.0, { castShadow: false });
-  addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#1b1f26', lay.entryX, 0, 18.5, { castShadow: false });
-  addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#1b1f26', lay.exitX, 0, 18.5, { castShadow: false });
+  addBox(worldStaticGroup, 480, 0.080, 9.6, cityCfg.tier <= 1 ? '#3c424d' : '#343b47', 0, 0, 28.0, { castShadow: false });
+  addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#363d48', lay.entryX, 0, 18.5, { castShadow: false });
+  addBox(worldStaticGroup, 5.2, 0.079, 9.4, '#363d48', lay.exitX, 0, 18.5, { castShadow: false });
 
   // Съезды через дорогу к участку большой АЗС (останавливаются ровно на южной кромке шоссе Z = 32.8)
-  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#1b1f26', afX - 5.6, 0, 34.7, { castShadow: false, ry: -0.14 });
-  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#1b1f26', afX + 5.6, 0, 34.7, { castShadow: false, ry: 0.14 });
+  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#363d48', afX - 5.6, 0, 34.7, { castShadow: false, ry: -0.14 });
+  addBox(worldStaticGroup, 4.2, 0.079, 3.8, '#363d48', afX + 5.6, 0, 34.7, { castShadow: false, ry: 0.14 });
   addRoadArrow(worldStaticGroup, afX - 5.6, 34.6, Math.PI, '#10b981');
   addRoadArrow(worldStaticGroup, afX + 5.6, 34.6, 0, '#ffb800');
 
@@ -3202,9 +3283,15 @@ function rebuildStaticEnvironment() {
   // 3. КПП таксопарка со шлагбаумом и вывеской парка + ночная подсветка КПП
   const gateX = lay.kpp.x;
   const gateZ = lay.kpp.z;
-  addBox(worldStaticGroup, 3.2, 2.5, 2.3, cityCfg.tier <= 1 ? '#3b3732' : '#181b22', gateX, 0.08, gateZ);
-  addBox(worldStaticGroup, 3.55, 0.34, 2.65, yardEdgeHex, gateX, 2.58, gateZ);
-  addBox(worldStaticGroup, 2.1, 1.0, 0.08, '#38bdf8', gateX, 1.15, gateZ + 1.16, { castShadow: false });
+  const glbKpp = cloneEnvGlb('kpp_booth', { scale: 1.05, baseY: 0.08, castShadow: true });
+  if (glbKpp) {
+    glbKpp.position.set(gateX, 0, gateZ);
+    worldStaticGroup.add(glbKpp);
+  } else {
+    addBox(worldStaticGroup, 3.2, 2.5, 2.3, cityCfg.tier <= 1 ? '#3b3732' : '#181b22', gateX, 0.08, gateZ);
+    addBox(worldStaticGroup, 3.55, 0.34, 2.65, yardEdgeHex, gateX, 2.58, gateZ);
+    addBox(worldStaticGroup, 2.1, 1.0, 0.08, '#38bdf8', gateX, 1.15, gateZ + 1.16, { castShadow: false });
+  }
   addSignBoard(worldStaticGroup, parkName, 4.2, 0.62, '#14161b', '#ffb800', gateX, 2.95, gateZ + 1.4, 0, { renderer });
   addGroundLightPool(worldStaticGroup, gateX, gateZ + 2.4, 4.4, 0x38bdf8, 0.32, 0.114);
   addGroundLightPool(worldStaticGroup, gateX, gateZ - 2.4, 3.8, 0xffe58f, 0.28, 0.114);
@@ -3293,8 +3380,8 @@ function rebuildStaticEnvironment() {
     const aisleX = bLot.x < 0 ? -14.0 : 14.0;
     const connLen = Math.max(0.8, Math.abs(bLot.x - aisleX) - bLot.w * 0.5 + 1.4);
     const connMidX = bLot.x < 0 ? (aisleX - connLen * 0.5) : (aisleX + connLen * 0.5);
-    addGroundPlane(worldStaticGroup, connLen, 3.2, '#1f242c', connMidX, 0.089, bLot.z);
-    addBox(worldStaticGroup, bLot.w, 0.08, bLot.d, '#1a1e24', bLot.x, 0.06, bLot.z, { castShadow: false });
+    addGroundPlane(worldStaticGroup, connLen, 3.2, '#333a45', connMidX, 0.089, bLot.z);
+    addBox(worldStaticGroup, bLot.w, 0.08, bLot.d, '#2e3540', bLot.x, 0.06, bLot.z, { castShadow: false });
     addGroundPlane(worldStaticGroup, bLot.w - 0.15, 0.14, '#f59e0b', bLot.x, 0.095, bLot.z - bLot.d * 0.5 + 0.12);
     addGroundPlane(worldStaticGroup, bLot.w - 0.15, 0.14, '#f59e0b', bLot.x, 0.095, bLot.z + bLot.d * 0.5 - 0.12);
     for (let s = 0; s < bLot.spots.length; s += 1) {
@@ -3324,7 +3411,7 @@ function rebuildStaticEnvironment() {
   courtyardBreakSpots.lunchFallback = { x: rsX, z: 11.45 };
 
   // 6. Окружение выбранного города/местности и сетка городских улиц мини-города
-  const stRoadHex = cityCfg.tier >= 5 ? '#151a24' : '#1b1f26';
+  const stRoadHex = cityCfg.tier >= 5 ? '#2b3444' : '#353c48';
   const stDashHex = cityCfg.tier >= 5 ? '#38bdf8' : '#e2e8f0';
   const nsDashGaps = [[-44.6, -34.6], [20.6, 36.0]];
   if (streetsLvl >= 4) nsDashGaps.push([47.6, 57.6]);
@@ -3432,7 +3519,7 @@ function addInternalRoadStrip(parent, x1, z1, x2, z2, width = 3.8, roadHex = '#1
 // Внутренняя дорожная сеть, объединяющая все здания таксопарка в единый комплекс
 function buildCompoundRoadNetwork(parent, state, cityCfg) {
   const lay = cityCfg.layout;
-  const roadHex = cityCfg.tier <= 1 ? '#262523' : cityCfg.tier >= 5 ? '#111827' : '#171b22';
+  const roadHex = cityCfg.tier <= 1 ? '#343b46' : cityCfg.tier >= 5 ? '#263142' : '#323a46';
   const curbHex = cityCfg.tier <= 1 ? '#57534e' : cityCfg.tier >= 5 ? '#38bdf8' : '#475569';
   const laneZ = lay.laneZ || 7.2;
 
@@ -4533,7 +4620,7 @@ function updateFleetActors(state, simDtSec, streetLightsOn, lowGfx = false) {
     const heli = isHelicopter(car);
     const heliIdx = heli ? heliSlotCursor++ : 0;
     const paint = getPaintHexForCar(car);
-    const vKey = heli ? `heli|${car.modelKey || 'heli'}|${paint}|w${getCarWearTier(car)}|${car.isBroken ? 1 : 0}` : getCarVisualKey(car, paint, true);
+    const vKey = heli ? `heli|${car.modelKey || 'heli'}|${paint}|w${getCarWearTier(car)}|${car.isBroken ? 1 : 0}|g${hasCarGlb(car.modelKey) ? 1 : 0}` : getCarVisualKey(car, paint, true);
     const homeBay = cityBays[i % cityBays.length];
     let actor = taxiActors.get(car.id);
 
@@ -5727,9 +5814,14 @@ function stepCameraSmoothing(dtSec) {
 
 export function resetCameraView(instant = false) {
   const streetsLvl = getCurrentCityConfig()?.layout?.streetsLevel || 1;
+  const vw = renderer?.domElement?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const vh = Math.max(1, renderer?.domElement?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720));
+  const isPortrait = vw / vh < 0.75;
   camCtrl.goalTargetX = 0;
-  camCtrl.goalTargetZ = streetsLvl >= 3 ? -3.0 : 1.0;
-  camCtrl.goalDistance = streetsLvl >= 3 ? 66 : 56;
+  camCtrl.goalTargetZ = streetsLvl >= 3 ? -3.0 : (isPortrait ? 0.5 : 1.0);
+  camCtrl.goalDistance = isPortrait
+    ? (streetsLvl >= 3 ? 90 : 82)
+    : (streetsLvl >= 3 ? 66 : 56);
   if (instant) {
     camCtrl.targetX = camCtrl.goalTargetX;
     camCtrl.targetZ = camCtrl.goalTargetZ;
@@ -6594,7 +6686,7 @@ function renderSceneDomMarkers(state = getState()) {
       const driver = getDriverAssignedToCar(car.id, true);
       if (!driver) {
         const lbl = L('Нет водителя', 'No driver');
-        queuePin(85, `car:${car.id}`, 'button', 'taxi-beacon-pin nodriver', { 'data-action': 'idle-car-no-driver', 'data-car-id': car.id }, pt.x, pt.y, `nodrv:${lbl}`, 'users', lbl);
+        queuePin(85, `car:${car.id}`, 'button', 'taxi-beacon-pin nodriver', { 'data-action': 'idle-car-no-driver', 'data-car-id': car.id }, pt.x, pt.y - 12, `nodrv:${lbl}`, 'users', lbl);
       } else if (!driver.isPlayer && (isDriverOnActiveBreak(driver) || driver.pendingBreakKind)) {
         const brkLabel = getDriverBreakLabel(driver) || L('Отдых', 'Rest');
         const rem = driver.breakKind && driver.breakArrived !== false && !/\d+[сs]\)/.test(brkLabel)
@@ -6925,8 +7017,9 @@ export function initRenderer(canvasElement) {
   renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   setTextureMaxAnisotropy(renderer.capabilities?.getMaxAnisotropy?.() || 2);
-  initModels3D((kind) => {
+  initModels3D((kind, id) => {
     if (kind === 'buildings') zonesDirty = true;
+    else if (kind === 'env' && STATIC_ENV_GLBS.has(id)) envGlbDirtyAt = performance.now() + 350;
     sceneDirty = true;
   });
 
@@ -7139,8 +7232,25 @@ export function initRenderer(canvasElement) {
 
 function ensureStreetEventRigs() {
   if (!scene) return;
+  const wantKey = `${hasEnvGlb('event_cash_van') ? 1 : 0}${hasEnvGlb('event_sky_blimp') ? 1 : 0}${hasEnvGlb('event_briefcase') ? 1 : 0}`;
+  if (eventRigsGlbKey && eventRigsGlbKey !== wantKey) {
+    for (const r of [cashVanRig, skyBlimpRig, microSpotRig]) {
+      if (r) { scene.remove(r); disposeObject3D(r); }
+    }
+    cashVanRig = null; skyBlimpRig = null; microSpotRig = null;
+  }
+  eventRigsGlbKey = wantKey;
   if (!cashVanRig) {
     cashVanRig = new THREE.Group();
+    const glbVan = cloneEnvGlb('event_cash_van', { scale: 1.0, rotY: -Math.PI * 0.5, baseY: 0.0 });
+    if (glbVan) {
+      const vb = new THREE.Box3().setFromObject(glbVan);
+      const vs = new THREE.Vector3();
+      vb.getSize(vs);
+      const sc = 4.9 / Math.max(0.1, vs.x);
+      glbVan.scale.setScalar(sc);
+      cashVanRig.add(glbVan);
+    } else {
     // Armored Bank Truck chassis & bumpers
     addBox(cashVanRig, 4.75, 0.28, 2.02, '#334155', -0.05, 0.34, 0);
     addBox(cashVanRig, 0.24, 0.28, 2.08, '#cbd5e1', 2.38, 0.36, 0, { castShadow: false });
@@ -7193,6 +7303,7 @@ function ensureStreetEventRigs() {
     addBox(siren, 0.32, 0.22, 0.42, '#38bdf8', 0, 0, -0.26, { castShadow: false });
     cashVanRig.add(siren);
     cashVanRig.userData.siren = siren;
+    }
 
     // Generous click hitbox for easy raycast capture
     const vanHitbox = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.4, 3.2), PICK_MAT);
@@ -7204,16 +7315,25 @@ function ensureStreetEventRigs() {
   }
   if (!skyBlimpRig) {
     skyBlimpRig = new THREE.Group();
-    const hull = new THREE.Mesh(
-      new THREE.CapsuleGeometry(1.75, 4.4, 8, 14),
-      getLambertMat('#fbbf24')
-    );
-    hull.rotation.z = Math.PI * 0.5;
-    hull.castShadow = true;
-    skyBlimpRig.add(hull);
-    addBox(skyBlimpRig, 2.6, 0.85, 1.15, '#1e293b', 0, -2.05, 0);
-    addBox(skyBlimpRig, 1.4, 1.35, 0.14, '#ef4444', -3.0, 0.9, 0, { castShadow: false });
-    addBox(skyBlimpRig, 1.2, 0.14, 1.9, '#ef4444', -3.0, 0, 0, { castShadow: false });
+    const glbBlimp = cloneEnvGlb('event_sky_blimp', { scale: 1.0, rotY: -Math.PI * 0.5, baseY: -2.2 });
+    if (glbBlimp) {
+      const bb = new THREE.Box3().setFromObject(glbBlimp);
+      const bs = new THREE.Vector3();
+      bb.getSize(bs);
+      glbBlimp.scale.setScalar(8.6 / Math.max(0.1, bs.x));
+      skyBlimpRig.add(glbBlimp);
+    } else {
+      const hull = new THREE.Mesh(
+        new THREE.CapsuleGeometry(1.75, 4.4, 8, 14),
+        getLambertMat('#fbbf24')
+      );
+      hull.rotation.z = Math.PI * 0.5;
+      hull.castShadow = true;
+      skyBlimpRig.add(hull);
+      addBox(skyBlimpRig, 2.6, 0.85, 1.15, '#1e293b', 0, -2.05, 0);
+      addBox(skyBlimpRig, 1.4, 1.35, 0.14, '#ef4444', -3.0, 0.9, 0, { castShadow: false });
+      addBox(skyBlimpRig, 1.2, 0.14, 1.9, '#ef4444', -3.0, 0, 0, { castShadow: false });
+    }
     const blimpHitbox = new THREE.Mesh(new THREE.BoxGeometry(9.5, 5.2, 4.8), PICK_MAT);
     skyBlimpRig.add(blimpHitbox);
     skyBlimpRig.visible = false;
@@ -7223,11 +7343,20 @@ function ensureStreetEventRigs() {
     microSpotRig = new THREE.Group();
     const caseGroup = new THREE.Group();
     caseGroup.position.set(0, 0.78, 0);
-    addBox(caseGroup, 1.22, 0.82, 0.50, '#d97706', 0, -0.41, 0);
-    addBox(caseGroup, 1.26, 0.14, 0.54, '#fde047', 0, 0.02, 0, { castShadow: false });
-    addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', -0.34, -0.05, 0, { castShadow: false });
-    addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', 0.34, -0.05, 0, { castShadow: false });
-    addBox(caseGroup, 0.44, 0.18, 0.18, '#78350f', 0, 0.42, 0, { castShadow: false });
+    const glbCase = cloneEnvGlb('event_briefcase', { scale: 1.0, baseY: -0.4 });
+    if (glbCase) {
+      const cb = new THREE.Box3().setFromObject(glbCase);
+      const cs = new THREE.Vector3();
+      cb.getSize(cs);
+      glbCase.scale.setScalar(1.3 / Math.max(0.1, Math.max(cs.x, cs.z)));
+      caseGroup.add(glbCase);
+    } else {
+      addBox(caseGroup, 1.22, 0.82, 0.50, '#d97706', 0, -0.41, 0);
+      addBox(caseGroup, 1.26, 0.14, 0.54, '#fde047', 0, 0.02, 0, { castShadow: false });
+      addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', -0.34, -0.05, 0, { castShadow: false });
+      addBox(caseGroup, 0.18, 0.22, 0.56, '#fde047', 0.34, -0.05, 0, { castShadow: false });
+      addBox(caseGroup, 0.44, 0.18, 0.18, '#78350f', 0, 0.42, 0, { castShadow: false });
+    }
     microSpotRig.add(caseGroup);
 
     const beam = new THREE.Mesh(
@@ -7391,6 +7520,7 @@ export function renderTerritoryFrame(realDtSec) {
     const sunArc = ((clamp(min, 330, 1230) - 330) / 900) * Math.PI - Math.PI * 0.5;
     sunLight.position.set(isNight ? -26 : Math.sin(sunArc) * 44, isNight ? 44 : 36 + Math.cos(sunArc) * 18, 28);
     setBuildingNightEmissive(light.streetLights ? 1.18 : isGolden ? 0.45 : 0.0);
+    setGlbNightEmissive(light.streetLights ? 1.18 : isGolden ? 0.50 : 0.08);
 
     const nightLightsActive = light.streetLights && !lowGfx;
     if (yardHubLight) {
@@ -7424,11 +7554,24 @@ export function renderTerritoryFrame(realDtSec) {
     sceneDirty = true;
   }
 
+  if (envGlbDirtyAt && performance.now() >= envGlbDirtyAt) {
+    envGlbDirtyAt = 0;
+    rebuildStaticEnvironment();
+    sceneDirty = true;
+  }
   const brushes = getSpinningWashBrushes();
   if (brushes.length > 0 && !document.hidden && !isBackgroundSim()) {
     for (let i = 0; i < brushes.length; i += 1) {
       brushes[i].rotation.y = animClock * 4.5 + i * 1.1;
     }
+  }
+  if (animatedWaterTextures.length > 0 && !document.hidden && !isBackgroundSim()) {
+    for (let i = 0; i < animatedWaterTextures.length; i += 1) {
+      const wt = animatedWaterTextures[i];
+      wt.tex.offset.x = (wt.tex.offset.x + wt.vx * clampedRealDt) % 1;
+      wt.tex.offset.y = (wt.tex.offset.y + wt.vy * clampedRealDt) % 1;
+    }
+    sceneDirty = true;
   }
   if (trafficLightSignals.length > 0) {
     const cycleSec = animClock % 14.0;

@@ -16,7 +16,7 @@ import {
   getAwningTexture,
   getBuildingShadowMat
 } from './textures3d.js';
-import { cloneBuildingGlb } from './models3d.js';
+import { cloneBuildingGlb, cloneEnvGlb } from './models3d.js';
 
 export const BASE_CORE_POSITIONS = Object.freeze({
   parking_canopy: { x: 0.0, z: -0.3 },
@@ -588,7 +588,7 @@ export function addShopParkingPocket(grp, localZ = 4.75, bays = 2, pocketD = 3.8
   const pocketW = Math.min(5.5, bays * 2.75);
   const curbD = pocketD + 0.14;
   addBox(grp, pocketW + 0.28, 0.072, curbD, '#475569', 0, 0.005, localZ, { castShadow: false });
-  addBox(grp, pocketW, 0.074, pocketD, '#1b1f26', 0, 0.008, localZ, { castShadow: false });
+  addBox(grp, pocketW, 0.074, pocketD, '#3a414c', 0, 0.008, localZ, { castShadow: false });
   // Дорожка от парковки ко входу (поверх асфальта кармана, стыкуется с отмосткой здания)
   addGroundPlane(grp, 1.65, 1.4, '#64748b', 0, 0.090, localZ - pocketD * 0.5 - 0.1);
   const stripeLen = Math.max(1.8, pocketD - 0.7);
@@ -619,7 +619,7 @@ function addBuildingSiteGrounds(g, slotCfg, opts = {}) {
     // Clean drive-in service apron with no curbs, bollards, or shrubs in the garage bay path
     addBox(g, 9.4, 0.1, 6.2, padColor, 0, 0, -0.45, { castShadow: false });
     addBox(g, 9.56, 0.07, 6.36, trimColor, 0, 0, -0.45, { castShadow: false });
-    addBox(g, 8.8, 0.078, 2.7, '#1b1f26', 0, 0.008, 3.45, { castShadow: false });
+    addBox(g, 8.8, 0.078, 2.7, '#3a414c', 0, 0.008, 3.45, { castShadow: false });
     addBuildingLampPost(g, 4.45, 0.1, 2.65, opts.glowHex || '#f97316');
     addBox(g, 0.42, 0.62, 0.75, '#94a3b8', 4.75, 0.35, -1.25);
     addBox(g, 0.08, 0.42, 0.42, '#334155', 4.95, 0.45, -1.25, { castShadow: false });
@@ -634,17 +634,17 @@ function addBuildingSiteGrounds(g, slotCfg, opts = {}) {
   if (slotCfg.slotType === 'roadside') {
     addShopParkingPocket(g, 4.45, 2, 3.2);
     // Асфальтовый выезд до кромки шоссе (Z = 23.2, без заезда на проезжую часть)
-    addBox(g, 5.5, 0.073, 0.8, '#1b1f26', 0, 0.004, 6.0, { castShadow: false });
+    addBox(g, 5.5, 0.073, 0.8, '#3a414c', 0, 0.004, 6.0, { castShadow: false });
   } else if (slotCfg.slotType === 'street') {
     addShopParkingPocket(g, 4.75, 2, 3.8);
     // Точный асфальтовый выезд до кромки проспекта (51.4 по X, -41.4 по Z)
     const roadDist = Math.abs(slotCfg.x) > 50 ? 9.2 : 9.0;
     const apronD = Math.max(0.8, roadDist - 6.5);
     const apronZ = (6.5 + roadDist) * 0.5;
-    addBox(g, 5.5, 0.073, apronD, '#1b1f26', 0, 0.004, apronZ, { castShadow: false });
+    addBox(g, 5.5, 0.073, apronD, '#3a414c', 0, 0.004, apronZ, { castShadow: false });
   } else {
     // Компактный парковочный карман и стык со внутренним проездом для дворовых слотов
-    addBox(g, 5.4, 0.078, 1.55, '#1b1f26', 0, 0.008, 3.625, { castShadow: false });
+    addBox(g, 5.4, 0.078, 1.55, '#3a414c', 0, 0.008, 3.625, { castShadow: false });
     for (const bx of [-1.35, 1.35]) {
       addGroundPlane(g, 0.09, 1.25, '#e2e8f0', bx - 1.0, 0.092, 3.625);
       addGroundPlane(g, 0.09, 1.25, '#e2e8f0', bx + 1.0, 0.092, 3.625);
@@ -771,10 +771,23 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = t
     g.add(ring);
     addSignBoard(g, '+ AIR DANCER', 2.5, 0.48, '#0f172a', '#ffb800', 0, 1.05, 0, 0, ctx);
   } else if (!owned) {
-    const cX = padW * 0.5 - 0.45;
-    const cZ = padD * 0.5 - 0.45;
-    for (const [cx, cz] of [[-cX, -cZ], [cX, -cZ], [-cX, cZ], [cX, cZ]]) {
-      addBox(g, 0.36, 0.72, 0.36, '#f59e0b', cx, 0.1, cz);
+    const glbLot = cloneBuildingGlb('lot_border', { width: padW, depth: padD, baseY: 0.08 }) || cloneEnvGlb('lot_border', { baseY: 0.08 });
+    if (glbLot && glbLot.root) {
+      g.add(glbLot.root);
+    } else if (glbLot && glbLot.isObject3D) {
+      glbLot.scale.set(padW / 6.2, 1, padD / 5.2);
+      g.add(glbLot);
+    } else {
+      const cX = padW * 0.5 - 0.45;
+      const cZ = padD * 0.5 - 0.45;
+      for (const [cx, cz] of [[-cX, -cZ], [cX, -cZ], [-cX, cZ], [cX, cZ]]) {
+        addBox(g, 0.36, 0.72, 0.36, '#f59e0b', cx, 0.1, cz);
+      }
+      // Connect corner posts with perimeter curb rails so lots never look like floating posts
+      addBox(g, padW - 0.9, 0.16, 0.12, '#64748b', 0, 0.34, -cZ, { castShadow: false });
+      addBox(g, padW - 0.9, 0.16, 0.12, '#64748b', 0, 0.34, cZ, { castShadow: false });
+      addBox(g, 0.12, 0.16, padD - 0.9, '#64748b', -cX, 0.34, 0, { castShadow: false });
+      addBox(g, 0.12, 0.16, padD - 0.9, '#64748b', cX, 0.34, 0, { castShadow: false });
     }
     const kPrice = lotCost >= 1000 ? `${Math.round(lotCost / 1000)}K` : `${lotCost}`;
     addSignBoard(
@@ -972,6 +985,23 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   if (glbBuilding) {
     g.add(glbBuilding.root);
     if (!isInflatable) addBuildingShadow(g, w - 0.6, d - 0.8, 0, -0.1, 0.112);
+    // Crisp razor-sharp low-poly signboard (2 tris) for AUTO SHOWROOM and key slot zones
+    if (zoneId === 'car_showroom') {
+      addSignBoard(g, 'AUTO SHOWROOM', 4.6, 0.48, '#090d16', '#38bdf8', 0, 2.74, 2.40, 0, ctx);
+    } else if (!isInflatable && zoneId !== 'heli_vip_pad' && zoneId !== 'promo_plaza') {
+      const signY = level >= 3 ? 4.4 : 3.25;
+      addSignBoard(g, title.toUpperCase().slice(0, 18), 4.0, 0.46, '#0f172a', '#ffb800', 0, signY, 1.85, 0, ctx);
+    }
+    // Visible upgrade evolution on slot buildings (Level 2+: rooftop LED bar, Level 3+: upper accent beacon & solar trim)
+    if (level >= 2 && !isInflatable) {
+      addBox(g, 5.2, 0.10, 0.22, '#ffb800', 0, 3.56, 1.15, { castShadow: false });
+      addBox(g, 0.20, 0.10, 2.8, '#38bdf8', -2.55, 3.56, -0.1, { castShadow: false });
+      addBox(g, 0.20, 0.10, 2.8, '#38bdf8', 2.55, 3.56, -0.1, { castShadow: false });
+    }
+    if (level >= 3 && !isInflatable) {
+      addBox(g, 3.6, 0.08, 2.0, '#0284c7', 0, 3.68, -0.2, { castShadow: false });
+      addBox(g, 0.34, 0.92, 0.34, '#ffb800', 2.4, 3.55, -1.2, { castShadow: false });
+    }
     registerPickBox(
       g,
       pickTargets,
@@ -1883,6 +1913,12 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
 
   const canopyGrp = new THREE.Group();
   canopyGrp.position.set(dCanopy.dx, 0, dCanopy.dz);
+  const canopyTier = canopyLvl === 1 ? 1 : canopyLvl <= 3 ? 2 : 3;
+  const glbCanopy = cloneBuildingGlb('parking_canopy', { tier: canopyTier, preserveWorldOrigin: true });
+  if (glbCanopy) {
+    canopyGrp.add(glbCanopy.root);
+    addSignBoard(canopyGrp, `TAXI TERMINAL · ${baysCount} BAYS`, Math.min(12.5, Math.max(6.2, frontSpanW * 0.72)), 0.68, '#14161b', palCanopy.isWorn ? '#e5b84b' : '#ffb800', frontCenterX, 4.08, 2.12, 0, ctx);
+  } else {
   const colHex = palCanopy.style === 'london_brick' ? '#7c3f2c' : (palCanopy.style === 'tokyo_neon' || palCanopy.style === 'dubai_lux') ? '#e2e8f0' : palCanopy.trim;
   for (const px of frontPillarXs) {
     addBox(canopyGrp, 0.36, 3.55, 0.36, colHex, px, 0.08, -2.4);
@@ -1930,6 +1966,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       addBox(canopyGrp, 2.4, 0.12, 3.6, '#0284c7', sx, 4.24, -0.3);
     }
   }
+  }
   registerPickBox(
     canopyGrp,
     pickTargets,
@@ -1959,7 +1996,13 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   activeBuildPalette = getVisualTierPalette(tier, fuelLvl);
   const fuelGrp = new THREE.Group();
   fuelGrp.position.set(dFuel.dx, 0, dFuel.dz);
-  addBox(fuelGrp, 10.2, 0.075, 10.6, activeBuildPalette.isWorn ? '#363430' : '#1c2028', -19.5, 0.005, -6.35, { castShadow: false });
+  addBox(fuelGrp, 10.2, 0.075, 10.6, activeBuildPalette.isWorn ? '#3f4550' : '#3a414c', -19.5, 0.005, -6.35, { castShadow: false });
+  const glbFuel = cloneBuildingGlb('fuel_station', { tier: Math.min(3, fuelLvl), preserveWorldOrigin: true });
+  if (glbFuel) {
+    glbFuel.root.position.set(-19.5, 0, -6.0);
+    fuelGrp.add(glbFuel.root);
+    addSignBoard(fuelGrp, 'GAS & EV', fuelLvl >= 2 ? 7.2 : 3.6, 0.68, '#14161b', '#10b981', fuelLvl >= 2 ? -18.4 : -19.2, fuelLvl >= 2 ? 4.24 : 3.0, fuelLvl >= 2 ? -1.75 : -1.55, 0, ctx);
+  } else {
   addArchitecturalBlock(
     fuelGrp,
     fuelLvl >= 2 ? 3.4 : 2.2,
@@ -2018,6 +2061,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     addBox(fuelGrp, 0.6, 1.85, 0.5, '#10b981', -21.4, 0.12, -7.8);
     addBox(fuelGrp, 0.9, 5.2, 0.55, '#14161b', -14.8, 0.1, -1.2);
   }
+  }
   if (state.zones.fuel_station?.isBroken) {
     addBox(fuelGrp, 0.7, 0.8, 0.7, '#ef4444', -18.0, 0.12, -0.6);
   }
@@ -2046,8 +2090,14 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   activeBuildPalette = getVisualTierPalette(tier, washLvl);
   const washGrp = new THREE.Group();
   washGrp.position.set(dWash.dx, 0, dWash.dz);
-  addBox(washGrp, 9.2, 0.075, 7.2, activeBuildPalette.isWorn ? '#363430' : '#1c232d', 19.5, 0.005, 0.8, { castShadow: false });
-
+  addBox(washGrp, 9.2, 0.075, 7.2, activeBuildPalette.isWorn ? '#3f4550' : '#3a414c', 19.5, 0.005, 0.8, { castShadow: false });
+  const glbWash = cloneBuildingGlb('car_wash', { tier: Math.min(3, washLvl), preserveWorldOrigin: true });
+  if (glbWash) {
+    glbWash.root.position.set(18.1, 0, 1.0);
+    washGrp.add(glbWash.root);
+    for (const br of glbWash.brushes || []) spinningWashBrushes.push(br);
+    addSignBoard(washGrp, washLvl >= 3 ? 'TWIN AQUA WASH' : washLvl >= 2 ? 'AQUA TUNNEL' : 'CAR WASH', washLvl >= 3 ? 6.4 : 4.2, 0.66, '#14161b', '#38bdf8', 18.1, washLvl >= 2 ? 3.98 : 3.68, washLvl >= 2 ? 4.24 : 1.18, 0, ctx);
+  } else {
   if (washLvl === 1) {
     addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 16.4, 0.1, 1.0);
     addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 19.8, 0.1, 1.0);
@@ -2080,6 +2130,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     washGrp.add(brush);
     spinningWashBrushes.push(brush);
   }
+  }
   if (state.zones.car_wash?.isBroken) {
     addBox(washGrp, 0.7, 0.8, 0.7, '#ef4444', 18.1, 0.12, 4.2);
   }
@@ -2108,8 +2159,13 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   activeBuildPalette = getVisualTierPalette(tier, wsLvl);
   const wsGrp = new THREE.Group();
   wsGrp.position.set(dWs.dx, 0, dWs.dz);
-  addBox(wsGrp, 10.2, 0.075, 7.4, activeBuildPalette.isWorn ? '#363430' : '#1d2129', 18.5, 0.005, -10.9, { castShadow: false });
-
+  addBox(wsGrp, 10.2, 0.075, 7.4, activeBuildPalette.isWorn ? '#3f4550' : '#3a414c', 18.5, 0.005, -10.9, { castShadow: false });
+  const glbWs = cloneBuildingGlb('workshop', { tier: Math.min(3, wsLvl), preserveWorldOrigin: true });
+  if (glbWs) {
+    glbWs.root.position.set(18.5, 0, -10.5);
+    wsGrp.add(glbWs.root);
+    addSignBoard(wsGrp, wsLvl === 1 ? 'AUTO SHOP' : 'FLEET TECH CENTER', wsLvl === 1 ? 4.2 : 7.4, 0.66, '#14161b', '#ffb800', wsLvl === 1 ? 17.2 : 18.5, wsLvl >= 3 ? 6.25 : wsLvl >= 2 ? 4.25 : 3.45, wsLvl === 1 ? -10.3 : -7.6, 0, ctx);
+  } else {
   if (wsLvl === 1) {
     addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 15.6, 0.1, -10.5);
     addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 18.8, 0.1, -10.5);
@@ -2181,6 +2237,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       addArchitecturalBlock(wsGrp, 4.4, 2.1, 4.2, '#1f2430', '#ffb800', '#38bdf8', 18.5, 3.98, -11.6, { windowsFront: true, useCityWall: true });
     }
     addSignBoard(wsGrp, 'FLEET TECH CENTER', 7.4, 0.68, '#14161b', '#ffb800', 18.5, wsLvl >= 3 ? 6.45 : 4.25, -7.8, 0, ctx);
+  }
   }
   if (state.zones.workshop?.isBroken) {
     addBox(wsGrp, 0.7, 0.8, 0.7, '#ef4444', 16.5, 0.12, -6.8);

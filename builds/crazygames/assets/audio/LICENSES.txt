@@ -16,8 +16,8 @@ Sound Effects (44.1 kHz mono MP3, 80 kbps, silence-trimmed, alimiter -3 dBFS):
 - sfx/buy_car_ice.mp3
 - sfx/buy_upgrade.mp3
 - sfx/cash.mp3
-- sfx/cash_big.mp3
-- sfx/click_1.mp3
+- sfx/cash_big.mp3 (replaced 2026-12-22 from user-supplied WAV, trimmed 0.746s -> 0.536s, alimiter)
+- sfx/click_1.mp3 (replaced 2026-12-22 from user-supplied WAV, 0.021s, alimiter)
 - sfx/click_2.mp3
 - sfx/click_3.mp3
 - sfx/coin.mp3

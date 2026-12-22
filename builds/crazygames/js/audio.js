@@ -28,15 +28,16 @@ const SFX_COOLDOWN_MS = Object.freeze({
   wheel_tick: 45,
   nozzle_tick: 80,
   spray: 85,
-  click: 115,
-  tab_switch: 90,
+  click: 145,
+  tab_switch: 260,
   wrench: 120,
-  cash: 150,
-  modal_open: 160,
-  modal_close: 160,
-  error: 200,
-  buy_upgrade: 200,
-  cash_big: 220,
+  cash: 160,
+  coin: 180,
+  modal_open: 220,
+  modal_close: 280,
+  error: 320,
+  buy_upgrade: 220,
+  cash_big: 260,
   service_done: 260,
   nitro: 280,
   engine_start: 350,
@@ -85,6 +86,8 @@ let lastCashRate = 1.0;
 
 const sfxBuffers = new Map();
 const lastSfxTsByKind = Object.create(null);
+const lastStartTsBySoundKey = Object.create(null);
+const activeSourceBySoundKey = new Map();
 const recentSfxLog = [];
 
 const GESTURE_EVENTS = ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'];
@@ -482,20 +485,35 @@ function playClickSample(ctx, dest, variantName) {
   src.start(now);
 }
 
-function playBufferSample(ctx, dest, name, { volume = 0.9, rate = 1.0 } = {}) {
+function playBufferSample(ctx, dest, name, { volume = 0.9, rate = 1.0, soundKey = name } = {}) {
   if (!ctx || !dest || ctx.state !== 'running') return false;
   const buf = sfxBuffers.get(name);
   if (!buf) return false;
   const safeRate = Math.max(0.6, Math.min(1.5, Number(rate) || 1.0));
-  const releaseVoice = trackVoice(buf.duration / safeRate);
+  const durSec = buf.duration / safeRate;
+  const releaseVoice = trackVoice(durSec);
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.playbackRate.value = safeRate;
   const gain = ctx.createGain();
   gain.gain.value = volume;
+  const handle = { src, gain };
+  activeSourceBySoundKey.set(soundKey, handle);
+  let cleared = false;
+  const clearKey = () => {
+    if (cleared) return;
+    cleared = true;
+    if (activeSourceBySoundKey.get(soundKey) === handle) activeSourceBySoundKey.delete(soundKey);
+    safeDisconnect(src, gain);
+    releaseVoice();
+  };
+  const fallbackTimer = setTimeout(clearKey, Math.max(250, Math.round((durSec + 0.35) * 1000)));
   src.connect(gain);
   gain.connect(dest);
-  src.onended = () => { safeDisconnect(src, gain); releaseVoice(); };
+  src.onended = () => {
+    clearTimeout(fallbackTimer);
+    clearKey();
+  };
   src.start(ctx.currentTime);
   return true;
 }
@@ -511,15 +529,19 @@ export function initAudio() {
 }
 
 export function playSfx(kind, opts = null) {
+  if (opts?.silent) return;
   const { slot, sample } = normalizeSfxKey(kind);
   const nowMs = performance.now();
   const prevTs = lastSfxTsByKind[slot] || 0;
+  const prevStartTs = lastStartTsBySoundKey[slot] || 0;
   const cdMs = SFX_COOLDOWN_MS[slot] ?? 65;
-  if (nowMs - prevTs < cdMs) return;
+  if (nowMs - prevTs < cdMs || nowMs - prevStartTs < cdMs) return;
+  if (slot !== 'click' && activeSourceBySoundKey.has(slot)) return;
   if (nowMs < suppressMinorUntilMs && (slot === 'cash' || slot === 'quest_done')) return;
   if (activeVoices >= MAX_ACTIVE_VOICES && LOW_PRIORITY_SFX.has(slot)) return;
 
   lastSfxTsByKind[slot] = nowMs;
+  lastStartTsBySoundKey[slot] = nowMs;
   if (MAJOR_SFX.has(slot)) suppressMinorUntilMs = nowMs + 420;
 
   if (slot === 'click') {
@@ -556,7 +578,7 @@ export function playSfx(kind, opts = null) {
 
   recordSfxEvent(sampleName, opts, nowMs);
   runWhenAudioReady((ctx, dest) => {
-    const played = playBufferSample(ctx, dest, sampleName, { volume, rate });
+    const played = playBufferSample(ctx, dest, sampleName, { volume, rate, soundKey: slot });
     if (!played && !LOW_PRIORITY_SFX.has(slot)) {
       // Gentle fallback only if decoding hasn't finished yet
       playFallbackTone(ctx, dest, slot === 'error' ? 240 : 520, slot === 'error' ? 170 : 680, 0.09, 0.12);

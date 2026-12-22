@@ -1743,7 +1743,7 @@ export function activateCarNitro(carId, screenPos = null) {
     Math.round(cfg.BASE_TAP_BONUS * (1 + (combo - 1) * 0.35) * getCityFareScale())
   );
   adjustMoney(bonusCash, 'bonus', { reason: 'car_nitro', carId: car.id, combo });
-  playSfx('nitro');
+  playSfx('coin');
   emitEvent('car_nitro', { car, combo, bonusCash, screenPos });
   return { ok: true, car, combo, bonusCash };
 }

@@ -1,0 +1,1014 @@
+[
+  {
+    "rel": "cars/biz_bmw5.glb",
+    "kb": 96.2,
+    "tris": 1824,
+    "meshes": 21,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/biz_escalade.glb",
+    "kb": 98.9,
+    "tris": 1840,
+    "meshes": 23,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/biz_merc_e.glb",
+    "kb": 96.2,
+    "tris": 1824,
+    "meshes": 21,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/biz_merc_v.glb",
+    "kb": 99,
+    "tris": 1840,
+    "meshes": 23,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/biz_roulette_gt.glb",
+    "kb": 105.6,
+    "tris": 1924,
+    "meshes": 26,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/comf_accordia.glb",
+    "kb": 97.6,
+    "tris": 1836,
+    "meshes": 22,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/comf_camry.glb",
+    "kb": 106.7,
+    "tris": 2100,
+    "meshes": 22,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/comf_prios.glb",
+    "kb": 106.9,
+    "tris": 2100,
+    "meshes": 22,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/comf_ravix.glb",
+    "kb": 109.9,
+    "tris": 2124,
+    "meshes": 24,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/econ_civix.glb",
+    "kb": 107,
+    "tris": 2100,
+    "meshes": 22,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/econ_crown_cab.glb",
+    "kb": 125.4,
+    "tris": 2388,
+    "meshes": 26,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/econ_euro_hatch.glb",
+    "kb": 106.9,
+    "tris": 2100,
+    "meshes": 22,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/econ_focus.glb",
+    "kb": 110,
+    "tris": 2124,
+    "meshes": 24,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/ev_cybercab.glb",
+    "kb": 85.1,
+    "tris": 1728,
+    "meshes": 14,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/ev_lucid.glb",
+    "kb": 94.4,
+    "tris": 1804,
+    "meshes": 20,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/ev_robotaxi.glb",
+    "kb": 96.6,
+    "tris": 1852,
+    "meshes": 20,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/ev_tesla_3.glb",
+    "kb": 91.3,
+    "tris": 1780,
+    "meshes": 18,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/excl_aether_gtx.glb",
+    "kb": 102.7,
+    "tris": 1900,
+    "meshes": 24,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/excl_chronos_pod.glb",
+    "kb": 96.1,
+    "tris": 1816,
+    "meshes": 21,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/excl_nova_6x6.glb",
+    "kb": 134.9,
+    "tris": 2646,
+    "meshes": 26,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_ML",
+      "Wheel_MR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/excl_solstice_spyder.glb",
+    "kb": 99.2,
+    "tris": 1888,
+    "meshes": 21,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/excl_sovereign_v12.glb",
+    "kb": 96.2,
+    "tris": 1816,
+    "meshes": 21,
+    "wheels": [
+      "Wheel_FL",
+      "Wheel_FR",
+      "Wheel_RL",
+      "Wheel_RR"
+    ],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "cars/heli_aerojet.glb",
+    "kb": 29.4,
+    "tris": 344,
+    "meshes": 14,
+    "wheels": [],
+    "rotors": [
+      "Rotor_Main",
+      "Rotor_Tail"
+    ],
+    "brushes": []
+  },
+  {
+    "rel": "cars/heli_skybell.glb",
+    "kb": 29.4,
+    "tris": 344,
+    "meshes": 14,
+    "wheels": [],
+    "rotors": [
+      "Rotor_Main",
+      "Rotor_Tail"
+    ],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/aero_express.glb",
+    "kb": 47.4,
+    "tris": 476,
+    "meshes": 23,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/auto_showroom.glb",
+    "kb": 43.2,
+    "tris": 436,
+    "meshes": 21,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/business_lounge.glb",
+    "kb": 45.7,
+    "tris": 464,
+    "meshes": 22,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/car_wash_t1.glb",
+    "kb": 21.8,
+    "tris": 312,
+    "meshes": 8,
+    "wheels": [],
+    "rotors": [],
+    "brushes": [
+      "Brush_L",
+      "Brush_R",
+      "Brush_Top"
+    ]
+  },
+  {
+    "rel": "buildings/car_wash_t2.glb",
+    "kb": 25.6,
+    "tris": 352,
+    "meshes": 10,
+    "wheels": [],
+    "rotors": [],
+    "brushes": [
+      "Brush_L",
+      "Brush_R",
+      "Brush_Top"
+    ]
+  },
+  {
+    "rel": "buildings/car_wash_t3.glb",
+    "kb": 25.6,
+    "tris": 352,
+    "meshes": 10,
+    "wheels": [],
+    "rotors": [],
+    "brushes": [
+      "Brush_L",
+      "Brush_R",
+      "Brush_Top"
+    ]
+  },
+  {
+    "rel": "buildings/cargo_hub.glb",
+    "kb": 32.2,
+    "tris": 332,
+    "meshes": 15,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/city_billboard_hub.glb",
+    "kb": 8.2,
+    "tris": 60,
+    "meshes": 5,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/dispatch_hub.glb",
+    "kb": 39.8,
+    "tris": 412,
+    "meshes": 19,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/driver_cafe.glb",
+    "kb": 41.3,
+    "tris": 440,
+    "meshes": 20,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/ev_supercharger.glb",
+    "kb": 9.5,
+    "tris": 76,
+    "meshes": 5,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/farmers_bazaar.glb",
+    "kb": 41.3,
+    "tris": 440,
+    "meshes": 20,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/fuel_station_t1.glb",
+    "kb": 21.8,
+    "tris": 224,
+    "meshes": 12,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/fuel_station_t2.glb",
+    "kb": 33.1,
+    "tris": 332,
+    "meshes": 17,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/fuel_station_t3.glb",
+    "kb": 37.6,
+    "tris": 380,
+    "meshes": 19,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/heli_vip_pad.glb",
+    "kb": 12,
+    "tris": 156,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/inflatable_cafe.glb",
+    "kb": 7.4,
+    "tris": 84,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/inflatable_fuel.glb",
+    "kb": 7.4,
+    "tris": 84,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/inflatable_shop.glb",
+    "kb": 7.4,
+    "tris": 84,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/logistics_depot.glb",
+    "kb": 32.2,
+    "tris": 332,
+    "meshes": 15,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/med_station.glb",
+    "kb": 41.6,
+    "tris": 424,
+    "meshes": 20,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/park_hq.glb",
+    "kb": 47.4,
+    "tris": 476,
+    "meshes": 23,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/parking_canopy_t1.glb",
+    "kb": 12.7,
+    "tris": 88,
+    "meshes": 6,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/parking_canopy_t2.glb",
+    "kb": 17.8,
+    "tris": 124,
+    "meshes": 9,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/parking_canopy_t3.glb",
+    "kb": 28.8,
+    "tris": 252,
+    "meshes": 13,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/promo_plaza.glb",
+    "kb": 5,
+    "tris": 36,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/resort_pier.glb",
+    "kb": 45.6,
+    "tris": 480,
+    "meshes": 22,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/roadside_fuel.glb",
+    "kb": 33.1,
+    "tris": 332,
+    "meshes": 17,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/roadside_market.glb",
+    "kb": 41.3,
+    "tris": 440,
+    "meshes": 20,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/station_kiosk.glb",
+    "kb": 45.8,
+    "tris": 464,
+    "meshes": 22,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/street_bistro.glb",
+    "kb": 41.3,
+    "tris": 440,
+    "meshes": 20,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/street_boutique.glb",
+    "kb": 43.2,
+    "tris": 436,
+    "meshes": 21,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/tire_center.glb",
+    "kb": 32.4,
+    "tris": 332,
+    "meshes": 15,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/towing_depot.glb",
+    "kb": 32.3,
+    "tris": 332,
+    "meshes": 15,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/training_academy.glb",
+    "kb": 41.6,
+    "tris": 424,
+    "meshes": 20,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/vip_auto_spa.glb",
+    "kb": 43.1,
+    "tris": 436,
+    "meshes": 21,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/workshop_t1.glb",
+    "kb": 15.9,
+    "tris": 180,
+    "meshes": 7,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/workshop_t2.glb",
+    "kb": 17.4,
+    "tris": 196,
+    "meshes": 7,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "buildings/workshop_t3.glb",
+    "kb": 24.1,
+    "tris": 272,
+    "meshes": 10,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/bench_wood.glb",
+    "kb": 3.9,
+    "tris": 24,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/boat_cruiser.glb",
+    "kb": 7.2,
+    "tris": 60,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/bollard.glb",
+    "kb": 4.8,
+    "tris": 56,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/bush_hedge.glb",
+    "kb": 5.9,
+    "tris": 80,
+    "meshes": 1,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/city_house.glb",
+    "kb": 21.7,
+    "tris": 240,
+    "meshes": 10,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/city_midrise.glb",
+    "kb": 28.1,
+    "tris": 308,
+    "meshes": 13,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/city_shop.glb",
+    "kb": 37.2,
+    "tris": 384,
+    "meshes": 18,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/city_tower.glb",
+    "kb": 26.3,
+    "tris": 296,
+    "meshes": 12,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/construction_site.glb",
+    "kb": 10.4,
+    "tris": 96,
+    "meshes": 5,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/event_briefcase.glb",
+    "kb": 4.8,
+    "tris": 40,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/event_cash_van.glb",
+    "kb": 20,
+    "tris": 244,
+    "meshes": 8,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/event_sky_blimp.glb",
+    "kb": 13.6,
+    "tris": 328,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/fence_t1.glb",
+    "kb": 5,
+    "tris": 36,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/fence_t2.glb",
+    "kb": 6.6,
+    "tris": 48,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/fence_t3.glb",
+    "kb": 6.5,
+    "tris": 48,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/flagpole.glb",
+    "kb": 4.1,
+    "tris": 40,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/fuel_tank_group.glb",
+    "kb": 5.9,
+    "tris": 68,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/hydrant.glb",
+    "kb": 4.8,
+    "tris": 56,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/kpp_booth.glb",
+    "kb": 7.4,
+    "tris": 64,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/lot_border.glb",
+    "kb": 6.7,
+    "tris": 128,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/mooring_bollard.glb",
+    "kb": 6.1,
+    "tris": 68,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/planter_box.glb",
+    "kb": 10.9,
+    "tris": 112,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/quay_wall.glb",
+    "kb": 7.1,
+    "tris": 48,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/road_sign.glb",
+    "kb": 4.1,
+    "tris": 40,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/street_lamp.glb",
+    "kb": 5.8,
+    "tris": 52,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/supply_pallet.glb",
+    "kb": 5,
+    "tris": 36,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tire_stack.glb",
+    "kb": 7.7,
+    "tris": 144,
+    "meshes": 1,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tool_cabinet.glb",
+    "kb": 6.2,
+    "tris": 76,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/traffic_light.glb",
+    "kb": 12.3,
+    "tris": 136,
+    "meshes": 6,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/trash_bin.glb",
+    "kb": 5.4,
+    "tris": 72,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tree_deciduous.glb",
+    "kb": 16.6,
+    "tris": 188,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tree_palm.glb",
+    "kb": 14.4,
+    "tris": 304,
+    "meshes": 2,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/tree_pine.glb",
+    "kb": 9.2,
+    "tris": 112,
+    "meshes": 4,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/water_buoy.glb",
+    "kb": 7.3,
+    "tris": 92,
+    "meshes": 3,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  },
+  {
+    "rel": "env/wheel_stop.glb",
+    "kb": 2.3,
+    "tris": 20,
+    "meshes": 1,
+    "wheels": [],
+    "rotors": [],
+    "brushes": []
+  }
+]

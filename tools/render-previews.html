@@ -13,6 +13,7 @@ import { CONFIG as YANDEX_CONFIG } from '../TaxiSim/js/config.js';
 import { createDetailedCarMesh, createDetailedHelicopterMesh } from '../builds/playgama/js/cars3d.js';
 import { buildOptionalBuilding3D, buildCoreBuildings3D, getLambertMat, getBasicMat, getFacadeMat, getRoofMat, getAwningMat, SHARED_GEOS } from '../builds/playgama/js/buildings3d.js';
 import { setTextureMaxAnisotropy, getBuildingShadowMat, getGrassTexture } from '../builds/playgama/js/textures3d.js';
+import { initModels3D, cloneEnvGlb } from '../builds/playgama/js/models3d.js';
 
 const cvs = document.getElementById('bake-cvs');
 const renderer = new THREE.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true, preserveDrawingBuffer: true });
@@ -228,6 +229,9 @@ function makeEquipmentMesh(eqId) {
 
 function makeEventMesh(kind) {
   const g = new THREE.Group();
+  const evMap = { cash_van: 'event_cash_van', sky_blimp: 'event_sky_blimp', briefcase: 'event_briefcase' };
+  const glbEv = evMap[kind] ? cloneEnvGlb(evMap[kind], { scale: 1.0, rotY: 0, baseY: 0, castShadow: false }) : null;
+  if (glbEv) { g.add(glbEv); return g; }
   if (kind === 'cash_van') {
     box(g, 3.2, 0.24, 1.5, '#334155', 0, 0.22, 0);
     box(g, 2.0, 1.32, 1.52, '#1e3a8a', -0.45, 0.44, 0);
@@ -306,7 +310,8 @@ function makeCityDiorama(cityCfg) {
   return g;
 }
 
-window.__BAKE_ALL_PREVIEWS = () => {
+window.__BAKE_ALL_PREVIEWS = async () => {
+  await initModels3D(null, '../builds/playgama/assets/models/');
   const out = {};
 
   // 1. All catalog cars across BOTH Playgama/CrazyGames AND Yandex configs (new + used)

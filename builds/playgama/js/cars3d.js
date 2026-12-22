@@ -451,6 +451,21 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     nitroFlame.visible = false;
     g.add(nitroFlame);
 
+    if (spec.isExcl && !isBroken) {
+      const cTopY = spec.bodyStyle === 'excl_spyder' ? spec.sillY + spec.lowerH + 0.56 : spec.sillY + spec.lowerH + spec.cabinH + 0.42;
+      const exclCrystal = new THREE.Mesh(CRYSTAL_GEO, getBasicMat(new THREE.Color(themeC).getHex()));
+      exclCrystal.position.set(0, cTopY, spec.roofZ);
+      exclCrystal.scale.setScalar(0.85 + exclStars * 0.16);
+      g.add(exclCrystal);
+      bodyRoot.userData.exclCrystal = exclCrystal;
+    }
+    if (wearTier >= 2 && !spec.isExcl) {
+      // Subtle flush wear/rust tint patches along lower sill & hood edge (NEVER applied to any of the 5 exclusives!)
+      const rustMat = getTexturedSharedMat('glb_rust_tint', () => new THREE.MeshLambertMaterial({ color: 0x7c4427, transparent: true, opacity: 0.58 }));
+      addPart(bodyRoot, spec.width * 0.42, 0.008, 0.28, rustMat, -0.18, spec.sillY + spec.lowerH - 0.008, spec.hoodZ + 0.14, { castShadow: false });
+      addPart(bodyRoot, 0.008, 0.09, 0.62, rustMat, -spec.width * 0.5 - 0.003, spec.sillY + 0.04, 0.12, { castShadow: false });
+      addPart(bodyRoot, 0.008, 0.08, 0.52, rustMat, spec.width * 0.5 + 0.003, spec.sillY + 0.04, -0.08, { castShadow: false });
+    }
     return {
       group: g,
       bodyMesh,
@@ -462,7 +477,7 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
       taillightGlows: [tailGlow],
       smoke,
       nitroFlame,
-      exclCrystal: null,
+      exclCrystal: bodyRoot.userData.exclCrystal || null,
       isExclusive: spec.isExcl,
       isGlb: true,
       exclSparkHex: spec.isExcl ? new THREE.Color(themeB).getHex() : null,
@@ -911,6 +926,46 @@ export function createDetailedHelicopterMesh(car, paintHex = '#06b6d4') {
   const g = new THREE.Group();
   const isVip = car?.modelKey === 'heli_aerojet' || car?.modelKey === 'heli_airbus_h130';
   const wearTier = getCarWearTier(car);
+  const glbHeli = cloneCarGlb(car?.modelKey, { length: 4.8 });
+  if (glbHeli) {
+    g.add(glbHeli.root);
+    const hitMat = getTexturedSharedMat('heli_glb_pick', () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    const bodyMesh = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, hitMat);
+    bodyMesh.scale.set(1.8, 1.6, 4.6);
+    bodyMesh.position.set(0, 0.85, 0.35);
+    g.add(bodyMesh);
+    const shadowMesh = new THREE.Mesh(GLOW_PLANE_GEO, getVehicleShadowMat());
+    shadowMesh.scale.set(3.0, 1, 4.2);
+    shadowMesh.position.set(0, 0.054, 0.45);
+    shadowMesh.renderOrder = 1;
+    g.add(shadowMesh);
+    const heliBeam = new THREE.Mesh(BEAM_PLANE_GEO, getAdditiveGlowMat(0xfef08a, 0.34, 'beam'));
+    heliBeam.position.set(0, 0.062, -3.9);
+    heliBeam.renderOrder = 2;
+    heliBeam.visible = false;
+    g.add(heliBeam);
+    const smoke = new THREE.Group();
+    smoke.position.set(0, 1.35, 0.4);
+    smoke.add(new THREE.Mesh(SMOKE_GEO, getSmokeMat(0.6)));
+    smoke.visible = Boolean(car?.isBroken);
+    g.add(smoke);
+    return {
+      group: g,
+      bodyMesh,
+      shadowMesh,
+      wheels: [],
+      headlights: [],
+      headlightBeams: [heliBeam],
+      taillightGlows: [],
+      smoke,
+      mainRotor: glbHeli.rotorMain || null,
+      tailRotor: glbHeli.rotorTail || null,
+      isHeli: true,
+      isGlb: true,
+      wearTier,
+      visualKey: `heli|${car?.modelKey || 'heli'}|${paintHex}|w${wearTier}|${car?.isBroken ? 1 : 0}|g1`
+    };
+  }
   const mainMat = getCarMat(isVip ? '#0f172a' : paintHex, true, wearTier);
   const trimMat = getCarMat(isVip ? '#eab308' : '#38bdf8', wearTier === 0, 0);
   const glassMat = getCarMat('#22d3ee', true, 0);

@@ -1,9 +1,331 @@
 {
   "cars": {
-    "econ_crown_cab": { "path": "cars/econ_crown_cab.glb", "front": "+Z" },
-    "excl_aether_gtx": { "path": "cars/excl_aether_gtx.glb", "front": "+Z" }
+    "econ_crown_cab": {
+      "path": "cars/econ_crown_cab.glb",
+      "front": "+Z"
+    },
+    "econ_euro_hatch": {
+      "path": "cars/econ_euro_hatch.glb",
+      "front": "+Z"
+    },
+    "econ_civix": {
+      "path": "cars/econ_civix.glb",
+      "front": "+Z"
+    },
+    "econ_focus": {
+      "path": "cars/econ_focus.glb",
+      "front": "+Z"
+    },
+    "comf_prios": {
+      "path": "cars/comf_prios.glb",
+      "front": "+Z"
+    },
+    "comf_camry": {
+      "path": "cars/comf_camry.glb",
+      "front": "+Z"
+    },
+    "comf_accordia": {
+      "path": "cars/comf_accordia.glb",
+      "front": "+Z"
+    },
+    "comf_ravix": {
+      "path": "cars/comf_ravix.glb",
+      "front": "+Z"
+    },
+    "ev_tesla_3": {
+      "path": "cars/ev_tesla_3.glb",
+      "front": "+Z"
+    },
+    "ev_cybercab": {
+      "path": "cars/ev_cybercab.glb",
+      "front": "+Z"
+    },
+    "ev_lucid": {
+      "path": "cars/ev_lucid.glb",
+      "front": "+Z"
+    },
+    "ev_robotaxi": {
+      "path": "cars/ev_robotaxi.glb",
+      "front": "+Z"
+    },
+    "biz_merc_e": {
+      "path": "cars/biz_merc_e.glb",
+      "front": "+Z"
+    },
+    "biz_bmw5": {
+      "path": "cars/biz_bmw5.glb",
+      "front": "+Z"
+    },
+    "biz_escalade": {
+      "path": "cars/biz_escalade.glb",
+      "front": "+Z"
+    },
+    "biz_merc_v": {
+      "path": "cars/biz_merc_v.glb",
+      "front": "+Z"
+    },
+    "biz_roulette_gt": {
+      "path": "cars/biz_roulette_gt.glb",
+      "front": "+Z"
+    },
+    "excl_aether_gtx": {
+      "path": "cars/excl_aether_gtx.glb",
+      "front": "+Z"
+    },
+    "excl_sovereign_v12": {
+      "path": "cars/excl_sovereign_v12.glb",
+      "front": "+Z"
+    },
+    "excl_solstice_spyder": {
+      "path": "cars/excl_solstice_spyder.glb",
+      "front": "+Z"
+    },
+    "excl_nova_6x6": {
+      "path": "cars/excl_nova_6x6.glb",
+      "front": "+Z"
+    },
+    "excl_chronos_pod": {
+      "path": "cars/excl_chronos_pod.glb",
+      "front": "+Z"
+    },
+    "heli_skybell": {
+      "path": "cars/heli_skybell.glb",
+      "front": "+Z",
+      "isHeli": true
+    },
+    "heli_aerojet": {
+      "path": "cars/heli_aerojet.glb",
+      "front": "+Z",
+      "isHeli": true
+    }
   },
   "buildings": {
-    "car_showroom": { "path": "buildings/auto_showroom.glb", "width": 5.8, "depth": 4.4, "baseY": 0.12 }
+    "parking_canopy": {
+      "tiers": [
+        "buildings/parking_canopy_t1.glb",
+        "buildings/parking_canopy_t2.glb",
+        "buildings/parking_canopy_t3.glb"
+      ]
+    },
+    "fuel_station": {
+      "tiers": [
+        "buildings/fuel_station_t1.glb",
+        "buildings/fuel_station_t2.glb",
+        "buildings/fuel_station_t3.glb"
+      ]
+    },
+    "car_wash": {
+      "tiers": [
+        "buildings/car_wash_t1.glb",
+        "buildings/car_wash_t2.glb",
+        "buildings/car_wash_t3.glb"
+      ]
+    },
+    "workshop": {
+      "tiers": [
+        "buildings/workshop_t1.glb",
+        "buildings/workshop_t2.glb",
+        "buildings/workshop_t3.glb"
+      ]
+    },
+    "car_showroom": {
+      "path": "buildings/auto_showroom.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "promo_plaza": {
+      "path": "buildings/promo_plaza.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "roadside_fuel": {
+      "path": "buildings/roadside_fuel.glb",
+      "width": 10,
+      "depth": 8.5,
+      "baseY": 0
+    },
+    "roadside_market": {
+      "path": "buildings/roadside_market.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "driver_cafe": {
+      "path": "buildings/driver_cafe.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "dispatch_hub": {
+      "path": "buildings/dispatch_hub.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "logistics_depot": {
+      "path": "buildings/logistics_depot.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "tire_center": {
+      "path": "buildings/tire_center.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "training_academy": {
+      "path": "buildings/training_academy.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "park_hq": {
+      "path": "buildings/park_hq.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "med_station": {
+      "path": "buildings/med_station.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "towing_depot": {
+      "path": "buildings/towing_depot.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "street_bistro": {
+      "path": "buildings/street_bistro.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "street_boutique": {
+      "path": "buildings/street_boutique.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "ev_supercharger": {
+      "path": "buildings/ev_supercharger.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "vip_auto_spa": {
+      "path": "buildings/vip_auto_spa.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "city_billboard_hub": {
+      "path": "buildings/city_billboard_hub.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "farmers_bazaar": {
+      "path": "buildings/farmers_bazaar.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "resort_pier": {
+      "path": "buildings/resort_pier.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "station_kiosk": {
+      "path": "buildings/station_kiosk.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "cargo_hub": {
+      "path": "buildings/cargo_hub.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "business_lounge": {
+      "path": "buildings/business_lounge.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "heli_vip_pad": {
+      "path": "buildings/heli_vip_pad.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "aero_express": {
+      "path": "buildings/aero_express.glb",
+      "width": 5.8,
+      "depth": 4.4,
+      "baseY": 0.12
+    },
+    "inflatable_fuel": {
+      "path": "buildings/inflatable_fuel.glb",
+      "width": 1.8,
+      "depth": 1.8,
+      "baseY": 0
+    },
+    "inflatable_shop": {
+      "path": "buildings/inflatable_shop.glb",
+      "width": 1.8,
+      "depth": 1.8,
+      "baseY": 0
+    },
+    "inflatable_cafe": {
+      "path": "buildings/inflatable_cafe.glb",
+      "width": 1.8,
+      "depth": 1.8,
+      "baseY": 0
+    }
+  },
+  "env": {
+    "tree_deciduous": "env/tree_deciduous.glb",
+    "tree_pine": "env/tree_pine.glb",
+    "tree_palm": "env/tree_palm.glb",
+    "bush_hedge": "env/bush_hedge.glb",
+    "planter_box": "env/planter_box.glb",
+    "street_lamp": "env/street_lamp.glb",
+    "traffic_light": "env/traffic_light.glb",
+    "road_sign": "env/road_sign.glb",
+    "bench_wood": "env/bench_wood.glb",
+    "trash_bin": "env/trash_bin.glb",
+    "hydrant": "env/hydrant.glb",
+    "bollard": "env/bollard.glb",
+    "kpp_booth": "env/kpp_booth.glb",
+    "quay_wall": "env/quay_wall.glb",
+    "mooring_bollard": "env/mooring_bollard.glb",
+    "boat_cruiser": "env/boat_cruiser.glb",
+    "water_buoy": "env/water_buoy.glb",
+    "fuel_tank_group": "env/fuel_tank_group.glb",
+    "tire_stack": "env/tire_stack.glb",
+    "supply_pallet": "env/supply_pallet.glb",
+    "tool_cabinet": "env/tool_cabinet.glb",
+    "wheel_stop": "env/wheel_stop.glb",
+    "flagpole": "env/flagpole.glb",
+    "construction_site": "env/construction_site.glb",
+    "lot_border": "env/lot_border.glb",
+    "fence_t1": "env/fence_t1.glb",
+    "fence_t2": "env/fence_t2.glb",
+    "fence_t3": "env/fence_t3.glb",
+    "city_house": "env/city_house.glb",
+    "city_shop": "env/city_shop.glb",
+    "city_midrise": "env/city_midrise.glb",
+    "city_tower": "env/city_tower.glb",
+    "event_cash_van": "env/event_cash_van.glb",
+    "event_sky_blimp": "env/event_sky_blimp.glb",
+    "event_briefcase": "env/event_briefcase.glb"
   }
 }
