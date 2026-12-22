@@ -7,6 +7,15 @@ import { CONFIG } from './config.js';
 import { clamp, getCurrentCityConfig, getCityPriceScale } from './state.js';
 import { L, getCurrencySymbol } from './i18n.js';
 import { getSectorBounds } from './buildings.js';
+import {
+  getAsphaltTexture,
+  getParkingYardTexture,
+  getSidewalkTexture,
+  getFacadeTextures,
+  getRoofTexture,
+  getAwningTexture,
+  getBuildingShadowMat
+} from './textures3d.js';
 
 export const BASE_CORE_POSITIONS = Object.freeze({
   parking_canopy: { x: 0.0, z: -0.3 },
@@ -145,8 +154,77 @@ export const PICK_MAT = markShared(
 
 const matCache = new Map();
 const basicMatCache = new Map();
+const facadeMatCache = new Map();
+const roofMatCache = new Map();
+const awningMatCache = new Map();
 const signMatCache = new Map();
+const spinningWashBrushes = [];
 const MAX_SIGN_CACHE = 96;
+let currentNightEmissive = 0;
+
+export function getSpinningWashBrushes() {
+  return spinningWashBrushes;
+}
+
+export function setBuildingNightEmissive(intensity = 0) {
+  const next = Math.max(0, Math.min(1.5, Number(intensity) || 0));
+  if (Math.abs(next - currentNightEmissive) < 0.02) return;
+  currentNightEmissive = next;
+  for (const m of facadeMatCache.values()) {
+    m.emissiveIntensity = next;
+  }
+}
+
+export function getFacadeMat(hex, style = 'stucco') {
+  const key = `${style}|${hex}`;
+  if (!facadeMatCache.has(key)) {
+    const { map, emissiveMap } = getFacadeTextures(style);
+    const mat = new THREE.MeshLambertMaterial({
+      color: hex,
+      map: map || null,
+      emissive: 0xffd27a,
+      emissiveMap: emissiveMap || null,
+      emissiveIntensity: currentNightEmissive
+    });
+    mat.userData.shared = true;
+    facadeMatCache.set(key, mat);
+  }
+  return facadeMatCache.get(key);
+}
+
+export function getRoofMat(hex, style = 'metal') {
+  const key = `${style}|${hex}`;
+  if (!roofMatCache.has(key)) {
+    const mat = new THREE.MeshLambertMaterial({
+      color: hex,
+      map: getRoofTexture(style) || null
+    });
+    mat.userData.shared = true;
+    roofMatCache.set(key, mat);
+  }
+  return roofMatCache.get(key);
+}
+
+export function getAwningMat(hex = '#ef4444') {
+  if (!awningMatCache.has(hex)) {
+    const mat = new THREE.MeshLambertMaterial({
+      map: getAwningTexture(hex) || null
+    });
+    mat.userData.shared = true;
+    awningMatCache.set(hex, mat);
+  }
+  return awningMatCache.get(hex);
+}
+
+export function addBuildingShadow(parent, w, d, x, z, y = 0.088) {
+  const mesh = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, getBuildingShadowMat());
+  mesh.scale.set(w * 1.24, d * 1.24, 1);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, y, z);
+  mesh.renderOrder = 1;
+  parent.add(mesh);
+  return mesh;
+}
 
 export function getLambertMat(hex, opts = {}) {
   const key = `${hex}_${opts.transparent ? opts.opacity : 1}`;
@@ -186,10 +264,29 @@ export function addBox(parent, w, h, d, hex, x, y, z, { castShadow = true, recei
   return mesh;
 }
 
+const ASPHALT_HEXES = new Set(['#171b22', '#1b1f26', '#1f242c', '#262b34', '#2b313c', '#334155', '#1c232d', '#1d2129']);
+const SIDEWALK_HEXES = new Set(['#4b5563', '#64748b', '#94a3b8', '#cbd5e1', '#d6d3cd', '#c8c4bc']);
+const groundTexMatCache = new Map();
+
+function getGroundTexMat(hex) {
+  const low = String(hex || '').toLowerCase();
+  const key = `gt_${low}`;
+  if (groundTexMatCache.has(key)) return groundTexMatCache.get(key);
+  let tex = null;
+  if (ASPHALT_HEXES.has(low)) tex = getAsphaltTexture();
+  else if (low === '#1e2430' || low === '#222834') tex = getParkingYardTexture();
+  else if (SIDEWALK_HEXES.has(low)) tex = getSidewalkTexture();
+  if (!tex) return getLambertMat(hex);
+  const mat = new THREE.MeshLambertMaterial({ color: hex, map: tex });
+  mat.userData.shared = true;
+  groundTexMatCache.set(key, mat);
+  return mat;
+}
+
 export function addGroundPlane(parent, w, d, hex, x, y, z, ry = 0) {
   const sw = Math.max(0.001, Math.abs(w));
   const sd = Math.max(0.001, Math.abs(d));
-  const mesh = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, getLambertMat(hex));
+  const mesh = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, getGroundTexMat(hex));
   mesh.scale.set(sw, sd, 1);
   mesh.rotation.x = -Math.PI / 2;
   mesh.rotation.z = ry;
@@ -331,10 +428,47 @@ function addArchitecturalBlock(
   const effAccent = useCityWall && pal ? pal.accent : accentHex;
   const effGlass = useCityWall && pal ? pal.glass : glassHex;
 
+  const facadeStyle = (pal?.style === 'tokyo_neon' || pal?.style === 'dubai_lux')
+    ? 'glass'
+    : (pal?.style === 'london_brick' || pal?.style === 'nyc_metro')
+      ? 'brick'
+      : (pal?.style === 'suburban_us' && !pal.isWorn)
+        ? 'concrete'
+        : 'stucco';
+  const roofStyle = pal?.style === 'london_brick' ? 'tile' : pal?.style === 'suburban_us' ? 'wood' : 'metal';
+
+  if (y <= 0.14 && w >= 1.6 && d >= 1.6) {
+    addBuildingShadow(grp, w + 0.5, d + 0.5, x, z, Math.max(0.06, y + 0.01));
+  }
   addBox(grp, w + 0.3, 0.24, d + 0.3, effTrim, x, y, z); // цоколь
-  const body = addBox(grp, w, h, d, effWall, x, y + 0.24, z);
-  addBox(grp, w + 0.22, 0.22, d + 0.22, effRoof, x, y + 0.24 + h, z); // парапет
+  const body = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getFacadeMat(effWall, facadeStyle));
+  body.scale.set(Math.max(0.001, w), Math.max(0.001, h), Math.max(0.001, d));
+  body.position.set(x, y + 0.24 + h * 0.5, z);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  grp.add(body);
+  const parapet = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getRoofMat(effRoof, roofStyle));
+  parapet.scale.set(w + 0.22, 0.22, d + 0.22);
+  parapet.position.set(x, y + 0.24 + h + 0.11, z);
+  parapet.castShadow = true;
+  parapet.receiveShadow = true;
+  grp.add(parapet);
   addBox(grp, w + 0.26, 0.09, d + 0.26, effAccent, x, y + 0.46 + h, z, { castShadow: false });
+  // Striped storefront awning on ground-level facades matching toy-diorama icon style
+  if (windowsFront && y <= 0.14 && w >= 2.2 && !noLamellas) {
+    const awColor = pal?.style === 'miami_deco' ? '#14b8a6' : '#ef4444';
+    const aw = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getAwningMat(awColor));
+    aw.scale.set(Math.min(w * 0.68, 3.2), 0.10, 0.65);
+    aw.position.set(x, y + 1.18, z + d * 0.5 + 0.28);
+    aw.rotation.x = 0.28;
+    aw.castShadow = false;
+    grp.add(aw);
+  }
+  // Subtle rooftop AC/vent unit for top-down architectural depth
+  if (!customRoof && w >= 2.8 && d >= 2.4) {
+    addBox(grp, 0.68, 0.34, 0.54, '#cbd5e1', x - w * 0.24, y + 0.55 + h, z - d * 0.18, { castShadow: false });
+    addBox(grp, 0.36, 0.24, 0.36, '#475569', x + w * 0.22, y + 0.55 + h, z - d * 0.22, { castShadow: false });
+  }
 
   // Узнаваемый силуэт крыши/фасада по стилю города (не перебивает кастомную архитектуру)
   if (!customRoof) {
@@ -1699,6 +1833,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
 
 // --- 4 СТАРТОВЫХ ЗДАНИЯ БАЗЫ (учитывают городскую планировку и визуальный износ/класс города) ---
 export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets, ctx) {
+  spinningWashBrushes.length = 0;
   const { isFuelerAvail, isWasherAvail, isMechAvail } = activeCheckers;
   const cityCfg = getCurrentCityConfig();
   const tier = cityCfg.tier || 1;
@@ -1837,11 +1972,18 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     }
     addBox(fuelGrp, 9.4, 0.44, 6.2, activeBuildPalette.roof, -18.4, 3.75, -4.9);
     addBox(fuelGrp, 9.5, 0.14, 6.3, '#10b981', -18.4, 4.19, -4.9);
+    // Warm under-canopy LED strips
+    addBox(fuelGrp, 7.6, 0.05, 0.26, '#fef9c3', -18.4, 3.69, -4.2, { castShadow: false });
+    addBox(fuelGrp, 7.6, 0.05, 0.26, '#fef9c3', -18.4, 3.69, -5.6, { castShadow: false });
     addSignBoard(fuelGrp, 'GAS & EV', 7.2, 0.68, '#14161b', '#10b981', -18.4, 4.24, -1.75, 0, ctx);
   } else {
     addBox(fuelGrp, 0.2, 2.9, 0.2, activeBuildPalette.trim, -20.8, 0.1, -1.6);
     addSignBoard(fuelGrp, 'GAS & EV', 3.6, 0.6, '#14161b', '#10b981', -19.2, 3.0, -1.55, 0, ctx);
   }
+  // Roadside price totem pylon
+  addBox(fuelGrp, 0.72, 3.8, 0.30, '#1e293b', -14.2, 0.1, -1.4);
+  addBox(fuelGrp, 0.56, 0.9, 0.34, '#10b981', -14.2, 2.6, -1.4, { castShadow: false });
+  addBox(fuelGrp, 0.56, 0.5, 0.34, '#ffb800', -14.2, 1.9, -1.4, { castShadow: false });
   if (fuelLvl >= 3) {
     addGroundPlane(fuelGrp, 2.4, 3.2, '#065f46', -19.8, 0.13, -7.8);
     addBox(fuelGrp, 0.6, 1.85, 0.5, '#10b981', -21.4, 0.12, -7.8);
@@ -1896,6 +2038,18 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     addBox(washGrp, 0.16, 0.14, 4.4, '#0ea5e9', tunX - tunW * 0.26, 3.24, 1.0, { castShadow: false });
     addBox(washGrp, 0.16, 0.14, 4.4, '#0ea5e9', tunX + tunW * 0.26, 3.24, 1.0, { castShadow: false });
     addSignBoard(washGrp, washLvl >= 3 ? 'TWIN AQUA WASH' : 'AQUA TUNNEL', Math.max(4.8, tunW), 0.66, '#14161b', '#38bdf8', tunX, 3.98, 4.24, 0, ctx);
+  }
+  // Animated rotating blue detailing brushes mounted cleanly clear of pillars and center lane
+  for (const bx of [16.95, 19.25]) {
+    const brush = new THREE.Group();
+    brush.position.set(bx, 1.4, 1.0);
+    const cyl = new THREE.Mesh(SHARED_GEOS.UNIT_CYL, getLambertMat('#0284c7'));
+    cyl.scale.set(0.30, 2.1, 0.30);
+    brush.add(cyl);
+    addBox(brush, 0.74, 1.85, 0.10, '#38bdf8', 0, -0.92, 0, { castShadow: false });
+    addBox(brush, 0.10, 1.85, 0.74, '#7dd3fc', 0, -0.92, 0, { castShadow: false });
+    washGrp.add(brush);
+    spinningWashBrushes.push(brush);
   }
   if (state.zones.car_wash?.isBroken) {
     addBox(washGrp, 0.7, 0.8, 0.7, '#ef4444', 18.1, 0.12, 4.2);

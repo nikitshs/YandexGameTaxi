@@ -30,6 +30,7 @@ const SHARED_MODULES = [
   'save.js',
   'state.js',
   'tasks.js',
+  'textures3d.js',
   'time.js',
   'tycoon.js',
   'ui.js',
@@ -75,14 +76,15 @@ function copyDirRecursive(src, dst) {
   }
 }
 
-// 2b. Mirror baked 3D WebP previews to TaxiSim and CrazyGames
-const pgPrev = path.join(ROOT, 'builds', 'playgama', 'assets', 'previews');
-if (fs.existsSync(pgPrev)) {
+// 2b. Mirror baked 3D WebP previews and compressed audio assets to TaxiSim and CrazyGames
+for (const sub of ['previews', 'audio']) {
+  const srcDir = path.join(ROOT, 'builds', 'playgama', 'assets', sub);
+  if (!fs.existsSync(srcDir)) continue;
   for (const t of TARGETS) {
     if (t.name === 'playgama') continue;
-    const dst = path.join(t.dir, 'assets', 'previews');
+    const dst = path.join(t.dir, 'assets', sub);
     fs.rmSync(dst, { recursive: true, force: true });
-    copyDirRecursive(pgPrev, dst);
+    copyDirRecursive(srcDir, dst);
   }
 }
 

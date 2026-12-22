@@ -41,7 +41,7 @@ export const CONFIG = Object.freeze({
     RATING_WINDOW_SIZE: 40,
     START_DAY: 1,
     START_SEASON_INDEX: 0, // Весна -> летние шины
-    START_MINUTE_OF_DAY: 480, // 08:00
+    START_MINUTE_OF_DAY: 660, // 11:00 AM bright sunny start
     CAR: Object.freeze({
       modelKey: 'econ_sedan_old',
       nameRu: 'Ладия Гранто (б/у)',
@@ -89,13 +89,13 @@ export const CONFIG = Object.freeze({
       { id: 'winter', index: 3, requiredTire: 'winter', ru: 'Зима', en: 'Winter', weatherRu: 'снег и гололёд', weatherEn: 'snow & ice', icon: '❄️', dirtMultiplier: 1.2, fuelMultiplier: 1.22, tireWearMultiplier: 1.65, demandMultiplier: 1.4, distanceMultiplier: 1.05, requiresWinterTires: true, groundColorDay: '#dde5ec', groundColorNight: '#2d3b4e', fogDay: '#dfe7ef', fogNight: '#152033' }
     ]),
     SKY_KEYFRAMES: Object.freeze([
-      { hour: 0, skyTop: '#162244', skyBottom: '#263a6b', sunIntensity: 0.28, ambientIntensity: 0.56, streetLights: true },
-      { hour: 5, skyTop: '#243662', skyBottom: '#51638f', sunIntensity: 0.40, ambientIntensity: 0.62, streetLights: true },
-      { hour: 7, skyTop: '#5b82b8', skyBottom: '#f2b880', sunIntensity: 0.78, ambientIntensity: 0.68, streetLights: false },
-      { hour: 12, skyTop: '#6096d8', skyBottom: '#cde0f5', sunIntensity: 1.12, ambientIntensity: 0.82, streetLights: false },
-      { hour: 18, skyTop: '#4c6996', skyBottom: '#eb8c6a', sunIntensity: 0.72, ambientIntensity: 0.64, streetLights: false },
-      { hour: 21, skyTop: '#1f3058', skyBottom: '#354978', sunIntensity: 0.32, ambientIntensity: 0.58, streetLights: true },
-      { hour: 24, skyTop: '#162244', skyBottom: '#263a6b', sunIntensity: 0.28, ambientIntensity: 0.56, streetLights: true }
+      { hour: 0, skyTop: '#1e2f5c', skyBottom: '#334d86', sunIntensity: 0.42, ambientIntensity: 0.72, streetLights: true },
+      { hour: 5, skyTop: '#2f4678', skyBottom: '#677fb0', sunIntensity: 0.56, ambientIntensity: 0.76, streetLights: true },
+      { hour: 7, skyTop: '#6da2dc', skyBottom: '#ffd19c', sunIntensity: 1.08, ambientIntensity: 0.85, streetLights: false },
+      { hour: 12, skyTop: '#6cb2f2', skyBottom: '#dcf0ff', sunIntensity: 1.48, ambientIntensity: 1.05, streetLights: false },
+      { hour: 18, skyTop: '#5e82ba', skyBottom: '#ffa87f', sunIntensity: 0.96, ambientIntensity: 0.80, streetLights: false },
+      { hour: 21, skyTop: '#273c6e', skyBottom: '#415a91', sunIntensity: 0.45, ambientIntensity: 0.74, streetLights: true },
+      { hour: 24, skyTop: '#1e2f5c', skyBottom: '#334d86', sunIntensity: 0.42, ambientIntensity: 0.72, streetLights: true }
     ])
   }),
 

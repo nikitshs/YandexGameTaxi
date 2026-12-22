@@ -7996,3 +7996,31 @@ body.has-open-modal #scene-markers-layer {
 .console-view-pane > .is-exclusive-card .excl-section-head {
   flex-wrap: wrap;
 }
+
+/* === 2026-12 v12: TAXI EMPIRE BRAND THEME POLISH === */
+:root {
+  --surface-base: rgba(18, 24, 36, 0.94);
+  --surface-solid: #131926;
+  --surface-elevated: #1c2435;
+  --surface-card: #242f45;
+  --surface-hover: #2d3b56;
+  --border-subtle: rgba(255, 224, 148, 0.15);
+  --border-amber: rgba(255, 184, 0, 0.46);
+}
+.console-head {
+  background: linear-gradient(180deg, rgba(255, 184, 0, 0.08), rgba(20, 26, 39, 0.96));
+  border-bottom: 1px solid rgba(255, 184, 0, 0.24);
+}
+.telemetry-pod-chrome {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.ad-loading-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

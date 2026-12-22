@@ -81,8 +81,11 @@ import {
   buildEmptySlotPad,
   buildOptionalBuilding3D,
   buildCoreBuildings3D,
+  setBuildingNightEmissive,
+  getSpinningWashBrushes,
   getCoreDelta
 } from './buildings3d.js';
+import { setTextureMaxAnisotropy, getGrassTexture } from './textures3d.js';
 import {
   createDetailedCarMesh,
   createDetailedHelicopterMesh,
@@ -6808,7 +6811,7 @@ export function applyGraphicsSettings() {
   const low = Boolean(getState().settings.lowGraphics);
   lastAppliedLowGraphics = low;
   document.body?.classList.toggle('low-gfx', low);
-  renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   if (sunLight) {
@@ -6920,6 +6923,7 @@ export function initRenderer(canvasElement) {
   renderer.shadowMap.type = settings.lowGraphics ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  setTextureMaxAnisotropy(renderer.capabilities?.getMaxAnisotropy?.() || 2);
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color('#b8c8be');
@@ -6955,7 +6959,7 @@ export function initRenderer(canvasElement) {
 
   groundMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(640, 640),
-    new THREE.MeshLambertMaterial({ color: '#586e54' })
+    new THREE.MeshLambertMaterial({ color: '#7cb84b', map: getGrassTexture() || null })
   );
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.receiveShadow = true;
@@ -7381,6 +7385,7 @@ export function renderTerritoryFrame(realDtSec) {
     sunLight.color.setHex(isNight ? 0xb4ccf5 : isGolden ? 0xffcb8c : 0xfffbeb);
     const sunArc = ((clamp(min, 330, 1230) - 330) / 900) * Math.PI - Math.PI * 0.5;
     sunLight.position.set(isNight ? -26 : Math.sin(sunArc) * 44, isNight ? 44 : 36 + Math.cos(sunArc) * 18, 28);
+    setBuildingNightEmissive(light.streetLights ? 1.18 : isGolden ? 0.45 : 0.0);
 
     const nightLightsActive = light.streetLights && !lowGfx;
     if (yardHubLight) {
@@ -7414,6 +7419,12 @@ export function renderTerritoryFrame(realDtSec) {
     sceneDirty = true;
   }
 
+  const brushes = getSpinningWashBrushes();
+  if (brushes.length > 0 && !document.hidden && !isBackgroundSim()) {
+    for (let i = 0; i < brushes.length; i += 1) {
+      brushes[i].rotation.y = animClock * 4.5 + i * 1.1;
+    }
+  }
   if (trafficLightSignals.length > 0) {
     const cycleSec = animClock % 14.0;
     const nsGreen = cycleSec < 5.6;

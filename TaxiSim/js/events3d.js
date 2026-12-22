@@ -177,7 +177,7 @@ export async function claimCashVanReward() {
   adjustMoney(amount, 'bonus', { reason: 'armored_cash_van' });
   bumpRushCombo();
   recordSessionTaskEvent(false);
-  playSfx('cash');
+  playSfx('coin_shower');
   notifyHappyTime();
   pushFloatingFeedback({
     text: `${L('Инкассатор', 'Armored Cash Van')}: +${formatRubles(amount)}!`,
@@ -200,7 +200,7 @@ export async function claimSkyBlimpReward() {
   setAdRevenueBoost(baseTime + (CONFIG.PROGRESSION.REWARDED_AD.REVENUE_BOOST_DURATION_MS || 300000));
   bumpRushCombo();
   recordSessionTaskEvent(false);
-  playSfx('fanfare');
+  playSfx('coin_shower');
   notifyHappyTime();
   pushFloatingFeedback({
     text: L('2× доход активен (5 мин)!', '2× Income Boost Active (5 min)!'),
@@ -238,7 +238,7 @@ export function claimStreetMicroSpot(screenPos = null) {
   adjustMoney(liveReward, 'bonus', { reason: `micro_${ev.kind}` });
   bumpRushCombo();
   recordSessionTaskEvent(false);
-  playSfx('cash');
+  playSfx('coin_shower');
   pushFloatingFeedback({
     text: `${ev.kind === 'vip_hail' ? L('VIP-заказ', 'VIP Hail Bonus') : L('Найден кейс', 'Found Cash Case')}: +${formatRubles(liveReward)}!`,
     color: '#4ade80'

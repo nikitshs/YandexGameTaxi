@@ -11,19 +11,22 @@ import * as THREE from '../builds/playgama/js/vendor/three.module.min.js';
 import { CONFIG } from '../builds/playgama/js/config.js';
 import { CONFIG as YANDEX_CONFIG } from '../TaxiSim/js/config.js';
 import { createDetailedCarMesh, createDetailedHelicopterMesh } from '../builds/playgama/js/cars3d.js';
-import { buildOptionalBuilding3D, buildCoreBuildings3D, getLambertMat, getBasicMat, SHARED_GEOS } from '../builds/playgama/js/buildings3d.js';
+import { buildOptionalBuilding3D, buildCoreBuildings3D, getLambertMat, getBasicMat, getFacadeMat, getRoofMat, getAwningMat, SHARED_GEOS } from '../builds/playgama/js/buildings3d.js';
+import { setTextureMaxAnisotropy, getBuildingShadowMat, getGrassTexture } from '../builds/playgama/js/textures3d.js';
 
 const cvs = document.getElementById('bake-cvs');
 const renderer = new THREE.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true, preserveDrawingBuffer: true });
 renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+setTextureMaxAnisotropy(4);
 
 const scene = new THREE.Scene();
-const hemi = new THREE.HemisphereLight(0xfffaf0, 0x334155, 1.45);
+const hemi = new THREE.HemisphereLight(0xfffaf0, 0x3b4860, 1.65);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff1d0, 1.55);
+const sun = new THREE.DirectionalLight(0xfff4d6, 1.75);
 sun.position.set(7, 11, 9);
 scene.add(sun);
-const rim = new THREE.DirectionalLight(0x93c5fd, 0.55);
+const rim = new THREE.DirectionalLight(0x93c5fd, 0.70);
 rim.position.set(-6, 4, -5);
 scene.add(rim);
 
@@ -57,6 +60,7 @@ function fitAndRender(obj, w, h, yaw = 0.72, pitch = 0.42, pad = 1.18, excludeSe
     if (!mat) return;
     if (mat.transparent && mat.opacity === 0) return;
     if (mat.blending === THREE.AdditiveBlending) return;
+    if (mat === getBuildingShadowMat()) return;
     if (mat.transparent && mat.opacity < 0.45 && o.scale.y <= 1.05 && o.position.y < 0.08) return;
     tmpBox.setFromObject(o);
     if (!tmpBox.isEmpty()) box.union(tmpBox);
@@ -255,16 +259,48 @@ function makeEventMesh(kind) {
 
 function makeCityDiorama(cityCfg) {
   const g = new THREE.Group();
-  const baseHex = cityCfg.tier >= 5 ? '#d6c49a' : cityCfg.tier >= 4 ? '#334155' : cityCfg.tier >= 2 ? '#475569' : '#6d8b58';
-  box(g, 4.6, 0.24, 3.6, baseHex, 0, 0, 0);
+  const baseHex = cityCfg.tier >= 5 ? '#e2cfa0' : cityCfg.tier >= 4 ? '#4b5563' : cityCfg.tier >= 2 ? '#596579' : '#7cb84b';
+  const baseMat = cityCfg.tier <= 1 ? new THREE.MeshLambertMaterial({ color: baseHex, map: getGrassTexture() || null }) : getLambertMat(baseHex);
+  const base = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, baseMat);
+  base.scale.set(4.8, 0.28, 3.8);
+  base.position.set(0, 0.14, 0);
+  g.add(base);
+  // Crisp mini asphalt strip
+  box(g, 4.6, 0.04, 1.05, '#3b4252', 0, 0.28, 1.05);
+  for (let dx = -1.6; dx <= 1.6; dx += 0.8) box(g, 0.42, 0.05, 0.08, '#fde047', dx, 0.29, 1.05, true);
+
   const accent = cityCfg.id === 'tokyo' ? '#f43f5e' : cityCfg.id === 'dubai' ? '#fbbf24' : cityCfg.id === 'miami' ? '#22d3ee' : cityCfg.id === 'london' ? '#ef4444' : cityCfg.id === 'nyc' ? '#38bdf8' : '#10b981';
-  box(g, 1.2, 1.2 + cityCfg.tier * 0.35, 1.2, '#e2e8f0', -0.9, 0.24, -0.3);
-  box(g, 1.0, 0.8 + cityCfg.tier * 0.42, 1.0, '#1e293b', 0.85, 0.24, -0.2);
-  box(g, 1.26, 0.16, 1.26, accent, -0.9, 1.44 + cityCfg.tier * 0.35, -0.3, true);
-  box(g, 1.06, 0.14, 1.06, accent, 0.85, 1.04 + cityCfg.tier * 0.42, -0.2, true);
+  const fStyle = cityCfg.tier >= 4 ? 'glass' : cityCfg.id === 'london' || cityCfg.id === 'nyc' ? 'brick' : 'stucco';
+  const t1H = 1.25 + cityCfg.tier * 0.32;
+  const t2H = 0.85 + cityCfg.tier * 0.40;
+  const b1 = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getFacadeMat('#f8fafc', fStyle));
+  b1.scale.set(1.25, t1H, 1.25);
+  b1.position.set(-0.95, 0.28 + t1H * 0.5, -0.35);
+  g.add(b1);
+  const b2 = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getFacadeMat('#cbd5e1', fStyle));
+  b2.scale.set(1.05, t2H, 1.05);
+  b2.position.set(0.88, 0.28 + t2H * 0.5, -0.25);
+  g.add(b2);
+  const r1 = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getRoofMat('#334155', 'metal'));
+  r1.scale.set(1.32, 0.14, 1.32);
+  r1.position.set(-0.95, 0.28 + t1H + 0.07, -0.35);
+  g.add(r1);
+  box(g, 1.34, 0.09, 1.34, accent, -0.95, 0.42 + t1H, -0.35, true);
+  box(g, 1.12, 0.12, 1.12, accent, 0.88, 0.28 + t2H, -0.25, true);
+  // Striped storefront awning + tiny rounded tree
+  const aw = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, getAwningMat(accent));
+  aw.scale.set(0.95, 0.08, 0.32);
+  aw.position.set(-0.95, 0.65, 0.36);
+  aw.rotation.x = 0.3;
+  g.add(aw);
+  box(g, 0.14, 0.42, 0.14, '#7c4a2d', 1.85, 0.28, -0.95);
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), getLambertMat(cityCfg.id === 'miami' || cityCfg.id === 'dubai' ? '#22c55e' : '#65a30d'));
+  crown.position.set(1.85, 0.92, -0.95);
+  g.add(crown);
+
   const cab = createDetailedCarMesh({ modelKey: 'econ_crown_cab', class: 'economy', condition: 100, cleanliness: 100 }, '#fbbf24', true).group;
-  cab.scale.setScalar(0.55);
-  cab.position.set(0, 0.24, 1.05);
+  cab.scale.setScalar(0.54);
+  cab.position.set(0, 0.32, 1.05);
   cab.rotation.y = Math.PI * 0.5;
   g.add(cab);
   return g;

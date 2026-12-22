@@ -5,6 +5,14 @@
 import * as THREE from './vendor/three.module.min.js';
 import { CONFIG } from './config.js';
 import { getLambertMat, getBasicMat, SHARED_GEOS } from './buildings3d.js';
+import {
+  getCarPaintTexture,
+  getCarGlassTexture,
+  getTaxiCheckTexture,
+  getTireTreadTexture,
+  getCarbonTexture,
+  getContactShadowTexture
+} from './textures3d.js';
 
 function markSharedGeo(geo) {
   geo.userData.shared = true;
@@ -24,6 +32,61 @@ const RIM_GEO_LOWPROF = markSharedGeo(new THREE.CylinderGeometry(0.185, 0.185, 0
 RIM_GEO_LOWPROF.rotateZ(Math.PI / 2);
 const RIM_GEO_SUV = markSharedGeo(new THREE.CylinderGeometry(0.195, 0.195, 0.235, 10));
 RIM_GEO_SUV.rotateZ(Math.PI / 2);
+const SPOKE_GEO = markSharedGeo(new THREE.BoxGeometry(0.032, 0.29, 0.045));
+const HUB_CAP_GEO = markSharedGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 8));
+HUB_CAP_GEO.rotateZ(Math.PI / 2);
+const ARCH_GEO_STD = markSharedGeo(new THREE.CylinderGeometry(0.30, 0.30, 0.10, 8, 1, false, 0, Math.PI));
+ARCH_GEO_STD.rotateZ(Math.PI / 2);
+const cabinGeoCache = new Map();
+const extraMatCache = new Map();
+
+function getCabinExtrudeGeo(spec) {
+  const halfLen = spec.cabinLen * 0.5;
+  const frontRake = spec.isVan ? 0.18 : spec.isSuv ? 0.24 : spec.isSport ? 0.42 : 0.30;
+  const rearRake = spec.isVan ? 0.06 : spec.isSuv ? 0.10 : spec.slopedRear ? 0.48 : 0.22;
+  const key = `${spec.bodyStyle}|${spec.cabinW.toFixed(2)}|${spec.cabinH.toFixed(2)}|${spec.cabinLen.toFixed(2)}`;
+  if (!cabinGeoCache.has(key)) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-halfLen, 0);
+    shape.lineTo(-halfLen + Math.min(frontRake, halfLen * 0.55), spec.cabinH);
+    shape.lineTo(halfLen - Math.min(rearRake, halfLen * 0.58), spec.cabinH);
+    shape.lineTo(halfLen, 0);
+    shape.closePath();
+    const depth = Math.max(0.4, spec.cabinW - 0.05);
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: 0.032,
+      bevelSize: 0.024,
+      bevelSegments: 1,
+      curveSegments: 1
+    });
+    geo.translate(0, 0, -depth * 0.5);
+    // Maps shape +X -> +Z (rear), -X -> -Z (front)
+    geo.rotateY(-Math.PI / 2);
+    // Normalize UVs cleanly for glass glint texture
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    if (pos && uv) {
+      for (let i = 0; i < pos.count; i += 1) {
+        uv.setXY(i, (pos.getZ(i) / spec.cabinLen) + 0.5, pos.getY(i) / Math.max(0.1, spec.cabinH));
+      }
+      uv.needsUpdate = true;
+    }
+    geo.userData.shared = true;
+    cabinGeoCache.set(key, geo);
+  }
+  return cabinGeoCache.get(key);
+}
+
+function getTexturedSharedMat(key, factory) {
+  if (!extraMatCache.has(key)) {
+    const m = factory();
+    m.userData = { shared: true };
+    extraMatCache.set(key, m);
+  }
+  return extraMatCache.get(key);
+}
 
 const SMOKE_GEO = markSharedGeo(new THREE.DodecahedronGeometry(0.24, 0));
 const CRYSTAL_GEO = markSharedGeo(new THREE.OctahedronGeometry(0.18, 0));
@@ -57,37 +120,7 @@ function getSmokeMat(opacity = 0.58) {
 
 export function getVehicleShadowTexture() {
   if (vehicleShadowTex) return vehicleShadowTex;
-  if (typeof document === 'undefined') return null;
-  const cvs = document.createElement('canvas');
-  cvs.width = 64;
-  cvs.height = 64;
-  const ctx = cvs.getContext('2d');
-  if (!ctx) return null;
-  ctx.clearRect(0, 0, 64, 64);
-  const drawRounded = (pad, r, alpha) => {
-    const x = pad;
-    const y = pad;
-    const w = 64 - pad * 2;
-    const h = 64 - pad * 2;
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-    ctx.fillStyle = `rgba(0,0,0,${alpha})`;
-    ctx.fill();
-  };
-  drawRounded(6, 13, 0.22);
-  drawRounded(10, 10, 0.34);
-  drawRounded(14, 7, 0.44);
-  vehicleShadowTex = new THREE.CanvasTexture(cvs);
-  vehicleShadowTex.userData = { shared: true };
+  vehicleShadowTex = getContactShadowTexture('rect');
   return vehicleShadowTex;
 }
 
@@ -186,17 +219,23 @@ function fadeHexColor(hex, amount = 0.28) {
   return `#${c.getHexString()}`;
 }
 
-function getCarMat(hex, glossy = false, wearTier = 0) {
+function getCarMat(hex, glossy = false, wearTier = 0, isExclusive = false) {
   const fadedHex = wearTier >= 2 ? fadeHexColor(hex, wearTier === 3 ? 0.34 : 0.22) : wearTier === 1 ? fadeHexColor(hex, 0.12) : hex;
+  const map = getCarPaintTexture(wearTier, isExclusive);
   const useGloss = glossy && wearTier === 0;
-  if (!useGloss) return getLambertMat(fadedHex);
-  const key = `phong_${fadedHex}`;
+  const key = `${useGloss ? 'phong' : 'lam'}_${fadedHex}_w${wearTier}_${isExclusive ? 1 : 0}`;
   if (!phongMatCache.has(key)) {
-    const mat = new THREE.MeshPhongMaterial({
-      color: fadedHex,
-      shininess: 96,
-      specular: 0x4b5563
-    });
+    const mat = useGloss
+      ? new THREE.MeshPhongMaterial({
+          color: fadedHex,
+          map: map || null,
+          shininess: isExclusive ? 128 : 96,
+          specular: isExclusive ? 0x94a3b8 : 0x525e70
+        })
+      : new THREE.MeshLambertMaterial({
+          color: fadedHex,
+          map: map || null
+        });
     mat.userData.shared = true;
     phongMatCache.set(key, mat);
   }
@@ -348,19 +387,32 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
   if (isBroken) bodyRoot.rotation.z = 0.055;
   else if (wearTier === 3) bodyRoot.rotation.z = -0.036;
 
-  const bodyMat = getCarMat(effectivePaint, isPremium, wearTier);
+  const bodyMat = getCarMat(effectivePaint, isPremium, wearTier, spec.isExcl);
   const exclGlowMatA = spec.isExcl ? getBasicMat(new THREE.Color(themeA).getHex()) : null;
   const exclGlowMatB = spec.isExcl ? getBasicMat(new THREE.Color(themeB).getHex()) : null;
   const exclGlowMatC = spec.isExcl ? getBasicMat(new THREE.Color(themeC).getHex()) : null;
   const lowerToneMat = (spec.isFlagship || spec.isExcl) && wearTier === 0
-    ? getCarMat(spec.isExcl ? themeC : (spec.isCyber ? '#1e293b' : '#0f172a'), true, 0)
+    ? getCarMat(spec.isExcl ? themeC : (spec.isCyber ? '#1e293b' : '#0f172a'), true, 0, spec.isExcl)
     : bodyMat;
-  const darkTrimMat = getLambertMat(wearTier >= 2 ? '#292726' : '#111318');
-  const glassMat = getCarMat(isPremium ? '#0b1220' : '#18202c', usePremTrim, wearTier >= 2 ? 1 : 0);
-  const panoRoofMat = getCarMat('#05080f', true, wearTier >= 2 ? 1 : 0);
-  const chromeMat = getCarMat(usePremTrim ? '#e2e8f0' : '#64748b', usePremTrim, 0);
-  const goldTrimMat = getCarMat('#eab308', true, wearTier >= 2 ? 2 : 0);
+  const carbonMat = getTexturedSharedMat('carbon_trim', () => new THREE.MeshPhongMaterial({
+    color: wearTier >= 2 ? '#3b3734' : '#1b202b',
+    map: getCarbonTexture() || null,
+    shininess: 68,
+    specular: 0x334155
+  }));
+  const darkTrimMat = (spec.isBiz || spec.isSport || spec.isExcl) ? carbonMat : getLambertMat(wearTier >= 2 ? '#2f2b28' : '#161b24');
+  const glassMat = getTexturedSharedMat(`car_glass_${isPremium ? 1 : 0}_w${wearTier >= 2 ? 1 : 0}`, () => new THREE.MeshPhongMaterial({
+    color: spec.bodyStyle === 'excl_shuttle' ? '#bae6fd' : (wearTier >= 2 ? '#64748b' : (isPremium ? '#3b82f6' : '#60a5fa')),
+    map: getCarGlassTexture() || null,
+    shininess: usePremTrim ? 120 : 60,
+    specular: 0xe0f2fe
+  }));
+  const panoRoofMat = getCarMat('#080d18', true, wearTier >= 2 ? 1 : 0, spec.isExcl);
+  const chromeMat = getCarMat(usePremTrim ? '#e2e8f0' : '#64748b', usePremTrim, 0, false);
+  const goldTrimMat = getCarMat('#eab308', true, wearTier >= 2 ? 2 : 0, spec.isExcl);
   const claddingMat = getLambertMat(isDirty ? '#5c4b3b' : wearTier >= 2 ? '#3f3834' : '#262b34');
+  const plateMat = getLambertMat(wearTier >= 2 ? '#cbd5e1' : '#f8fafc');
+  const taxiCheckMat = getTexturedSharedMat('taxi_check_stripe', () => new THREE.MeshLambertMaterial({ map: getTaxiCheckTexture() || null }));
 
   // 1. Lower body + two-tone / rocker panels
   const bodyMesh = addPart(bodyRoot, spec.width, spec.lowerH, spec.length, bodyMat, 0, spec.sillY, 0);
@@ -396,6 +448,28 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     }
   }
 
+  // Subtle rounded wheel arches around every wheel for sculpted stance
+  const archCoords = spec.is6x6 ? [-spec.wheelBase - 0.14, 0.56, 1.38] : [-spec.wheelBase, spec.wheelBase];
+  const archScale = spec.wheelRadius / 0.24;
+  for (const side of [-1, 1]) {
+    for (const wz of archCoords) {
+      const arch = new THREE.Mesh(ARCH_GEO_STD, spec.isSuv || spec.isVan ? claddingMat : bodyMat);
+      arch.scale.set(1, archScale, archScale);
+      arch.position.set(side * (spec.width * 0.5 - 0.01), spec.wheelRadius + 0.02, wz);
+      arch.castShadow = false;
+      arch.receiveShadow = true;
+      bodyRoot.add(arch);
+    }
+  }
+
+  // Front & rear license plates + door seam trim
+  const frontZPlate = -spec.length * 0.5 - 0.088;
+  const rearZPlate = spec.length * 0.5 + 0.088;
+  addPart(bodyRoot, 0.36, 0.10, 0.02, plateMat, 0, spec.sillY + 0.05, frontZPlate, { castShadow: false });
+  addPart(bodyRoot, 0.36, 0.10, 0.02, plateMat, 0, spec.sillY + 0.08, rearZPlate, { castShadow: false });
+  addPart(bodyRoot, 0.015, spec.lowerH * 0.65, 0.02, darkTrimMat, -spec.width * 0.5 - 0.004, spec.sillY + 0.08, 0.02, { castShadow: false });
+  addPart(bodyRoot, 0.015, spec.lowerH * 0.65, 0.02, darkTrimMat, spec.width * 0.5 + 0.004, spec.sillY + 0.08, 0.02, { castShadow: false });
+
   // Bumpers (slightly crooked when broken!)
   const frontBumper = addPart(bodyRoot, spec.width + 0.02, 0.16, 0.12, darkTrimMat, 0, spec.sillY + 0.02, -spec.length * 0.5 - 0.02);
   const rearBumper = addPart(bodyRoot, spec.width + 0.02, 0.16, 0.12, darkTrimMat, 0, spec.sillY + 0.02, spec.length * 0.5 + 0.02);
@@ -428,9 +502,15 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
       addPart(bodyRoot, 0.34, 0.18, 0.62, bodyMat, sx, glassTopY, spec.cabinZ + 0.88, { castShadow: false });
     }
   } else {
-    addPart(bodyRoot, spec.cabinW, spec.cabinH, spec.cabinLen, spec.bodyStyle === 'excl_shuttle' ? getCarMat('#7dd3fc', true, 0) : glassMat, 0, glassTopY, spec.cabinZ);
+    // Beveled extruded cabin with sloped windshield & rear glass (no flat boxy cube!)
+    const cabMesh = new THREE.Mesh(getCabinExtrudeGeo(spec), glassMat);
+    cabMesh.position.set(0, glassTopY - 0.02, spec.cabinZ);
+    cabMesh.castShadow = false;
+    cabMesh.receiveShadow = true;
+    bodyRoot.add(cabMesh);
     const usePano = (spec.isEv || spec.isBiz || spec.isExcl) && wearTier <= 2;
-    addPart(bodyRoot, spec.roofW, 0.06, spec.roofLen, usePano ? panoRoofMat : bodyMat, 0, glassTopY + spec.cabinH - 0.02, spec.roofZ);
+    const roofCapLen = Math.max(0.55, spec.roofLen * (spec.slopedRear ? 0.78 : 0.88));
+    addPart(bodyRoot, spec.roofW - 0.04, 0.055, roofCapLen, usePano ? panoRoofMat : bodyMat, 0, glassTopY + spec.cabinH - 0.005, spec.roofZ);
   }
 
   // Unique sculpted silhouettes for the remaining 4 Exclusive models
@@ -547,25 +627,26 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
     }
   }
 
-  // Mirrors & chrome belt trim
-  if (isPremium || spec.bodyStyle !== 'sedan_compact') {
-    const mirrorY = glassTopY + 0.04;
-    const mirrorZ = spec.cabinZ - spec.cabinLen * 0.34;
-    addPart(bodyRoot, 0.13, 0.08, 0.12, bodyMat, -spec.width * 0.5 - 0.05, mirrorY, mirrorZ, { castShadow: false });
-    addPart(bodyRoot, 0.13, 0.08, 0.12, bodyMat, spec.width * 0.5 + 0.05, mirrorY, mirrorZ, { castShadow: false });
-  }
+  // Mirrors on all vehicles for crisp top-down silhouette
+  const mirrorY = glassTopY + 0.04;
+  const mirrorZ = spec.cabinZ - spec.cabinLen * 0.34;
+  addPart(bodyRoot, 0.14, 0.08, 0.12, bodyMat, -spec.width * 0.5 - 0.055, mirrorY, mirrorZ, { castShadow: false });
+  addPart(bodyRoot, 0.14, 0.08, 0.12, bodyMat, spec.width * 0.5 + 0.055, mirrorY, mirrorZ, { castShadow: false });
 
   // 4. Wheels (larger chrome rims & low-profile tires on EV/Business; plain steelies/spare on worn cars)
   const wheels = [];
   const tireGeo = spec.isSuv ? TIRE_GEO_SUV : (spec.isBiz || spec.isEv) ? TIRE_GEO_PREM : TIRE_GEO_STD;
   const rimGeo = spec.isSuv ? RIM_GEO_SUV : (spec.isBiz || spec.isEv) ? RIM_GEO_LOWPROF : RIM_GEO_STD;
-  const wheelMat = getLambertMat('#0b0d11');
+  const wheelMat = getTexturedSharedMat('tire_tread', () => new THREE.MeshLambertMaterial({
+    color: '#1e242e',
+    map: getTireTreadTexture() || null
+  }));
   const wheelX = spec.width * 0.5 + 0.015;
   const wheelY = spec.wheelRadius;
   const alloyMat = spec.isExcl
-    ? getCarMat(themeC, true, 0)
-    : getCarMat(spec.isBiz || spec.isEv ? '#f1f5f9' : '#94a3b8', true, 0);
-  const steelMat = getLambertMat('#374151');
+    ? getCarMat(themeC, true, 0, true)
+    : getCarMat(spec.isBiz || spec.isEv ? '#f1f5f9' : '#cbd5e1', true, 0);
+  const steelMat = getLambertMat('#475569');
 
   const wheelCoords = spec.is6x6
     ? [
@@ -582,14 +663,30 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
         [-wheelX, -spec.wheelBase],
         [wheelX, -spec.wheelBase]
       ];
+  const outerOffset = (spec.isSuv ? 0.112 : 0.098);
   for (let i = 0; i < wheelCoords.length; i += 1) {
     const [wx, wz] = wheelCoords[i];
+    const side = wx < 0 ? -1 : 1;
     const wg = new THREE.Group();
     wg.position.set(wx, wheelY, wz);
     wg.add(new THREE.Mesh(tireGeo, wheelMat));
-    if (isPremium && wearTier <= 1) {
-      wg.add(new THREE.Mesh(rimGeo, alloyMat));
-    } else if (wearTier >= 2) {
+    const useAlloy = (isPremium || spec.isExcl || wearTier === 0);
+    if (useAlloy) {
+      wg.add(new THREE.Mesh(rimGeo, getLambertMat('#0f172a')));
+      // 5-spoke star alloy wheel on outer face
+      const spokeCount = spec.isBiz || spec.isExcl ? 5 : 4;
+      const spokeScale = spec.wheelRadius / 0.24;
+      for (let sp = 0; sp < spokeCount; sp += 1) {
+        const sk = new THREE.Mesh(SPOKE_GEO, alloyMat);
+        sk.position.set(side * outerOffset, 0, 0);
+        sk.scale.set(1, spokeScale * 0.92, 1);
+        sk.rotation.x = (sp * Math.PI) / spokeCount;
+        wg.add(sk);
+      }
+      const hub = new THREE.Mesh(HUB_CAP_GEO, spec.isExcl ? exclGlowMatC || alloyMat : chromeMat);
+      hub.position.set(side * (outerOffset + 0.008), 0, 0);
+      wg.add(hub);
+    } else {
       // Mismatched spare rim on one corner for heavily worn cars
       wg.add(new THREE.Mesh(RIM_GEO_STD, wearTier === 3 && i === 0 ? getLambertMat('#7c2d12') : steelMat));
     }
@@ -627,16 +724,11 @@ export function createDetailedCarMesh(car, paintHex, isTaxi = true) {
       addPart(bodyRoot, 0.56, 0.035, 0.08, getBasicMat(0x34d399), 0, roofTopY + 0.06, spec.roofZ - 0.05, { castShadow: false });
     } else {
       const signHex = wearTier >= 2 ? '#b48a34' : '#ffb800';
-      addPart(bodyRoot, 0.52, 0.17, 0.25, getLambertMat(signHex), 0, roofTopY, spec.roofZ - 0.05, { castShadow: false });
-      if (car?.modelKey === 'econ_crown_cab') {
-        const blk = getLambertMat('#0f172a');
-        const wht = getLambertMat(wearTier >= 2 ? '#cbd5e1' : '#f8fafc');
-        for (let ci = 0; ci < 5; ci += 1) {
-          const cz = -0.65 + ci * 0.32;
-          const mat = ci % 2 === 0 ? blk : wht;
-          addPart(bodyRoot, 0.03, 0.11, 0.26, mat, -spec.width * 0.5 - 0.008, spec.sillY + 0.24, cz, { castShadow: false });
-          addPart(bodyRoot, 0.03, 0.11, 0.26, mat, spec.width * 0.5 + 0.008, spec.sillY + 0.24, cz, { castShadow: false });
-        }
+      addPart(bodyRoot, 0.54, 0.16, 0.24, getLambertMat(signHex), 0, roofTopY + 0.01, spec.roofZ - 0.05, { castShadow: false });
+      addPart(bodyRoot, 0.56, 0.035, 0.26, darkTrimMat, 0, roofTopY, spec.roofZ - 0.05, { castShadow: false });
+      if (isEconomy) {
+        addPart(bodyRoot, 0.025, 0.11, spec.length * 0.62, taxiCheckMat, -spec.width * 0.5 - 0.008, spec.sillY + 0.22, 0, { castShadow: false });
+        addPart(bodyRoot, 0.025, 0.11, spec.length * 0.62, taxiCheckMat, spec.width * 0.5 + 0.008, spec.sillY + 0.22, 0, { castShadow: false });
       }
     }
   }

@@ -165,9 +165,7 @@ export function claimCurrentQuestReward() {
   state.quest.index = status.index + 1;
 
   adjustMoney(status.reward, 'bonus', { reason: 'quest_chain', questId: status.id });
-  playSfx('fanfare');
-  notifyHappyTime();
-  emitEvent('juice_celebrate', { kind: 'quest', reward: status.reward });
+  playSfx('quest_done');
   pushFloatingFeedback({
     text: `🎯 +${formatRubles(status.reward)}`,
     subtext: L('Награда за задание получена!', 'Quest reward claimed!'),
@@ -362,7 +360,7 @@ export async function claimDailyLoginReward({ doubledByAd = false } = {}) {
     notifyHappyTime();
     emitEvent('exclusive_drop_reveal', exclusiveDrop);
   } else {
-    playSfx('fanfare');
+    playSfx('coin_shower');
     notifyHappyTime();
     emitEvent('juice_celebrate', { kind: 'daily_reward', day, amount: totalCash });
   }
@@ -511,7 +509,7 @@ export async function spinLuckyWheel({ useAd = false, deferCelebration = false }
     if (exclusiveDrop?.ok) {
       emitEvent('exclusive_drop_reveal', exclusiveDrop);
     } else {
-      playSfx('fanfare');
+      playSfx(slice.type === 'cash' || slice.isJackpot ? 'coin_shower' : 'quest_done');
       emitEvent('juice_celebrate', { kind: 'lucky_spin', sliceId: slice.id, amount: cashWon, jackpot: Boolean(slice.isJackpot) });
     }
     emitEvent('lucky_spin_result', { sliceIndex, slice, prizeText, cashWon, exclusiveDrop });
@@ -745,7 +743,7 @@ export function claimSessionTasksReward() {
   const baseTime = Math.max(now, st.adBoosts?.untilTimestamp || 0);
   setAdRevenueBoost(baseTime + 120000);
   if (st.luckySpin) st.luckySpin.nextFreeAtMs = 0;
-  playSfx('fanfare');
+  playSfx('shift_bonus');
   notifyHappyTime();
   emitEvent('juice_celebrate', { kind: 'session_tasks', count: 36 });
   pushFloatingFeedback({

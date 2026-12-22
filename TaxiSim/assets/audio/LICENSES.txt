@@ -1,0 +1,44 @@
+Taxi Empire 3D — Audio Assets License & Provenance
+Added: 2026-12-22
+
+Source: Original generated assets created for commercial use in Taxi Empire 3D
+(SFX pack: taxi-empire-3d-sfx.zip; Music: "Sunny Tycoon.mp3", Google Flow Music commercial plan).
+All files are bundled locally under ./assets/audio/ with no external runtime dependencies.
+
+Background Music (44.1 kHz stereo MP3, 96 kbps, seamless loop):
+- music/city_loop.mp3 (derived from "Sunny Tycoon.mp3", trimmed & loudnorm -18 LUFS, 2.2s crossfade loop)
+
+Sound Effects (44.1 kHz mono MP3, 80 kbps, silence-trimmed, alimiter -3 dBFS):
+- sfx/big_register.mp3
+- sfx/buy_building.mp3
+- sfx/buy_car_ev.mp3
+- sfx/buy_car_heli.mp3
+- sfx/buy_car_ice.mp3
+- sfx/buy_upgrade.mp3
+- sfx/cash.mp3
+- sfx/cash_big.mp3
+- sfx/click_1.mp3
+- sfx/click_2.mp3
+- sfx/click_3.mp3
+- sfx/coin.mp3
+- sfx/coin_shower.mp3
+- sfx/engine_start.mp3
+- sfx/error.mp3
+- sfx/ev_chime.mp3
+- sfx/exclusive_drop.mp3
+- sfx/heli_rotor.mp3
+- sfx/horn.mp3
+- sfx/modal_close.mp3
+- sfx/modal_open.mp3
+- sfx/nitro.mp3
+- sfx/nozzle_tick.mp3
+- sfx/order_new.mp3
+- sfx/quest_done.mp3
+- sfx/service_done.mp3
+- sfx/shift_bonus.mp3
+- sfx/spray.mp3
+- sfx/tab_switch.mp3
+- sfx/unlock_region.mp3
+- sfx/warning.mp3
+- sfx/wheel_tick.mp3
+- sfx/wrench.mp3

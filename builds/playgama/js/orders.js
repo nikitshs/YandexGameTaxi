@@ -515,7 +515,7 @@ export function acceptOrderById(orderId, { manualClick = false } = {}) {
 
   addActiveTrip(trip);
   if (manualClick) {
-    playSfx('click');
+    playSfx(isHelicopter(car) ? 'heli_rotor' : isElectricCar(car) ? 'ev_chime' : 'engine_start');
     bumpRushCombo();
   }
 
@@ -850,9 +850,10 @@ function finalizeTrip(trip) {
   }
 
   checkAllAchievements();
-  playSfx('cash');
-  // Stage 4 anti-spam: 1 short line (+$6.9K) over the car, golden tint for big tips / 5.0★; no priceBadge popup above cars
   const totalEarned = payout + tipAmount;
+  const avgCityFare = (CONFIG.ORDERS?.BASE_FARE_RANGE ? (CONFIG.ORDERS.BASE_FARE_RANGE[0] + CONFIG.ORDERS.BASE_FARE_RANGE[1]) * 0.5 : 140) * getCityFareScale();
+  playSfx(trip.order?.isHeli || trip.order?.isVip || totalEarned >= avgCityFare * 3 ? 'cash_big' : 'cash');
+  // Stage 4 anti-spam: 1 short line (+$6.9K) over the car, golden tint for big tips / 5.0★; no priceBadge popup above cars
   const isGold = score >= 4.95 || tipAmount >= payout * 0.2;
   pushFloatingFeedback({
     text: `+${formatRubles(totalEarned)}`,

@@ -493,10 +493,17 @@ function createInitialStateObject(preserved = {}) {
       nextCashAdTimestamp: preserved.adBoosts?.nextCashAdTimestamp ?? 0
     },
     settings: preserved.settings
-      ? { ...preserved.settings, lang: preserved.settings.lang || 'en' }
+      ? {
+          ...preserved.settings,
+          lang: preserved.settings.lang || 'en',
+          sfxEnabled: preserved.settings.sfxEnabled !== false,
+          musicEnabled: preserved.settings.musicEnabled !== false
+        }
       : {
           lang: 'en',
           soundEnabled: true,
+          sfxEnabled: true,
+          musicEnabled: true,
           lowGraphics: false,
           orderPopupsEnabled: true,
           autoAssignOrders: true

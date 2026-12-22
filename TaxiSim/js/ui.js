@@ -1953,11 +1953,20 @@ function buildLuckyWheelSvg(slices) {
     const fillAttr = s.isExclusive ? 'url(#wheelExclGrad)' : s.isJackpot ? 'url(#wheelJackpotGrad)' : s.color;
     const strokeAttr = s.isExclusive ? '#fde68a' : s.isJackpot ? '#fef08a' : '#0f172a';
     const strokeW = s.isExclusive || s.isJackpot ? '3' : '2';
+    const wIcon = s.isExclusive
+      ? '<polygon points="0,-19 2.8,-13.4 9,-12.5 4.5,-8.1 5.6,-2 0,-4.9 -5.6,-2 -4.5,-8.1 -9,-12.5 -2.8,-13.4" fill="#fef08a" stroke="#0f172a" stroke-width="1.3"/>'
+      : s.isJackpot
+        ? '<path d="M-9,-4 L-10,-15 L-4,-10 L0,-18 L4,-10 L10,-15 L9,-4 Z" fill="#fef9c3" stroke="#0f172a" stroke-width="1.3" stroke-linejoin="round"/>'
+        : s.type === 'boost' || s.type === 'green_wave'
+          ? '<path d="M2,-20 L-6,-9 H0 L-2,-2 L7,-13 H1 Z" fill="#0f172a"/>'
+          : s.type === 'free_upgrade' || s.type === 'tune'
+            ? '<path d="M-6,-15 L0,-20 L6,-15 M0,-20 V-4 M-8,-6 H8" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+            : '<rect x="-9" y="-17" width="18" height="12" rx="2.5" fill="none" stroke="#0f172a" stroke-width="2"/><circle cx="0" cy="-11" r="2.6" fill="#0f172a"/>';
     return `
       <g>
         <path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${fillAttr}" stroke="${strokeAttr}" stroke-width="${strokeW}" />
         <g transform="translate(${cx},${cy}) rotate(${midDeg}) translate(0,-108)">
-          <text x="0" y="-6" text-anchor="middle" font-size="20">${s.icon}</text>
+          ${wIcon}
           ${textHtml}
         </g>
       </g>
@@ -2076,6 +2085,8 @@ export function renderSettingsOverlay() {
   }
 
   const soundOn = state.settings.soundEnabled !== false;
+  const sfxOn = state.settings.sfxEnabled !== false;
+  const musicOn = state.settings.musicEnabled !== false;
   const platformMuted = Boolean(state.runtime.platformAudioMuted);
   const effectiveSoundOn = soundOn && !platformMuted;
   const lowGfx = Boolean(state.settings.lowGraphics);
@@ -2108,11 +2119,31 @@ export function renderSettingsOverlay() {
       <div class="waybill-body settings-body">
         <div class="settings-row">
           <div>
-            <strong>${L('Звук и эффекты', 'Sound & Effects')}</strong>
-            <div class="card-sub">${platformMuted ? L('Звук отключён площадкой', 'Muted by platform') : soundOn ? L('Все звуки игры включены', 'All game sounds enabled') : L('Все звуки выключены', 'All sounds muted')}</div>
+            <strong>${L('Звук и эффекты', 'Master Audio')}</strong>
+            <div class="card-sub">${platformMuted ? L('Звук отключён площадкой', 'Muted by platform') : soundOn ? L('Общий канал звука включён', 'Master audio enabled') : L('Весь звук выключен', 'All audio muted')}</div>
           </div>
           <button class="btn ${effectiveSoundOn ? 'emerald' : 'danger'}" data-action="toggle-mute">
             ${svgIcon(effectiveSoundOn ? 'volume' : 'mute', 15)} <span>${effectiveSoundOn ? L('ВКЛ', 'ON') : L('ВЫКЛ', 'OFF')}</span>
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div>
+            <strong>${L('Звуковые эффекты (SFX)', 'Sound Effects (SFX)')}</strong>
+            <div class="card-sub">${L('Клики, касса, машины и события', 'Clicks, cash, vehicles & events')}</div>
+          </div>
+          <button class="btn ${sfxOn && effectiveSoundOn ? 'emerald' : 'ghost'}" data-action="toggle-sfx">
+            ${sfxOn ? L('ВКЛ', 'ON') : L('ВЫКЛ', 'OFF')}
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div>
+            <strong>${L('Фоновая музыка', 'Background Music')}</strong>
+            <div class="card-sub">${L('Городской саундтрек Sunny Tycoon', 'Sunny Tycoon city loop')}</div>
+          </div>
+          <button class="btn ${musicOn && effectiveSoundOn ? 'emerald' : 'ghost'}" data-action="toggle-music">
+            ${musicOn ? L('ВКЛ', 'ON') : L('ВЫКЛ', 'OFF')}
           </button>
         </div>
 
@@ -2504,6 +2535,8 @@ export function renderHudAll() {
       const totalVault = getTotalCityVault();
       const curCity = getCurrentCityConfig();
       const soundOn = state.settings.soundEnabled !== false && !state.runtime.platformAudioMuted;
+      const sfxOn = state.settings.sfxEnabled !== false;
+      const musicOn = state.settings.musicEnabled !== false;
       gearSlot.setAttribute('aria-label', 'Menu');
       const speedSegHtml = `
         <div class="speed-seg-ctrl" role="group" aria-label="${L('Скорость симуляции', 'Simulation speed')}">
@@ -2529,6 +2562,8 @@ export function renderHudAll() {
               <div class="hud-pop-rating-row">${svgIcon('star', 13)} <span>${L('Рейтинг парка:', 'Park Rating:')}</span> <b>${state.parkRating.toFixed(2)}</b></div>
               <button class="hud-pop-item" data-action="pause-sim">${svgIcon(paused ? 'play' : 'pause', 14)} <span>${paused ? L('Продолжить', 'Resume') : L('Пауза', 'Pause')}</span></button>
               <button class="hud-pop-item" data-action="toggle-mute">${svgIcon(soundOn ? 'volume' : 'mute', 14)} <span>${soundOn ? L('Звук: ВКЛ', 'Sound: ON') : L('Звук: ВЫКЛ', 'Sound: OFF')}</span></button>
+              <button class="hud-pop-item" data-action="toggle-sfx">${svgIcon('volume', 14)} <span>${sfxOn ? L('SFX: ВКЛ', 'SFX: ON') : L('SFX: ВЫКЛ', 'SFX: OFF')}</span></button>
+              <button class="hud-pop-item" data-action="toggle-music">${svgIcon('music', 14)} <span>${musicOn ? L('Музыка: ВКЛ', 'Music: ON') : L('Музыка: ВЫКЛ', 'Music: OFF')}</span></button>
               <button class="hud-pop-item" data-action="open-state-map">${svgIcon('map', 14)} <span>${L('Карта городов', 'City Map')}${totalVault > 0 ? ` (+${formatShortRubles(totalVault)})` : ''}</span></button>
               ${isLeaderboardUiVisible() ? `<button class="hud-pop-item" data-action="open-leaderboard">${svgIcon('trophy', 14)} <span>${L('Топ игроков', 'Leaderboard')}</span></button>` : ''}
               <button class="hud-pop-item" data-action="open-park-rename" data-city-id="${curCity.id}">${svgIcon('taxi', 14)} <span>${L('Название парка', 'Rename Park')}</span></button>
@@ -5569,7 +5604,6 @@ function setupUiEvents() {
       case 'open-hub': {
         const hub = el.getAttribute('data-hub');
         const sub = el.getAttribute('data-sub');
-        playSfx('click');
         setMobileDockMenuOpen(false);
         const rtOpen = getState().runtime;
         rtOpen.seenBadges = rtOpen.seenBadges || {};
@@ -5577,12 +5611,15 @@ function setupUiEvents() {
         if (hub === 'staff' && sub === 'drivers') rtOpen.driverDetailId = null;
         if (rtOpen.stateMapOpen) setStateMapOpen(false);
         if (rtOpen.activeModal === hub && !sub) {
+          playSfx('modal_close');
           setActiveModal(null);
           tryShowInterstitialAd();
         } else if (sub && rtOpen.activeModal === hub && rtOpen.modalSubTab[hub] === sub) {
+          playSfx('click');
           hudDirty = true;
           scheduleSideConsoleRender();
         } else {
+          playSfx(rtOpen.activeModal ? 'click' : 'modal_open');
           setActiveModal(hub, sub);
           if (hub === 'empire' && !isPaymentsCatalogAvailable()) {
             ensurePaymentsCatalogLoaded().catch(() => {});
@@ -5601,12 +5638,12 @@ function setupUiEvents() {
         break;
       }
       case 'close-console':
-        playSfx('click');
+        playSfx('modal_close');
         setActiveModal(null);
         tryShowInterstitialAd();
         break;
       case 'hub-subtab': {
-        playSfx('click');
+        playSfx('tab_switch');
         const nextHub = el.getAttribute('data-hub');
         const nextSub = el.getAttribute('data-sub');
         const rtSub = getState().runtime;
@@ -5645,17 +5682,17 @@ function setupUiEvents() {
         break;
       }
       case 'open-settings':
-        playSfx('click');
+        playSfx('modal_open');
         if (getState().runtime.leaderboardOpen) setLeaderboardOpen(false);
         setSettingsOpen(true);
         break;
       case 'close-settings':
-        playSfx('click');
+        playSfx('modal_close');
         setSettingsOpen(false);
         break;
       case 'open-leaderboard':
         if (!isLeaderboardUiVisible()) break;
-        playSfx('click');
+        playSfx('modal_open');
         if (getPlatformDriver() === 'playgama' && getLeaderboardMode() === 'native_popup') {
           await submitParkValuationLeaderboard(calculateParkValuation(), { force: true });
           await openNativeLeaderboardPopup();
@@ -5666,11 +5703,24 @@ function setupUiEvents() {
         refreshLeaderboard();
         break;
       case 'close-leaderboard':
-        playSfx('click');
+        playSfx('modal_close');
         setLeaderboardOpen(false);
         break;
       case 'toggle-mute':
         updateSettings({ soundEnabled: !getState().settings.soundEnabled });
+        renderHudAll();
+        renderSettingsOverlay();
+        break;
+      case 'toggle-sfx': {
+        const nextSfx = getState().settings.sfxEnabled === false;
+        updateSettings({ sfxEnabled: nextSfx });
+        if (nextSfx) playSfx('click');
+        renderHudAll();
+        renderSettingsOverlay();
+        break;
+      }
+      case 'toggle-music':
+        updateSettings({ musicEnabled: getState().settings.musicEnabled === false });
         renderHudAll();
         renderSettingsOverlay();
         break;
@@ -5708,7 +5758,7 @@ function setupUiEvents() {
       }
       case 'upgrade-zone': {
         const res = startZoneUpgrade(el.getAttribute('data-zone'));
-        if (!res.ok) showToast(res.reason, 'warn');
+        if (!res.ok) { playSfx('error'); showToast(res.reason, 'warn'); }
         else if (getState().runtime.guidedTutorial?.active && getState().runtime.guidedTutorial.step === 2) {
           advanceGuidedTutorial(3);
         }
@@ -5743,19 +5793,19 @@ function setupUiEvents() {
         break;
       }
       case 'driver-filter': {
-        playSfx('click');
+        playSfx('tab_switch');
         driverFilter = el.getAttribute('data-filter') || 'all';
         consoleDirty = true;
         break;
       }
       case 'fleet-class-filter': {
-        playSfx('click');
+        playSfx('tab_switch');
         fleetClassFilter = el.getAttribute('data-filter') || 'all';
         consoleDirty = true;
         break;
       }
       case 'market-class-filter': {
-        playSfx('click');
+        playSfx('tab_switch');
         marketClassFilter = el.getAttribute('data-filter') || 'all';
         consoleDirty = true;
         break;
@@ -5780,14 +5830,14 @@ function setupUiEvents() {
         break;
       }
       case 'open-daily-rewards': {
-        playSfx('click');
+        playSfx('modal_open');
         getState().runtime.dailyRewardsOpen = true;
         renderDailyRewardsOverlay();
         renderGuidedTutorial();
         break;
       }
       case 'close-daily-rewards': {
-        playSfx('click');
+        playSfx('modal_close');
         getState().runtime.dailyRewardsOpen = false;
         renderDailyRewardsOverlay();
         renderGuidedTutorial();
@@ -5803,7 +5853,7 @@ function setupUiEvents() {
         break;
       }
       case 'open-lucky-spin': {
-        playSfx('click');
+        playSfx('modal_open');
         luckySpinResultInfo = null;
         getState().runtime.luckySpinOpen = true;
         renderLuckySpinOverlay();
@@ -5812,7 +5862,7 @@ function setupUiEvents() {
       }
       case 'close-lucky-spin': {
         if (getState().runtime.luckySpinSpinning) break;
-        playSfx('click');
+        playSfx('modal_close');
         getState().runtime.luckySpinOpen = false;
         renderLuckySpinOverlay();
         renderGuidedTutorial();
@@ -5953,19 +6003,19 @@ function setupUiEvents() {
       }
       case 'buy-new-car': {
         const res = buyNewCar(el.getAttribute('data-key'));
-        if (!res.ok) showToast(res.reason, 'warn');
+        if (!res.ok) { playSfx('error'); showToast(res.reason, 'warn'); }
         consoleDirty = true;
         break;
       }
       case 'buy-used-car': {
         const res = buyUsedCar(el.getAttribute('data-offer-id'));
-        if (!res.ok) showToast(res.reason, 'warn');
+        if (!res.ok) { playSfx('error'); showToast(res.reason, 'warn'); }
         consoleDirty = true;
         break;
       }
       case 'buy-used-car-loan': {
         const res = buyUsedCarOnLoan(el.getAttribute('data-offer-id'));
-        if (!res.ok) showToast(res.reason, 'warn');
+        if (!res.ok) { playSfx('error'); showToast(res.reason, 'warn'); }
         else {
           const total = res.autoLoan?.totalToRepay || 0;
           showToast(L(`Авто оформлено в кредит $0 (к выплате ${formatRubles(total)})`, `Car financed $0 down (${formatRubles(total)} total)`), 'good');
@@ -6162,7 +6212,7 @@ function setupUiEvents() {
       case 'collect-all-vaults': {
         const total = collectAllCityVaults();
         if (total > 0) {
-          playSfx('cash');
+          playSfx('big_register');
           emitEvent('juice_celebrate', { kind: 'confetti', count: 38 });
           showToast(`+${formatRubles(total)}!`, 'good');
         }
@@ -6924,7 +6974,8 @@ export function initUi() {
   subscribe('session_tasks_changed', () => { hudDirty = true; });
   subscribe('city_vault_changed', () => { hudDirty = true; });
 
-  subscribe('day_summary_changed', () => {
+  subscribe('day_summary_changed', (rep) => {
+    if (rep && (rep.pnl?.operatingProfit ?? 0) > 0) playSfx('big_register');
     renderDaySummaryOverlay();
     renderZeroMoneyOverlay();
     renderHudAll();
