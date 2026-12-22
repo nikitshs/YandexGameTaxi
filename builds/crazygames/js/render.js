@@ -22,7 +22,7 @@ import {
 } from './state.js';
 import { L, onLangChange } from './i18n.js';
 import { svgIcon } from './icons.js';
-import { getSkyLightingState } from './time.js';
+import { getSkyLightingState, getDayWithinSeason } from './time.js';
 import {
   getZoneLevel,
   getActiveShiftStatus,
@@ -85,7 +85,7 @@ import {
   getSpinningWashBrushes,
   getCoreDelta
 } from './buildings3d.js';
-import { setTextureMaxAnisotropy, getGrassTexture, getWaterRippleTexture } from './textures3d.js';
+import { setTextureMaxAnisotropy, getGrassTexture, getWaterRippleTexture, sharedSnowUniform, applyWorldSurfaceShader } from './textures3d.js';
 import { initModels3D, getModelsDebugInfo, hasCarGlb, hasEnvGlb, cloneEnvGlb, setGlbNightEmissive } from './models3d.js';
 import {
   createDetailedCarMesh,
@@ -3354,7 +3354,7 @@ function rebuildStaticEnvironment() {
   for (const [px, pz] of [[-3.0, -1.1], [3.0, -1.1], [-3.0, 1.1], [3.0, 1.1]]) {
     addBox(worldStaticGroup, 0.16, 2.35, 0.16, '#475569', smX + px, 0.08, smZ + pz);
   }
-  addBox(worldStaticGroup, 6.4, 0.16, 2.6, '#78350f', smX, 2.38, smZ);
+  addBox(worldStaticGroup, 6.4, 0.16, 2.6, '#78350f', smX, 2.38, smZ, { snow: true });
   addBox(worldStaticGroup, 4.4, 0.42, 0.48, '#92400e', smX, 0.12, smZ - 0.1, { castShadow: false });
   addBox(worldStaticGroup, 0.34, 0.85, 0.34, '#1e293b', smX + 2.55, 0.12, smZ + 0.45, { castShadow: false });
   addBox(worldStaticGroup, 0.24, 0.08, 0.24, '#f97316', smX + 2.55, 0.98, smZ + 0.45, { castShadow: false });
@@ -3366,7 +3366,7 @@ function rebuildStaticEnvironment() {
   addGroundPlane(worldStaticGroup, 3.2, 2.4, '#334155', wcX, 0.094, wcZ);
   addGroundPlane(worldStaticGroup, 1.5, Math.max(1.2, wcZ - laneZ - 1.2), '#334155', wcX, 0.092, (wcZ + laneZ) * 0.5);
   addBox(worldStaticGroup, 1.9, 2.25, 1.7, '#f8fafc', wcX, 0.12, wcZ);
-  addBox(worldStaticGroup, 2.04, 0.22, 1.84, '#0284c7', wcX, 2.36, wcZ);
+  addBox(worldStaticGroup, 2.04, 0.22, 1.84, '#0284c7', wcX, 2.36, wcZ, { snow: true });
   addBox(worldStaticGroup, 0.85, 1.75, 0.1, '#0284c7', wcX, 0.14, wcZ - 0.85, { castShadow: false });
   addSignBoard(worldStaticGroup, 'WC', 1.2, 0.4, '#082f49', '#38bdf8', wcX, 2.75, wcZ - 0.88, Math.PI, { renderer });
 
@@ -7070,10 +7070,9 @@ export function initRenderer(canvasElement) {
   smokingZoneLight = new THREE.PointLight(0xfbbf24, 0, 18, 1.7);
   scene.add(yardHubLight, serviceBayLight, smokingZoneLight);
 
-  groundMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(640, 640),
-    new THREE.MeshLambertMaterial({ color: '#7cb84b', map: getGrassTexture() || null })
-  );
+  const groundMat = new THREE.MeshLambertMaterial({ color: '#7cb84b', map: getGrassTexture() || null });
+  applyWorldSurfaceShader(groundMat, { snowStrength: 0.98, isGround: true });
+  groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(640, 640), groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.receiveShadow = true;
   scene.add(groundMesh);
@@ -7755,6 +7754,17 @@ export function renderTerritoryFrame(realDtSec) {
       }
       posAttr.needsUpdate = true;
     }
+  }
+  // Progressive winter snow coverage: ground blankets quickly, buildings/roofs accumulate gradually, melts in spring
+  const dayInSeason = getDayWithinSeason(state.gameTime.day || 1);
+  const targetSnow = state.gameTime.seasonIndex === 3
+    ? clamp(0.38 + ((dayInSeason - 1) * 1440 + minuteFloat) / 1440 * 0.62, 0.38, 1.0)
+    : 0.0;
+  const curSnow = sharedSnowUniform.value;
+  if (Math.abs(targetSnow - curSnow) > 0.002) {
+    const step = simDt > 0 ? Math.min(1, simDt * (targetSnow > curSnow ? 0.14 : 0.22)) : 0.08;
+    sharedSnowUniform.value = curSnow + (targetSnow - curSnow) * step;
+    sceneDirty = true;
   }
 
   const nowMs = performance.now();

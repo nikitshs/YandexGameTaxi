@@ -14,7 +14,8 @@ import {
   getFacadeTextures,
   getRoofTexture,
   getAwningTexture,
-  getBuildingShadowMat
+  getBuildingShadowMat,
+  applyWorldSurfaceShader
 } from './textures3d.js';
 import { cloneBuildingGlb, cloneEnvGlb, cloneTubeManGlb } from './models3d.js';
 
@@ -200,6 +201,7 @@ export function getRoofMat(hex, style = 'metal') {
       color: hex,
       map: getRoofTexture(style) || null
     });
+    applyWorldSurfaceShader(mat, { snowStrength: 0.94 });
     mat.userData.shared = true;
     roofMatCache.set(key, mat);
   }
@@ -211,6 +213,7 @@ export function getAwningMat(hex = '#ef4444') {
     const mat = new THREE.MeshLambertMaterial({
       map: getAwningTexture(hex) || null
     });
+    applyWorldSurfaceShader(mat, { snowStrength: 0.85 });
     mat.userData.shared = true;
     awningMatCache.set(hex, mat);
   }
@@ -228,13 +231,14 @@ export function addBuildingShadow(parent, w, d, x, z, y = 0.088) {
 }
 
 export function getLambertMat(hex, opts = {}) {
-  const key = `${hex}_${opts.transparent ? opts.opacity : 1}`;
+  const key = `${hex}_${opts.transparent ? opts.opacity : 1}_${opts.snow ? 's' : 'n'}`;
   if (!matCache.has(key)) {
     const mat = new THREE.MeshLambertMaterial({
       color: hex,
       transparent: Boolean(opts.transparent),
       opacity: opts.opacity ?? 1
     });
+    if (opts.snow) applyWorldSurfaceShader(mat, { snowStrength: 0.92 });
     mat.userData.shared = true;
     matCache.set(key, mat);
   }
@@ -251,11 +255,11 @@ export function getBasicMat(hex) {
   return basicMatCache.get(key);
 }
 
-export function addBox(parent, w, h, d, hex, x, y, z, { castShadow = true, receiveShadow = true, ry = 0 } = {}) {
+export function addBox(parent, w, h, d, hex, x, y, z, { castShadow = true, receiveShadow = true, ry = 0, snow = false } = {}) {
   const sw = Math.max(0.001, Math.abs(w));
   const sh = Math.max(0.001, Math.abs(h));
   const sd = Math.max(0.001, Math.abs(d));
-  const mat = (!castShadow && sh <= 0.10 && sw >= 3.0 && sd >= 3.0) ? getGroundTexMat(hex) : getLambertMat(hex);
+  const mat = (!castShadow && sh <= 0.10 && sw >= 3.0 && sd >= 3.0) ? getGroundTexMat(hex) : getLambertMat(hex, { snow });
   const mesh = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, mat);
   mesh.scale.set(sw, sh, sd);
   mesh.position.set(x, y + h * 0.5, z);
@@ -281,19 +285,27 @@ function getGroundTexMat(hex) {
   if (groundTexMatCache.has(key)) return groundTexMatCache.get(key);
   let tex = null;
   let tint = 0xffffff;
+  let worldTileScale = 0.14;
+  let snowStrength = 0.45;
   if (ASPHALT_HEXES.has(low)) {
     tex = getAsphaltTexture();
-    // Keep neutral white tint so warm-graphite #4c5563 asphalt grain reads clearly day & night
     tint = low === '#263142' || low === '#2b3444' ? 0xd2dceb : 0xffffff;
+    worldTileScale = 0.16;
+    snowStrength = 0.44;
   } else if (YARD_HEXES.has(low)) {
     tex = getParkingYardTexture();
     tint = low === '#2c3645' ? 0xcfd9e8 : 0xffffff;
+    worldTileScale = 0.08;
+    snowStrength = 0.68;
   } else if (SIDEWALK_HEXES.has(low)) {
     tex = getSidewalkTexture();
     tint = 0xe8e4dc;
+    worldTileScale = 0.18;
+    snowStrength = 0.78;
   }
   if (!tex) return getLambertMat(hex);
   const mat = new THREE.MeshLambertMaterial({ color: tint, map: tex });
+  applyWorldSurfaceShader(mat, { worldTileScale, snowStrength });
   mat.userData.shared = true;
   groundTexMatCache.set(key, mat);
   return mat;

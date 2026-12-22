@@ -52,30 +52,77 @@ function cached(key, factory) {
 
 // --- ROADS, PAVERS & GROUND ---
 
+export const sharedSnowUniform = { value: 0 };
+
+// World-space XZ UV tiling (stops stretched/smeared road textures on any aspect ratio & InstancedMesh)
+// + progressive upward-facing winter snow accumulation across ground, roads, roofs & GLBs.
+export function applyWorldSurfaceShader(mat, { worldTileScale = 0, snowStrength = 0.85, isGround = false } = {}) {
+  if (!mat || mat.userData?.snowShaderApplied) return mat;
+  mat.userData = { ...(mat.userData || {}), snowShaderApplied: true };
+  const cacheKey = `ws_${worldTileScale.toFixed(3)}_${snowStrength.toFixed(2)}_${isGround ? 1 : 0}`;
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSnowAmount = sharedSnowUniform;
+    shader.uniforms.uSnowStrength = { value: snowStrength };
+    shader.uniforms.uWorldTileScale = { value: worldTileScale };
+    shader.uniforms.uIsSnowGround = { value: isGround ? 1.0 : 0.0 };
+    shader.vertexShader =
+      'varying vec2 vSnowWorldXZ;\nvarying vec3 vSnowWorldN;\n' +
+      shader.vertexShader
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vec4 sWp = vec4( transformed, 1.0 );
+          vec3 sWn = objectNormal;
+          #ifdef USE_INSTANCING
+            sWp = instanceMatrix * sWp;
+            sWn = mat3( instanceMatrix ) * sWn;
+          #endif
+          sWp = modelMatrix * sWp;
+          vSnowWorldXZ = sWp.xz;
+          vSnowWorldN = normalize( mat3( modelMatrix ) * sWn );`
+        );
+    shader.fragmentShader =
+      'uniform float uSnowAmount;\nuniform float uSnowStrength;\nuniform float uWorldTileScale;\nuniform float uIsSnowGround;\nvarying vec2 vSnowWorldXZ;\nvarying vec3 vSnowWorldN;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec2 sMapUv = uWorldTileScale > 0.0 ? (vSnowWorldXZ * uWorldTileScale) : vMapUv;
+          diffuseColor *= texture2D( map, sMapUv );
+        #endif
+        if ( uSnowAmount > 0.005 ) {
+          float sUp = smoothstep( 0.56, 0.88, vSnowWorldN.y );
+          float sNoise = 0.5 + 0.3 * sin( vSnowWorldXZ.x * 0.23 + vSnowWorldXZ.y * 0.17 )
+                       + 0.2 * cos( vSnowWorldXZ.x * 0.61 - vSnowWorldXZ.y * 0.47 );
+          float sEdge = smoothstep( 1.05 - uSnowAmount * 1.25, 1.18 - uSnowAmount * 0.85, sNoise );
+          float sMask = clamp( sUp * uSnowStrength * mix( sEdge, 1.0, uSnowAmount * 0.95 ) * uSnowAmount, 0.0, 0.96 );
+          vec3 sTint = uIsSnowGround > 0.5 ? vec3( 0.93, 0.96, 0.99 ) : vec3( 0.90, 0.94, 0.98 );
+          diffuseColor.rgb = mix( diffuseColor.rgb, sTint, sMask );
+        }`
+      );
+  };
+  mat.needsUpdate = true;
+  return mat;
+}
+
 export function getAsphaltTexture() {
   return cached('asphalt', () => {
     const cvs = makeCanvas(512, 512);
     if (!cvs) return null;
     const ctx = cvs.getContext('2d');
     const rnd = seededRand(101);
-    ctx.fillStyle = '#4c5563';
+    // Pure isotropic fine asphalt grain (zero directional tire tracks or curb stripes!)
+    ctx.fillStyle = '#4f5866';
     ctx.fillRect(0, 0, 512, 512);
-    // Subtle worn tire tracks & curb darkening
-    ctx.fillStyle = 'rgba(28,33,42,0.18)';
-    ctx.fillRect(68, 0, 108, 512);
-    ctx.fillRect(336, 0, 108, 512);
-    ctx.fillStyle = 'rgba(24,28,35,0.14)';
-    ctx.fillRect(0, 0, 26, 512);
-    ctx.fillRect(486, 0, 26, 512);
-    // Visible stylized gravel aggregate speckle
-    for (let i = 0; i < 14000; i += 1) {
-      const bright = rnd() > 0.45;
+    for (let i = 0; i < 16000; i += 1) {
+      const bright = rnd() > 0.46;
+      const sz = rnd() > 0.82 ? 2 : 1;
       ctx.fillStyle = bright
-        ? `rgba(185,194,208,${0.055 + rnd() * 0.08})`
-        : `rgba(26,31,38,${0.065 + rnd() * 0.09})`;
-      ctx.fillRect(rnd() * 512, rnd() * 512, 2 + (rnd() > 0.85 ? 2 : 0), 2 + (rnd() > 0.85 ? 1 : 0));
+        ? `rgba(176,186,202,${0.045 + rnd() * 0.065})`
+        : `rgba(28,33,40,${0.055 + rnd() * 0.075})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, sz, sz);
     }
-    return finalizeTex(cvs, { repeatX: 2, repeatY: 2 });
+    return finalizeTex(cvs, { repeatX: 1, repeatY: 1 });
   });
 }
 
@@ -85,22 +132,22 @@ export function getParkingYardTexture() {
     if (!cvs) return null;
     const ctx = cvs.getContext('2d');
     const rnd = seededRand(202);
-    ctx.fillStyle = '#56606e';
+    ctx.fillStyle = '#5a6372';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = 'rgba(30,36,46,0.28)';
+    ctx.strokeStyle = 'rgba(30,36,46,0.22)';
     ctx.lineWidth = 2;
     for (let i = 0; i <= 512; i += 128) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
     }
-    for (let i = 0; i < 10500; i += 1) {
+    for (let i = 0; i < 11000; i += 1) {
       const bright = rnd() > 0.48;
       ctx.fillStyle = bright
-        ? `rgba(205,212,222,${0.045 + rnd() * 0.06})`
-        : `rgba(34,40,48,${0.055 + rnd() * 0.07})`;
+        ? `rgba(205,212,222,${0.04 + rnd() * 0.055})`
+        : `rgba(34,40,48,${0.05 + rnd() * 0.06})`;
       ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
     }
-    return finalizeTex(cvs, { repeatX: 5, repeatY: 4 });
+    return finalizeTex(cvs, { repeatX: 1, repeatY: 1 });
   });
 }
 

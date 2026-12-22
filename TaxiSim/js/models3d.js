@@ -10,7 +10,8 @@ import {
   getCorrugatedTexture,
   getStuccoWallTexture,
   getGlbWindowTextures,
-  getAsphaltTexture
+  getAsphaltTexture,
+  applyWorldSurfaceShader
 } from './textures3d.js';
 
 const MANIFEST_URL = './assets/models/manifest.json';
@@ -152,6 +153,16 @@ function registerGlbMaterials(root, category = 'env') {
         m.roughness = 0.20;
         m.metalness = 0.28;
         m.needsUpdate = true;
+      }
+
+      if (category === 'buildings' || category === 'env') {
+        const noSnow = matName === 'win_glass' || matName === 'win_glow' || matName === 'glass_sky' || matName.startsWith('led') || matName === 'lamp_glow' || matName.startsWith('sig_') || matName === 'beacon' || matName.startsWith('ev_');
+        if (!noSnow) {
+          const sAmt = (matName === 'floor' || matName === 'wet_floor') ? 0.42 : 0.92;
+          applyWorldSurfaceShader(m, { snowStrength: sAmt });
+        }
+      } else if (category === 'cars' && matName !== 'glass' && matName !== 'win_glass' && matName !== 'tire' && matName !== 'rim' && matName !== 'hl' && matName !== 'tl' && !matName.startsWith('led')) {
+        applyWorldSurfaceShader(m, { snowStrength: 0.28 });
       }
 
       const boost = EMISSIVE_MAT_BOOST[matName];
