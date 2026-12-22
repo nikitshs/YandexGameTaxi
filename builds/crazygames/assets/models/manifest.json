@@ -1,4 +1,9 @@
 {
-  "cars": {},
-  "buildings": {}
+  "cars": {
+    "econ_crown_cab": { "path": "cars/econ_crown_cab.glb", "front": "+Z" },
+    "excl_aether_gtx": { "path": "cars/excl_aether_gtx.glb", "front": "+Z" }
+  },
+  "buildings": {
+    "car_showroom": { "path": "buildings/auto_showroom.glb", "width": 5.8, "depth": 4.4, "baseY": 0.12 }
+  }
 }

@@ -1,0 +1,90 @@
+# CROWN YELLOW CAB (econ_crown_cab) - Classic US stylized low-poly taxi sedan
+# Z-up meters, front facing -Y (becomes +Z in glTF/Y-up), grounded at Z=0
+# Ratios: length 3.06 : width 1.40 : height ~1.08 (~2.19 : 1.0 : 0.77)
+
+units("m")
+
+# Sculpted sedan side profile (hood -> cowl -> beltline -> distinct trunk)
+_sedan_prof = [
+  (-1.46, 0.20), (-1.50, 0.36), (-1.42, 0.56), (-0.74, 0.62),
+  (0.92, 0.62),  (1.44, 0.58),  (1.50, 0.36),  (1.46, 0.20)
+]
+_body_raw = extrude2d(_sedan_prof, z0=-0.68, z1=0.68)
+  | rot(90, 0, -90)
+  | bevel(outer_rim, 0.04, segs=1)
+
+# Clean wheel arch cutouts centered on axles (Y = +-0.96, Z = 0.24)
+_arch_cut = cyl(0.29, 0.32, segs=12, axis=x)
+body = _body_raw
+  | cut(_arch_cut, at=[(-0.66, -0.96, 0.24), (0.66, -0.96, 0.24), (-0.66, 0.96, 0.24), (0.66, 0.96, 0.24)])
+  | mat("taxi_yellow", color=(0.96, 0.72, 0.05), metallic=0.08, roughness=0.42)
+
+# Dark lower rocker cladding + front/rear bumpers
+bumper_f = box(1.42, 0.14, 0.15, at=(0, -1.49, 0), z0=0.19)
+  | bevel(outer_rim, 0.02, segs=1)
+  | mat("trim_dark", color=(0.13, 0.15, 0.19), metallic=0.10, roughness=0.62)
+bumper_r = box(1.42, 0.14, 0.15, at=(0, 1.49, 0), z0=0.19)
+  | bevel(outer_rim, 0.02, segs=1)
+  | mat("trim_dark", color=(0.13, 0.15, 0.19), metallic=0.10, roughness=0.62)
+
+# Recessed front grille + subtle chrome top bar (-Y front)
+front_grille = box(0.64, 0.08, 0.14, at=(0, -1.50, 0), z0=0.35)
+  | mat("grille_black", color=(0.07, 0.09, 0.12), metallic=0.12, roughness=0.52)
+grille_chrome = box(0.68, 0.09, 0.035, at=(0, -1.50, 0), z0=0.47)
+  | mat("chrome_trim", color=(0.82, 0.85, 0.88), metallic=0.35, roughness=0.28)
+
+# Warm headlights (-Y) & red taillights (+Y)
+head_l = box(0.26, 0.07, 0.13, at=(-0.48, -1.49, 0), z0=0.38)
+  | mat("headlight_warm", color=(1.0, 0.94, 0.62), metallic=0.05, roughness=0.22)
+head_r = box(0.26, 0.07, 0.13, at=(0.48, -1.49, 0), z0=0.38)
+  | mat("headlight_warm", color=(1.0, 0.94, 0.62), metallic=0.05, roughness=0.22)
+
+tail_l = box(0.28, 0.07, 0.12, at=(-0.46, 1.49, 0), z0=0.40)
+  | mat("tail_red", color=(0.94, 0.22, 0.22), metallic=0.05, roughness=0.26)
+tail_r = box(0.28, 0.07, 0.12, at=(0.46, 1.49, 0), z0=0.40)
+  | mat("tail_red", color=(0.94, 0.22, 0.22), metallic=0.05, roughness=0.26)
+
+# Blank license plates front & rear (no garbled text)
+plate_f = box(0.32, 0.03, 0.10, at=(0, -1.55, 0), z0=0.22)
+  | mat("plate_white", color=(0.92, 0.94, 0.96), metallic=0.05, roughness=0.65)
+plate_r = box(0.32, 0.03, 0.10, at=(0, 1.55, 0), z0=0.25)
+  | mat("plate_white", color=(0.92, 0.94, 0.96), metallic=0.05, roughness=0.65)
+
+# Tapered dark metallic-slate glass cabin (height 0.34m <= 33% of 1.08m total)
+_cab_prof = [
+  (-0.68, 0.60), (-0.36, 0.96), (0.50, 0.96), (0.86, 0.60)
+]
+cabin_glass = extrude2d(_cab_prof, z0=-0.56, z1=0.56)
+  | rot(90, 0, -90)
+  | bevel(outer_rim, 0.025, segs=1)
+  | mat("glass_slate", color=(0.11, 0.17, 0.25), metallic=0.20, roughness=0.30)
+
+# Yellow roof cap + blank amber taxi beacon pad (physically seated on roof)
+roof_cap = box(1.06, 0.78, 0.06, at=(0, -0.05, 0), z0=0.94)
+  | bevel(outer_rim, 0.02, segs=1)
+  | mat("taxi_yellow", color=(0.96, 0.72, 0.05), metallic=0.08, roughness=0.42)
+sign_base = box(0.46, 0.22, 0.035, at=(0, -0.05, 0), z0=0.99)
+  | mat("trim_dark", color=(0.13, 0.15, 0.19), metallic=0.10, roughness=0.62)
+taxi_sign = box(0.42, 0.18, 0.11, at=(0, -0.05, 0), z0=1.02)
+  | bevel(top_rim, 0.02, segs=1)
+  | mat("beacon_amber", color=(1.0, 0.86, 0.22), metallic=0.05, roughness=0.32)
+
+# Clean geometric checker belt squares along left & right doors (NO garbled text)
+checks_l = [box(0.03, 0.14, 0.08, at=(-0.695, -0.50 + i * 0.28, 0), z0=0.40) for i in range(4)]
+  | mat("trim_dark", color=(0.13, 0.15, 0.19), metallic=0.10, roughness=0.62)
+checks_r = [box(0.03, 0.14, 0.08, at=(0.695, -0.50 + i * 0.28, 0), z0=0.40) for i in range(4)]
+  | mat("trim_dark", color=(0.13, 0.15, 0.19), metallic=0.10, roughness=0.62)
+
+# Side mirrors attached to A-pillars / upper doors
+mirror_l = box(0.18, 0.12, 0.09, at=(-0.71, -0.44, 0), z0=0.57)
+  | mat("taxi_yellow", color=(0.96, 0.72, 0.05), metallic=0.08, roughness=0.42)
+mirror_r = box(0.18, 0.12, 0.09, at=(0.71, -0.44, 0), z0=0.57)
+  | mat("taxi_yellow", color=(0.96, 0.72, 0.05), metallic=0.08, roughness=0.42)
+
+# 4 separate grounded wheels centered on their axle origins (radius 0.24m)
+def make_wheel(wx, wy) = (cyl(0.24, 0.185, segs=12, axis=x, at=(wx, wy, 0.24)) | mat("tire_rubber", color=(0.10, 0.11, 0.14), metallic=0.05, roughness=0.90)) | add((cyl(0.14, 0.20, segs=8, axis=x, at=(wx, wy, 0.24)) | add(box(0.215, 0.04, 0.24, at=(wx, wy, 0.24))) | add(box(0.215, 0.24, 0.04, at=(wx, wy, 0.24))) | add(cyl(0.05, 0.225, segs=8, axis=x, at=(wx, wy, 0.24)))) | mat("rim_alloy", color=(0.78, 0.81, 0.85), metallic=0.30, roughness=0.32)) | pivot("center")
+
+Wheel_FL = make_wheel(-0.66, -0.96)
+Wheel_FR = make_wheel( 0.66, -0.96)
+Wheel_RL = make_wheel(-0.66,  0.96)
+Wheel_RR = make_wheel( 0.66,  0.96)

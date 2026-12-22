@@ -1,0 +1,92 @@
+# AETHER GT-X (excl_aether_gtx) - Stylized low-poly toy-diorama EV hyper-coupe
+# Z-up meters, front facing -Y (becomes +Z in glTF/Y-up), grounded at Z=0
+# Ratios: length 3.92 : width 1.62 : height ~1.04 (~2.42 : 1.0 : 0.64)
+
+units("m")
+
+# Sculpted wedge lower body profile extruded along X (-0.78 .. +0.78)
+# Note: rot(90, 0, -90) maps profile +X -> -Y (front), -X -> +Y (rear)
+_body_prof = [
+  (-1.90, 0.22), (-1.94, 0.50), (-1.62, 0.62), (-0.65, 0.62),
+  (1.10, 0.58),  (1.48, 0.56),  (1.80, 0.44),  (1.94, 0.30),  (1.90, 0.16),
+  (-1.58, 0.16)
+]
+_body_raw = extrude2d(_body_prof, z0=-0.78, z1=0.78)
+  | rot(90, 0, -90)
+  | bevel(outer_rim, 0.02, segs=1)
+
+# Carve clean rounded wheel arch cutouts so 4 wheels never clip body flanks
+_arch_cut = cyl(0.31, 0.36, segs=12, axis=x)
+body = _body_raw
+  | cut(_arch_cut, at=[(-0.74, -1.24, 0.255), (0.74, -1.24, 0.255), (-0.74, 1.24, 0.255), (0.74, 1.24, 0.255)])
+  | mat("hyper_purple", color=(0.36, 0.14, 0.68), metallic=0.22, roughness=0.30)
+
+# Sculpted lower carbon skirts + front splitter + rear diffuser
+splitter = box(1.64, 0.36, 0.07, at=(0, -1.86, 0), z0=0.12)
+  | bevel(outer_rim, 0.02, segs=1)
+  | mat("carbon_dark", color=(0.11, 0.13, 0.17), metallic=0.18, roughness=0.42)
+
+skirt_l = box(0.10, 1.84, 0.09, at=(-0.80, 0.0, 0), z0=0.13)
+  | mat("carbon_dark", color=(0.11, 0.13, 0.17), metallic=0.18, roughness=0.42)
+skirt_r = box(0.10, 1.84, 0.09, at=(0.80, 0.0, 0), z0=0.13)
+  | mat("carbon_dark", color=(0.11, 0.13, 0.17), metallic=0.18, roughness=0.42)
+
+accent_l = box(0.05, 1.48, 0.05, at=(-0.82, 0.0, 0), z0=0.26)
+  | mat("neon_magenta", color=(0.93, 0.28, 0.60), metallic=0.1, roughness=0.25)
+accent_r = box(0.05, 1.48, 0.05, at=(0.82, 0.0, 0), z0=0.26)
+  | mat("neon_magenta", color=(0.93, 0.28, 0.60), metallic=0.1, roughness=0.25)
+
+diffuser = box(1.54, 0.24, 0.16, at=(0, 1.88, 0), z0=0.16)
+  | mat("carbon_dark", color=(0.11, 0.13, 0.17), metallic=0.18, roughness=0.42)
+
+# Recessed front grille intake + full-width cyan EV LED lightbar (-Y front)
+front_grille = box(1.06, 0.14, 0.12, at=(0, -1.89, 0), z0=0.17)
+  | mat("grille_black", color=(0.06, 0.08, 0.11), metallic=0.1, roughness=0.55)
+front_led = box(1.42, 0.09, 0.055, at=(0, -1.89, 0), z0=0.29)
+  | mat("ev_cyan", color=(0.28, 0.90, 0.98), metallic=0.05, roughness=0.20)
+
+# Rear full-width taillight bar (+Y rear)
+rear_led = box(1.44, 0.10, 0.07, at=(0, 1.90, 0), z0=0.44)
+  | mat("tail_red", color=(0.95, 0.22, 0.26), metallic=0.05, roughness=0.22)
+
+# Tapered dark metallic-slate cockpit glass (height ~0.34m <= 33% of total ~1.04m)
+# +X -> -Y (front sloped windshield), -X -> +Y (rear fastback glass)
+_cab_prof = [
+  (-1.12, 0.58), (-0.42, 0.94), (0.36, 0.94), (0.86, 0.52)
+]
+cabin_glass = extrude2d(_cab_prof, z0=-0.62, z1=0.62)
+  | rot(90, 0, -90)
+  | bevel(outer_rim, 0.025, segs=1)
+  | mat("glass_slate", color=(0.11, 0.17, 0.25), metallic=0.20, roughness=0.28)
+
+# Sleek panoramic roof cap + compact amber aero dorsal fin seated squarely on roof
+roof_cap = box(1.08, 0.72, 0.055, at=(0, 0.03, 0), z0=0.92)
+  | bevel(outer_rim, 0.02, segs=1)
+  | mat("roof_obsidian", color=(0.08, 0.10, 0.15), metallic=0.22, roughness=0.26)
+roof_fin = box(0.06, 0.70, 0.09, at=(0, 0.03, 0), z0=0.95)
+  | mat("gold_accent", color=(0.98, 0.75, 0.14), metallic=0.25, roughness=0.28)
+
+# Side aero mirrors anchored cleanly to lower A-pillars & fenders
+mirror_l = box(0.22, 0.14, 0.08, at=(-0.78, -0.58, 0), z0=0.51)
+  | mat("hyper_purple", color=(0.36, 0.14, 0.68), metallic=0.22, roughness=0.30)
+mirror_r = box(0.22, 0.14, 0.08, at=(0.78, -0.58, 0), z0=0.51)
+  | mat("hyper_purple", color=(0.36, 0.14, 0.68), metallic=0.22, roughness=0.30)
+
+# Rear twin-pylon GT wing physically anchored to the muscular rear deck (z=0.62)
+pylon_l = box(0.08, 0.20, 0.34, at=(-0.54, 1.56, 0), z0=0.56)
+  | mat("carbon_dark", color=(0.11, 0.13, 0.17), metallic=0.18, roughness=0.42)
+pylon_r = box(0.08, 0.20, 0.34, at=(0.54, 1.56, 0), z0=0.56)
+  | mat("carbon_dark", color=(0.11, 0.13, 0.17), metallic=0.18, roughness=0.42)
+wing_blade = box(1.76, 0.30, 0.055, at=(0, 1.62, 0), z0=0.86)
+  | bevel(outer_rim, 0.015, segs=1)
+  | mat("carbon_dark", color=(0.11, 0.13, 0.17), metallic=0.18, roughness=0.42)
+wing_accent = box(1.66, 0.14, 0.04, at=(0, 1.68, 0), z0=0.90)
+  | mat("neon_magenta", color=(0.93, 0.28, 0.60), metallic=0.15, roughness=0.25)
+
+# 4 separate grounded wheels centered at their exact axle origins (radius 0.255m, center Z=0.255)
+def make_wheel(wx, wy) = (cyl(0.255, 0.21, segs=12, axis=x, at=(wx, wy, 0.255)) | mat("tire_rubber", color=(0.10, 0.11, 0.14), metallic=0.05, roughness=0.90)) | add((cyl(0.165, 0.225, segs=10, axis=x, at=(wx, wy, 0.255)) | add(box(0.24, 0.045, 0.29, at=(wx, wy, 0.255))) | add(box(0.24, 0.29, 0.045, at=(wx, wy, 0.255))) | add(cyl(0.055, 0.25, segs=8, axis=x, at=(wx, wy, 0.255)))) | mat("rim_gold", color=(0.94, 0.72, 0.18), metallic=0.35, roughness=0.28)) | pivot("center")
+
+Wheel_FL = make_wheel(-0.74, -1.24)
+Wheel_FR = make_wheel( 0.74, -1.24)
+Wheel_RL = make_wheel(-0.74,  1.24)
+Wheel_RR = make_wheel( 0.74,  1.24)

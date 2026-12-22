@@ -9,7 +9,7 @@ import { GLTFLoader } from './vendor/GLTFLoader.js';
 
 const MANIFEST_URL = './assets/models/manifest.json';
 const MODELS_BASE_URL = './assets/models/';
-const WHEEL_NODE_RE = /^wheel[_-]?(fl|fr|rl|rr|ml|mr)/i;
+const WHEEL_NODE_RE = /^wheel[_-]?(fl|fr|rl|rr|ml|mr)$/i;
 
 const gltfLoader = new GLTFLoader();
 const carCache = new Map();      // modelKey -> { template, cfg, stats }
