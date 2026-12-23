@@ -379,12 +379,19 @@ export function cloneBuildingGlb(zoneId, { width = 5.8, depth = 4.4, baseY = 0.1
     preserveWorldOrigin
   });
   const brushes = [];
+  const wallBounds = new THREE.Box3();
+  const WALL_MAT_RE = /^(wall|wall2|parapet|metal_wall|bay_door|shutter|roof|pillar|trim|trim_band)$/;
   model.traverse((obj) => {
     if (BRUSH_NODE_RE.test(obj.name || '')) brushes.push(obj);
+    if (!obj.isMesh || !obj.geometry) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const isWall = mats.some((m) => WALL_MAT_RE.test(String(m?.name || '').toLowerCase()));
+    if (isWall) wallBounds.expandByObject(obj);
   });
   root.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(root);
-  return { root, brushes, bounds, stats: rec.stats };
+  const finalWallBounds = wallBounds.isEmpty() ? bounds : wallBounds;
+  return { root, brushes, bounds, wallBounds: finalWallBounds, stats: rec.stats };
 }
 
 export function cloneEnvGlb(name, { scale = 1, rotY = 0, baseY = 0, castShadow = true } = {}) {

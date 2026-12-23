@@ -377,10 +377,10 @@ export function restockAllSuppliesInstant(groupFilter = null) {
   const state = getState();
   const { totalCost, missingCount } = previewRestockAllCost(groupFilter);
   if (missingCount === 0) {
-    return { ok: false, reason: 'Supplies are already at full capacity!' };
+    return { ok: false, reason: L('Запасы уже заполнены на 100%!', 'Supplies are already at full capacity!') };
   }
   if (state.money < totalCost) {
-    return { ok: false, reason: `Need $${formatNumber(totalCost)} to restock` };
+    return { ok: false, reason: L(`Нужно $${formatNumber(totalCost)} для пополнения`, `Need $${formatNumber(totalCost)} to restock`) };
   }
   if (totalCost > 0) adjustMoney(-totalCost, 'consumables', { reason: 'instant_restock_all', groupFilter });
   for (const res of Object.values(CONFIG.WAREHOUSE.RESOURCES)) {
@@ -391,8 +391,8 @@ export function restockAllSuppliesInstant(groupFilter = null) {
   state.lifetimeStats.supplyOrdersPlaced = (state.lifetimeStats.supplyOrdersPlaced || 0) + 1;
   playSfx('cash');
   pushFloatingFeedback({
-    text: `Restocked! −$${formatNumber(totalCost)}`,
-    subtext: 'All bays topped up to 100%',
+    text: L(`Пополнено! −$${formatNumber(totalCost)}`, `Restocked! −$${formatNumber(totalCost)}`),
+    subtext: L('Все резервуары заполнены на 100%', 'All bays topped up to 100%'),
     color: '#4ade80'
   });
   emitEvent('warehouse_changed', state.warehouse);

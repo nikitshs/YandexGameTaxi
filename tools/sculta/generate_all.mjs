@@ -12,8 +12,12 @@ const OUT_ROOT = path.join(ROOT, 'builds', 'playgama', 'assets', 'models');
 const CARS_DIR = path.join(OUT_ROOT, 'cars');
 const BLD_DIR = path.join(OUT_ROOT, 'buildings');
 const ENV_DIR = path.join(OUT_ROOT, 'env');
+const ONLY_FILTER = (() => {
+  const arg = process.argv.find((a) => a.startsWith('--only='));
+  return arg ? new Set(arg.slice(7).split(',').map((s) => s.trim()).filter(Boolean)) : null;
+})();
 for (const d of [CARS_DIR, BLD_DIR, ENV_DIR]) {
-  fs.rmSync(d, { recursive: true, force: true });
+  if (!ONLY_FILTER) fs.rmSync(d, { recursive: true, force: true });
   fs.mkdirSync(d, { recursive: true });
 }
 
@@ -592,7 +596,51 @@ crane_j = box(2.55, 0.20, 0.20, at=(0.65, 1.05, 0), z0=3.68) | mat("amber", colo
   city_midrise: buildingBlockScript(8.4, 6.4, 8.8, '#64748b', '#1e293b', '#38bdf8', { windowsFront: true, hvac: true, skylight: true, signBand: false }),
   city_tower: buildingBlockScript(8.2, 7.6, 15.5, '#1e293b', '#0f172a', '#22d3ee', { windowsFront: true, hvac: true, signBand: false }),
   // 3D Events
-  event_cash_van: `units("m")\nbody = box(1.78, 3.92, 1.50, z0=0.28) | bevel(outer_rim, 0.06, segs=1) | mat("van_navy", color=(0.11,0.22,0.48), metallic=0.14, roughness=0.42)\nstripe = box(1.83, 3.95, 0.24, z0=0.80) | mat("gold", color=(0.98,0.75,0.14), metallic=0.24, roughness=0.28)\nwind = box(1.52, 0.14, 0.54, at=(0, -1.94, 0), z0=1.08) | mat("win_glass", color=(0.14,0.24,0.34), metallic=0.18, roughness=0.28)\ngrille = box(1.16, 0.12, 0.36, at=(0, -1.96, 0), z0=0.44) | mat("chrome", color=(0.76,0.80,0.86), metallic=0.30, roughness=0.34)\nhead_l = box(0.28, 0.08, 0.18, at=(-0.62, -1.96, 0), z0=0.52) | mat("hl", color=(1.0,0.94,0.65), metallic=0.05, roughness=0.22)\nhead_r = box(0.28, 0.08, 0.18, at=(0.62, -1.96, 0), z0=0.52) | mat("hl", color=(1.0,0.94,0.65), metallic=0.05, roughness=0.22)\nroof_gold = box(1.22, 2.24, 0.14, at=(0, 0.30, 0), z0=1.74) | mat("gold", color=(0.98,0.76,0.14), metallic=0.24, roughness=0.28)\nbeacon = box(0.56, 0.24, 0.18, at=(0, -1.15, 0), z0=1.76) | mat("beacon", color=(0.22,0.74,0.97), metallic=0.06, roughness=0.22)\nw = [cyl(0.29, 0.24, segs=10, axis=x, at=(-0.86 + (i % 2) * 1.72, -1.18 + (i // 2) * 2.36, 0.29)) for i in range(4)] | mat("tire", color=(0.11,0.12,0.15), metallic=0.05, roughness=0.90)`,
+  event_cash_van: `units("m")
+chassis = box(1.74, 4.55, 0.28, at=(0, 0.10, 0), z0=0.30) | mat("dark", color=(0.14,0.16,0.20), metallic=0.18, roughness=0.68)
+bumper_f = box(2.08, 0.34, 0.32, at=(0, -2.32, 0), z0=0.34) | bevel(outer_rim, 0.03, segs=1) | mat("dark", color=(0.12,0.14,0.17), metallic=0.28, roughness=0.52)
+bumper_r = box(2.10, 0.26, 0.22, at=(0, 2.48, 0), z0=0.34) | mat("chrome", color=(0.68,0.72,0.78), metallic=0.40, roughness=0.34)
+step_l = box(0.24, 0.78, 0.32, at=(-0.98, -0.58, 0), z0=0.36) | mat("chrome", color=(0.72,0.76,0.82), metallic=0.42, roughness=0.30)
+step_r = box(0.24, 0.78, 0.32, at=(0.98, -0.58, 0), z0=0.36) | mat("chrome", color=(0.72,0.76,0.82), metallic=0.42, roughness=0.30)
+hood = box(1.36, 1.18, 0.76, at=(0, -1.60, 0), z0=0.56) | bevel(top_rim, 0.10, segs=1) | mat("armor_white", color=(0.82,0.84,0.87), metallic=0.12, roughness=0.44)
+fender_l = box(0.38, 1.24, 0.56, at=(-0.85, -1.58, 0), z0=0.50) | bevel(top_rim, 0.08, segs=1) | mat("armor_green", color=(0.35,0.64,0.10), metallic=0.14, roughness=0.40)
+fender_r = box(0.38, 1.24, 0.56, at=(0.85, -1.58, 0), z0=0.50) | bevel(top_rim, 0.08, segs=1) | mat("armor_green", color=(0.35,0.64,0.10), metallic=0.14, roughness=0.40)
+grille_frame = box(1.06, 0.12, 0.62, at=(0, -2.18, 0), z0=0.64) | mat("dark", color=(0.11,0.13,0.16), metallic=0.25, roughness=0.50)
+grille_slats = [box(0.06, 0.06, 0.52, at=(-0.36 + i * 0.144, -2.23, 0), z0=0.69) for i in range(6)] | mat("chrome", color=(0.76,0.80,0.86), metallic=0.45, roughness=0.28)
+head_l = box(0.28, 0.10, 0.20, at=(-0.80, -2.20, 0), z0=0.72) | mat("hl", color=(1.0,0.94,0.68), metallic=0.05, roughness=0.20)
+head_r = box(0.28, 0.10, 0.20, at=(0.80, -2.20, 0), z0=0.72) | mat("hl", color=(1.0,0.94,0.68), metallic=0.05, roughness=0.20)
+pole_l = cyl(0.025, 0.78, segs=6, at=(-1.00, -2.22, 0.66)) | mat("dark", color=(0.10,0.12,0.15), metallic=0.20, roughness=0.50)
+pole_r = cyl(0.025, 0.78, segs=6, at=(1.00, -2.22, 0.66)) | mat("dark", color=(0.10,0.12,0.15), metallic=0.20, roughness=0.50)
+cab = box(1.94, 1.06, 1.56, at=(0, -0.58, 0), z0=0.56) | bevel(top_rim, 0.05, segs=1) | mat("armor_white", color=(0.84,0.86,0.89), metallic=0.12, roughness=0.42)
+cab_visor = box(2.04, 1.24, 0.18, at=(0, -0.66, 0), z0=2.04) | bevel(outer_rim, 0.03, segs=1) | mat("armor_dark", color=(0.10,0.22,0.13), metallic=0.16, roughness=0.48)
+wind_l = box(0.70, 0.10, 0.44, at=(-0.44, -1.10, 0), z0=1.42) | mat("win_glass", color=(0.09,0.14,0.20), metallic=0.25, roughness=0.22)
+wind_r = box(0.70, 0.10, 0.44, at=(0.44, -1.10, 0), z0=1.42) | mat("win_glass", color=(0.09,0.14,0.20), metallic=0.25, roughness=0.22)
+side_win_l = box(0.08, 0.64, 0.46, at=(-0.97, -0.62, 0), z0=1.42) | mat("win_glass", color=(0.09,0.14,0.20), metallic=0.25, roughness=0.22)
+side_win_r = box(0.08, 0.64, 0.46, at=(0.97, -0.62, 0), z0=1.42) | mat("win_glass", color=(0.09,0.14,0.20), metallic=0.25, roughness=0.22)
+mirror_arm_l = box(0.24, 0.05, 0.05, at=(-1.08, -1.00, 0), z0=1.62) | mat("dark", color=(0.12,0.14,0.17), metallic=0.35, roughness=0.36)
+mirror_arm_r = box(0.24, 0.05, 0.05, at=(1.08, -1.00, 0), z0=1.62) | mat("dark", color=(0.12,0.14,0.17), metallic=0.35, roughness=0.36)
+mirror_l = cyl(0.11, 0.06, segs=8, axis=y, at=(-1.20, -1.02, 1.62)) | mat("chrome", color=(0.82,0.86,0.90), metallic=0.55, roughness=0.20)
+mirror_r = cyl(0.11, 0.06, segs=8, axis=y, at=(1.20, -1.02, 1.62)) | mat("chrome", color=(0.82,0.86,0.90), metallic=0.55, roughness=0.20)
+vault = box(2.08, 2.52, 1.84, at=(0, 1.18, 0), z0=0.56) | bevel(outer_rim, 0.05, segs=1) | mat("armor_white", color=(0.83,0.85,0.88), metallic=0.14, roughness=0.42)
+vault_cap = box(2.14, 2.60, 0.24, at=(0, 1.18, 0), z0=2.34) | bevel(top_rim, 0.04, segs=1) | mat("armor_dark", color=(0.10,0.22,0.13), metallic=0.16, roughness=0.48)
+vault_band = box(2.12, 2.54, 0.56, at=(0, 1.18, 0), z0=0.68) | mat("armor_green", color=(0.35,0.64,0.10), metallic=0.14, roughness=0.40)
+vault_stripe = box(2.13, 2.54, 0.12, at=(0, 1.18, 0), z0=1.24) | mat("gold", color=(0.98,0.76,0.16), metallic=0.28, roughness=0.28)
+vault_win_fl = box(0.08, 0.42, 0.34, at=(-1.03, 0.56, 0), z0=1.74) | mat("win_glass", color=(0.09,0.14,0.20), metallic=0.25, roughness=0.22)
+vault_win_fr = box(0.08, 0.42, 0.34, at=(1.03, 0.56, 0), z0=1.74) | mat("win_glass", color=(0.09,0.14,0.20), metallic=0.25, roughness=0.22)
+vault_slit_l = box(0.08, 0.16, 0.38, at=(-1.03, 1.62, 0), z0=1.72) | mat("dark", color=(0.11,0.13,0.16), metallic=0.22, roughness=0.50)
+vault_slit_r = box(0.08, 0.16, 0.38, at=(1.03, 1.62, 0), z0=1.72) | mat("dark", color=(0.11,0.13,0.16), metallic=0.22, roughness=0.50)
+rear_doors = box(1.76, 0.10, 1.56, at=(0, 2.42, 0), z0=0.68) | mat("armor_white", color=(0.76,0.79,0.83), metallic=0.18, roughness=0.44)
+rear_lock = box(0.10, 0.12, 1.48, at=(0, 2.45, 0), z0=0.72) | mat("chrome", color=(0.74,0.78,0.84), metallic=0.45, roughness=0.28)
+tail_l = box(0.28, 0.08, 0.22, at=(-0.78, 2.46, 0), z0=0.76) | mat("tl", color=(0.94,0.26,0.26), metallic=0.05, roughness=0.22)
+tail_r = box(0.28, 0.08, 0.22, at=(0.78, 2.46, 0), z0=0.76) | mat("tl", color=(0.94,0.26,0.26), metallic=0.05, roughness=0.22)
+beacon_base = box(0.92, 0.26, 0.10, at=(0, -0.45, 0), z0=2.22) | mat("dark", color=(0.12,0.14,0.18), metallic=0.25, roughness=0.45)
+beacon_l = box(0.38, 0.22, 0.18, at=(-0.26, -0.45, 0), z0=2.30) | mat("beacon", color=(0.98,0.76,0.14), metallic=0.06, roughness=0.20)
+beacon_r = box(0.38, 0.22, 0.18, at=(0.26, -0.45, 0), z0=2.30) | mat("ev_blue", color=(0.22,0.74,0.97), metallic=0.06, roughness=0.20)
+def aw(wx, wy, wz) = (cyl(0.42, 0.30, segs=12, axis=x, at=(wx, wy, wz)) | mat("tire", color=(0.10,0.11,0.14), metallic=0.05, roughness=0.90)) | add(cyl(0.25, 0.33, segs=10, axis=x, at=(wx, wy, wz)) | mat("chrome", color=(0.82,0.86,0.90), metallic=0.52, roughness=0.24)) | pivot("center")
+Wheel_FL = aw(-0.92, -1.56, 0.42)
+Wheel_FR = aw(0.92, -1.56, 0.42)
+Wheel_RL = aw(-0.92, 1.38, 0.42)
+Wheel_RR = aw(0.92, 1.38, 0.42)`,
   event_sky_blimp: `units("m")\nenv = sphere(1.45, segs=14, rings=10) | scale(0.95, 2.35, 0.90) | move(0, 0, 1.50) | mat("gold", color=(0.98,0.76,0.14), metallic=0.22, roughness=0.30)\nband = cyl(1.36, 0.58, segs=14, axis=y, at=(0, 0, 1.50)) | mat("amber_dark", color=(0.16,0.20,0.28), metallic=0.14, roughness=0.45)\nfin_t = box(0.12, 1.05, 0.72, at=(0, 2.55, 0), z0=1.80) | mat("amber", color=(0.98,0.52,0.10), metallic=0.12, roughness=0.42)\nfin_l = box(0.82, 0.95, 0.10, at=(-1.05, 2.55, 0), z0=1.45) | mat("amber", color=(0.98,0.52,0.10), metallic=0.12, roughness=0.42)\nfin_r = box(0.82, 0.95, 0.10, at=(1.05, 2.55, 0), z0=1.45) | mat("amber", color=(0.98,0.52,0.10), metallic=0.12, roughness=0.42)\ngondola = box(0.62, 1.35, 0.42, at=(0, -0.1, 0), z0=0.0) | mat("dark", color=(0.14,0.18,0.26), metallic=0.14, roughness=0.45)`,
   // Detailed cheerful Inflatable Air Dancer variants (hierarchical animation nodes!)
   tube_man_a: `units("m")
@@ -660,34 +708,42 @@ const SLOT_BUILDINGS = {
 
 (async () => {
   const t0 = performance.now();
-  const manifest = { cars: {}, buildings: {}, env: {} };
+  const manifestPath = path.join(OUT_ROOT, 'manifest.json');
+  const manifest = ONLY_FILTER && fs.existsSync(manifestPath)
+    ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    : { cars: {}, buildings: {}, env: {} };
 
   // 1. All 22 wheeled cars
   for (const cfg of CAR_DEFS) {
+    if (ONLY_FILTER && !ONLY_FILTER.has(cfg.key)) continue;
     const out = path.join(CARS_DIR, `${cfg.key}.glb`);
     await buildGlb(out, carScript(cfg), cfg.key, 'cars');
     manifest.cars[cfg.key] = { path: `cars/${cfg.key}.glb`, front: '+Z' };
   }
   // 2. Helicopters
   for (const [k, isVip] of [['heli_skybell', false], ['heli_aerojet', true]]) {
+    if (ONLY_FILTER && !ONLY_FILTER.has(k)) continue;
     const out = path.join(CARS_DIR, `${k}.glb`);
     await buildGlb(out, heliScript(isVip), k, 'heli');
     manifest.cars[k] = { path: `cars/${k}.glb`, front: '+Z', isHeli: true };
   }
   // 3. Core tiered buildings (4 x 3 tiers)
-  for (const tier of [1, 2, 3]) {
-    await buildGlb(path.join(BLD_DIR, `parking_canopy_t${tier}.glb`), coreTerminalScript(tier), `parking_canopy_t${tier}`, 'core');
-    await buildGlb(path.join(BLD_DIR, `fuel_station_t${tier}.glb`), coreFuelScript(tier), `fuel_station_t${tier}`, 'core');
-    await buildGlb(path.join(BLD_DIR, `car_wash_t${tier}.glb`), coreWashScript(tier), `car_wash_t${tier}`, 'core');
-    await buildGlb(path.join(BLD_DIR, `workshop_t${tier}.glb`), coreWorkshopScript(tier), `workshop_t${tier}`, 'core');
+  if (!ONLY_FILTER) {
+    for (const tier of [1, 2, 3]) {
+      await buildGlb(path.join(BLD_DIR, `parking_canopy_t${tier}.glb`), coreTerminalScript(tier), `parking_canopy_t${tier}`, 'core');
+      await buildGlb(path.join(BLD_DIR, `fuel_station_t${tier}.glb`), coreFuelScript(tier), `fuel_station_t${tier}`, 'core');
+      await buildGlb(path.join(BLD_DIR, `car_wash_t${tier}.glb`), coreWashScript(tier), `car_wash_t${tier}`, 'core');
+      await buildGlb(path.join(BLD_DIR, `workshop_t${tier}.glb`), coreWorkshopScript(tier), `workshop_t${tier}`, 'core');
+    }
+    manifest.buildings.parking_canopy = { tiers: ['buildings/parking_canopy_t1.glb', 'buildings/parking_canopy_t2.glb', 'buildings/parking_canopy_t3.glb'] };
+    manifest.buildings.fuel_station = { tiers: ['buildings/fuel_station_t1.glb', 'buildings/fuel_station_t2.glb', 'buildings/fuel_station_t3.glb'] };
+    manifest.buildings.car_wash = { tiers: ['buildings/car_wash_t1.glb', 'buildings/car_wash_t2.glb', 'buildings/car_wash_t3.glb'] };
+    manifest.buildings.workshop = { tiers: ['buildings/workshop_t1.glb', 'buildings/workshop_t2.glb', 'buildings/workshop_t3.glb'] };
   }
-  manifest.buildings.parking_canopy = { tiers: ['buildings/parking_canopy_t1.glb', 'buildings/parking_canopy_t2.glb', 'buildings/parking_canopy_t3.glb'] };
-  manifest.buildings.fuel_station = { tiers: ['buildings/fuel_station_t1.glb', 'buildings/fuel_station_t2.glb', 'buildings/fuel_station_t3.glb'] };
-  manifest.buildings.car_wash = { tiers: ['buildings/car_wash_t1.glb', 'buildings/car_wash_t2.glb', 'buildings/car_wash_t3.glb'] };
-  manifest.buildings.workshop = { tiers: ['buildings/workshop_t1.glb', 'buildings/workshop_t2.glb', 'buildings/workshop_t3.glb'] };
 
   // 4. All optional/landmark/inflatable slot buildings
   for (const [zoneId, code] of Object.entries(SLOT_BUILDINGS)) {
+    if (ONLY_FILTER && !ONLY_FILTER.has(zoneId)) continue;
     const out = path.join(BLD_DIR, `${zoneId}.glb`);
     const fileName = zoneId === 'car_showroom' ? 'auto_showroom.glb' : `${zoneId}.glb`;
     const finalOut = path.join(BLD_DIR, fileName);
@@ -703,6 +759,7 @@ const SLOT_BUILDINGS = {
 
   // 5. Environment, waterfront, construction, fences, city blocks, 3D events
   for (const [name, code] of Object.entries(ENV_DEFS)) {
+    if (ONLY_FILTER && !ONLY_FILTER.has(name)) continue;
     const out = path.join(ENV_DIR, `${name}.glb`);
     await buildGlb(out, code, name, 'env');
     manifest.env[name] = `env/${name}.glb`;

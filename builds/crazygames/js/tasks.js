@@ -110,6 +110,8 @@ function getQuestDefinitionByIndex(index) {
       metric: 'trips_completed',
       target: targetTrips,
       reward: 5500 + extraStep * 2500,
+      shortRu: 'Поездки',
+      shortEn: 'Rides',
       ru: `Выполнить ${targetTrips} заказов`,
       en: `Reach ${targetTrips} completed trips`
     };
@@ -121,6 +123,8 @@ function getQuestDefinitionByIndex(index) {
       metric: 'marketing_total_levels',
       target: Math.min(25, targetMkt),
       reward: 6500 + extraStep * 3000,
+      shortRu: 'Реклама',
+      shortEn: 'Ads',
       ru: `Поднять уровни рекламы до ${Math.min(25, targetMkt)}`,
       en: `Reach ${Math.min(25, targetMkt)} total marketing levels`
     };
@@ -131,6 +135,8 @@ function getQuestDefinitionByIndex(index) {
     metric: 'branches_total_levels',
     target: Math.min(25, targetBranches),
     reward: 8500 + extraStep * 4000,
+    shortRu: 'Филиалы',
+    shortEn: 'Hubs',
     ru: `Развить филиалы до суммарного уровня ${Math.min(25, targetBranches)}`,
     en: `Expand Network branches to ${Math.min(25, targetBranches)} total levels`
   };
@@ -147,6 +153,7 @@ export function getCurrentQuestStatus() {
     index: idx,
     id: def.id,
     title: L(def.ru, def.en),
+    shortLabel: L(def.shortRu || 'Цель', def.shortEn || 'Goal'),
     current,
     target: def.target,
     reward: def.reward,
@@ -167,7 +174,7 @@ export function claimCurrentQuestReward() {
   adjustMoney(status.reward, 'bonus', { reason: 'quest_chain', questId: status.id });
   playSfx('quest_done');
   pushFloatingFeedback({
-    text: `🎯 +${formatRubles(status.reward)}`,
+    text: `+${formatRubles(status.reward)}`,
     subtext: L('Награда за задание получена!', 'Quest reward claimed!'),
     color: '#fbbf24'
   });
@@ -644,7 +651,7 @@ export async function activateRewardedRevenueBoost() {
   notifyHappyTime();
   emitEvent('juice_celebrate', { kind: 'boost' });
   pushFloatingFeedback({
-    text: L('⚡ 2× доход на 5 минут!', '⚡ 2× Revenue for 5 min!'),
+    text: L('2× доход на 5 минут!', '2× Revenue for 5 min!'),
     color: '#fbbf24'
   });
   saveGame({ flushCloud: false });
@@ -658,7 +665,7 @@ export async function activateRewardedSupplyDrop() {
   fillAllWarehouseToMax({ ratio: CONFIG.PROGRESSION.REWARDED_AD.EMERGENCY_SUPPLY_RATIO });
   playSfx('service_done');
   pushFloatingFeedback({
-    text: L('🚛 Склад пополнен на +50%!', '🚛 Warehouse restocked +50%!'),
+    text: L('Склад пополнен на 100%!', 'Warehouse restocked 100%!'),
     color: '#4ade80'
   });
   saveGame({ flushCloud: false });

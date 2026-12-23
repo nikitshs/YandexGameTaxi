@@ -52,7 +52,7 @@ import {
   setPendingOfflineOffer
 } from './state.js';
 import { L, getLang, formatNumber, formatDecimal, getCurrencySymbol, onLangChange } from './i18n.js';
-import { svgIcon, seasonSvg, resourceSvg, zoneSvg } from './icons.js';
+import { svgIcon, seasonSvg, resourceSvg, zoneSvg, colorSvg, emojizeToSvg, installEmojiSvgObserver } from './icons.js';
 import {
   formatClock,
   getCurrentPeriodConfig,
@@ -515,14 +515,18 @@ function getCarSeatsAndBodyLabel(carOrCat) {
   return L('4 места', '4 seats');
 }
 
-function getCarClassBonusBadge(carClass) {
+function getCarClassBonusBadge(carClass, modelKeyOrTpl = null) {
   const econRate = Math.max(1, CONFIG.ORDERS.CLASSES?.economy?.baseFarePerKm || 24);
   const ordCls = CONFIG.ORDERS.CLASSES?.[carClass];
   if (!ordCls) return null;
-  const ratio = ordCls.baseFarePerKm / econRate;
-  if (ratio <= 1.05) return { text: L('Тариф ×1.0', 'Fare ×1.0') };
+  const tpl = typeof modelKeyOrTpl === 'string'
+    ? CONFIG.CARS.CATALOG.find((m) => m.key === modelKeyOrTpl)
+    : modelKeyOrTpl;
+  const modelMult = tpl?.fareMult && carClass !== 'exclusive' ? tpl.fareMult : 1.0;
+  const ratio = (ordCls.baseFarePerKm / econRate) * modelMult;
+  if (ratio <= 1.01) return { text: L('Тариф ×1.00', 'Fare ×1.00') };
   const bonusPct = Math.round((ratio - 1) * 100);
-  return { cls: 'good', text: L(`Тариф ×${ratio.toFixed(1)} (+${bonusPct}%)`, `Fare ×${ratio.toFixed(1)} (+${bonusPct}%)`) };
+  return { cls: 'good', text: L(`Тариф ×${ratio.toFixed(2)} (+${bonusPct}%)`, `Fare ×${ratio.toFixed(2)} (+${bonusPct}%)`) };
 }
 
 function carMatchesClassFilter(carOrClass, filterId, carObj = null) {
@@ -590,7 +594,7 @@ function setHtmlIfChanged(el, cacheKey, html) {
   if (!el) return;
   if (hudHtmlCache[cacheKey] === html) return;
   hudHtmlCache[cacheKey] = html;
-  el.innerHTML = html;
+  el.innerHTML = emojizeToSvg(html);
 }
 
 function isLeaderboardUiVisible() {
@@ -2695,15 +2699,15 @@ export function renderHudAll() {
           ${svgIcon('radar', 14)}
           <span class="hud-mrail-badge">${state.orders.length}</span>
         </button>
-        <button class="hud-mrail-btn ${quest.completed ? 'ready' : ''}" data-action="quest-card-click" title="${escapeHtml(quest.title)}" aria-label="${L('Квест', 'Quest')}">
-          <span>🎯</span>
+        <button class="hud-mrail-btn ${quest.completed ? 'ready' : ''}" data-action="quest-card-click" title="${escapeHtml(quest.title)}" aria-label="${escapeHtml(quest.shortLabel)}: ${escapeHtml(quest.title)}">
+          ${colorSvg(quest.completed ? 'check' : 'target', 16)}
           <span class="hud-mrail-dot ${quest.completed ? 'ready' : ''}"></span>
         </button>
         <button class="hud-mrail-btn ${sTasks.allDone && !sTasks.claimed ? 'ready' : ''}" data-action="toggle-session-tasks" title="${L('Задачи смены', 'Shift Tasks')}" aria-label="${L('Задачи', 'Tasks')}">
-          <span>⚡</span>
+          ${colorSvg('bolt', 15)}
           <span class="hud-mrail-badge">${sTasks.doneCount}/${sTasks.totalCount}</span>
         </button>
-        ${finesCount > 0 ? `<button class="hud-mrail-btn fine" data-action="open-hub" data-hub="fines" title="${L('Штрафы', 'Fines')}" aria-label="${L('Штрафы', 'Fines')}"><span>📄</span><span class="hud-mrail-badge">${finesCount}</span></button>` : ''}
+        ${finesCount > 0 ? `<button class="hud-mrail-btn fine" data-action="open-hub" data-hub="fines" title="${L('Штрафы', 'Fines')}" aria-label="${L('Штрафы', 'Fines')}">${colorSvg('doc', 15)}<span class="hud-mrail-badge">${finesCount}</span></button>` : ''}
         ${showBonusInline ? `
           <button class="hud-mrail-btn bonus-fab bonus-fab--daily hud-mrail-bonus ${dailyCanClaim ? 'is-ready' : ''}" data-action="open-daily-rewards" title="${L('Ежедневные награды', 'Daily Rewards')}" aria-label="${L('Ежедневные награды', 'Daily Rewards')}">
             <span class="bonus-fab-art" aria-hidden="true">${bonusGiftSvg()}</span>
@@ -2718,8 +2722,8 @@ export function renderHudAll() {
       <div class="hud-left-card">
         <button id="quest-pill" class="hud-quest-row ${quest.completed ? 'ready' : ''}" data-action="quest-card-click" title="${escapeHtml(quest.title)}">
           <div class="hud-quest-head">
-            <span>🎯 ${quest.current}/${quest.target}</span>
-            <span class="hud-quest-rew">+${formatShortRubles(quest.reward)}</span>
+            <span class="hud-quest-label">${colorSvg(quest.completed ? 'check' : 'target', 14)} <span>${quest.completed ? L('Забрать', 'Claim') : escapeHtml(quest.shortLabel)} ${quest.current}/${quest.target}</span></span>
+            <span class="hud-quest-right"><span class="hud-quest-rew">+${formatShortRubles(quest.reward)}</span><span class="hud-quest-chev">›</span></span>
           </div>
           <div class="hud-quest-bar"><div class="hud-quest-fill" style="width:${qPct}%"></div></div>
         </button>
@@ -2730,7 +2734,7 @@ export function renderHudAll() {
             <span class="hud-chip-count">${state.orders.length}</span>
           </button>
           <button class="hud-left-btn shift-pill ${sTasks.allDone && !sTasks.claimed ? 'ready' : ''}" data-action="toggle-session-tasks" title="${L('Задачи смены', 'Shift Tasks')}">
-            <span>⚡ ${L('Задачи', 'Tasks')} ${sTasks.doneCount}/${sTasks.totalCount}</span>
+            ${colorSvg('bolt', 13)} <span>${L('Задачи', 'Tasks')} ${sTasks.doneCount}/${sTasks.totalCount}</span>
           </button>
         </div>
         ${subPillsHtml ? `<div class="hud-left-subpills">${subPillsHtml}</div>` : ''}
@@ -3561,9 +3565,14 @@ function buildGarageHubView() {
                     <div class="car-row-sub">
                       <span>${drv ? escapeHtml(drv.name) : (heli ? L('Без пилота', 'No pilot') : L('Без вод.', 'No driver'))}</span>
                       <span>·</span>
-                      <span>${ev ? '⚡' : '⛽'} ${Math.round(car.fuel)}%</span>
+                      <span>${colorSvg(ev ? 'bolt' : 'fuel', 12)} ${Math.round(car.fuel)}%</span>
                       <span>·</span>
                       <span>${Math.round(car.condition)}%</span>
+                      ${(() => {
+                        const t = CONFIG.CARS.CATALOG.find((m) => m.key === car.modelKey);
+                        const mult = t?.fareMult && !carIsExcl ? t.fareMult : 1.0;
+                        return mult > 1.01 ? `<span class="pill good" style="font-size:10px;padding:1px 5px;">×${mult.toFixed(2)}</span>` : '';
+                      })()}
                       ${wrongTire ? `<span class="pill bad" style="font-size:10px;padding:1px 5px;">${L('Шины', 'Tires')}</span>` : ''}
                     </div>
                     <div class="stat-bar-track" style="height:4px;"><div class="stat-bar-fill ${needsCare ? (car.isBroken || minPct < 35 ? 'bad' : 'warn') : 'good'}" style="width:${Math.max(0, Math.min(100, minPct))}%"></div></div>
@@ -3874,7 +3883,7 @@ function buildGarageHubView() {
                     <div class="card-title-row"><span class="pill ${o.class}">${L(cls.ru, cls.en)}</span> <span class="car-compact-name">${escapeHtml(name)}</span></div>
                     <span class="price-tag">${formatShortRubles(o.price)}</span>
                   </div>
-                  ${chipsHtml([{ text: getCarSeatsAndBodyLabel(o.modelKey) }, bonusBadge, { text: `🔧 ${o.condition}%` }, { cls: 'good', text: `🏷️ −${o.discountPercent}%` }])}
+                  ${chipsHtml([{ text: getCarSeatsAndBodyLabel(o.modelKey) }, getCarClassBonusBadge(o.class, o.modelKey), { text: `🔧 ${o.condition}%` }, { cls: 'good', text: `🏷️ −${o.discountPercent}%` }])}
                 </div>
               </div>
               <div class="card-bottom-actions">
@@ -3901,7 +3910,7 @@ function buildGarageHubView() {
         const cls = getCarClassConfig(item.carClass);
         const effPrice = getEffectiveNewCarPrice(item.price);
         const upkeepScaled = Math.round(cls.dailyUpkeep * getCityPriceScale());
-        const bonusBadge = getCarClassBonusBadge(item.carClass);
+        const bonusBadge = getCarClassBonusBadge(item.carClass, item);
         const actionBtn = check.reasonCode === 'parking_full'
           ? `<button class="btn ghost full" style="margin-top:6px;" data-action="open-hub" data-hub="garage" data-sub="zones">${escapeHtml(check.reason)}</button>`
           : `<button class="btn amber full ${check.ok ? 'affordable-pulse' : ''}" style="margin-top:6px;" ${check.ok ? '' : 'disabled'} data-action="buy-new-car" data-key="${item.key}">${check.ok ? `🛒 ${formatRubles(effPrice)}` : escapeHtml(check.reason)}</button>`;
@@ -4042,7 +4051,7 @@ function buildSupplyHubView() {
           <button class="btn amber ${restockAll.ok && restockAll.orderCount > 0 ? 'affordable-pulse' : ''}" style="flex:1" ${restockAll.ok && restockAll.orderCount > 0 ? '' : 'disabled'} data-action="restock-all-supplies">
             ⚡ <span>${restockAll.orderCount > 0 ? `${L('Закупить всё', 'Restock All')} (${formatRubles(restockAll.totalCost)})` : L('Склад заполнен', 'All Stocks Full')}</span>
           </button>
-          ${isRewardedAdSupported() ? `<button class="btn emerald" style="flex:1" data-action="ad-supply-drop">${svgIcon('video', 15)} <span>${L('Снабжение +50% (Видео)', 'Free +50% (Ad)')}</span></button>` : ''}
+          ${isRewardedAdSupported() ? `<button class="btn emerald" style="flex:1" data-action="ad-supply-drop">${svgIcon('video', 15)} <span>${L('Снабжение +100% (Видео)', 'Free +100% (Ad)')}</span></button>` : ''}
         </div>
         ${isFeatureUnlocked('warehouseAuto', state) ? `
           <div class="game-card">
@@ -5088,11 +5097,11 @@ export function renderSideConsole() {
 
   if (headHtml !== lastConsoleHeadHtml) {
     lastConsoleHeadHtml = headHtml;
-    headEl.innerHTML = headHtml;
+    headEl.innerHTML = emojizeToSvg(headHtml);
   }
   if (tabSwitched || tabsHtml !== lastConsoleTabsHtml) {
     lastConsoleTabsHtml = tabsHtml;
-    tabsSlot.innerHTML = tabsHtml;
+    tabsSlot.innerHTML = emojizeToSvg(tabsHtml);
   }
   const canCachePane = hubId === 'garage' && (sub === 'fleet' || sub === 'zones' || sub === 'market' || sub === 'exclusive');
   if (canCachePane) {
@@ -5121,7 +5130,7 @@ export function renderSideConsole() {
       const prevScroll = tabSwitched ? (activePane._scrollTop || 0) : bodyEl.scrollTop;
       const prevFilterScroll = activePane.querySelector('.class-filter-bar')?.scrollLeft || 0;
       activePane._cachedHtml = bodyHtml;
-      activePane.innerHTML = bodyHtml;
+      activePane.innerHTML = emojizeToSvg(bodyHtml);
       bodyEl.scrollTop = prevScroll;
       const nextFilterBar = activePane.querySelector('.class-filter-bar');
       if (nextFilterBar && prevFilterScroll > 0) nextFilterBar.scrollLeft = prevFilterScroll;
@@ -5134,7 +5143,7 @@ export function renderSideConsole() {
     const prevScroll = tabSwitched ? 0 : bodyEl.scrollTop;
     const prevFilterScroll = bodyEl.querySelector('.class-filter-bar')?.scrollLeft || 0;
     lastConsoleBodyHtml = bodyHtml;
-    bodyEl.innerHTML = bodyHtml;
+    bodyEl.innerHTML = emojizeToSvg(bodyHtml);
     bodyEl.scrollTop = prevScroll;
     const nextFilterBar = bodyEl.querySelector('.class-filter-bar');
     if (nextFilterBar && prevFilterScroll > 0) nextFilterBar.scrollLeft = prevFilterScroll;
@@ -6938,6 +6947,7 @@ export function syncDeviceBodyClasses() {
 }
 
 export function initUi() {
+  installEmojiSvgObserver();
   syncDeviceBodyClasses();
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', () => {

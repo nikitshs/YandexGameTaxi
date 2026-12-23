@@ -21,7 +21,7 @@ import {
   emitEvent
 } from './state.js';
 import { L, onLangChange } from './i18n.js';
-import { svgIcon } from './icons.js';
+import { svgIcon, colorSvg } from './icons.js';
 import { getSkyLightingState, getDayWithinSeason } from './time.js';
 import {
   getZoneLevel,
@@ -129,7 +129,9 @@ let cashVanRig = null;
 let skyBlimpRig = null;
 let microSpotRig = null;
 let eventRigsGlbKey = '';
+let eventRigsLang = '';
 let envGlbDirtyAt = 0;
+let buildingsGlbDirtyAt = 0;
 const animatedWaterTextures = [];
 const STATIC_ENV_GLBS = new Set(['kpp_booth', 'boat_cruiser', 'water_buoy', 'quay_wall', 'mooring_bollard', 'tube_man_a', 'tube_man_b', 'tube_man_c']);
 const zoneBounceTimers = new Map();
@@ -2289,7 +2291,7 @@ function buildAmbientRoadsideShop3D(parent, shopSpec) {
   addBox(g, 1.8, 1.4, 0.12, '#bae6fd', 1.55, 0.75, 1.28, { castShadow: false });
   addBox(g, 1.15, 2.0, 0.14, '#0f172a', 0, 0.12, 1.28);
   addBox(g, 2.2, 0.2, 1.2, shopSpec.accent, 0, 2.2, 1.55);
-  addSignBoard(g, L(shopSpec.ru, shopSpec.en), 5.2, 0.62, '#11161f', shopSpec.accent, 0, 3.55, 1.35, 0, { renderer });
+  addSignBoard(g, L(shopSpec.ru, shopSpec.en), 5.2, 0.56, '#11161f', shopSpec.accent, 0, 3.06, 1.48, 0, { renderer, attachDepth: 0.24 });
   parent.add(g);
 }
 
@@ -3168,7 +3170,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex, state = getState()
     for (const px of [-76, -60, -34, 0, 34, 60, 76]) {
       addBox(parent, 1.2, 9.5, 1.2, '#334155', px, 0, -58, { castShadow: false });
     }
-    addSignBoard(parent, 'DOWNTOWN CORE', 6.4, 0.78, '#090d16', '#38bdf8', -31, 13.5, 69.5, 0, { renderer });
+    addSignBoard(parent, L('ДЕЛОВОЙ ЦЕНТР', 'DOWNTOWN CORE'), 6.4, 0.78, '#090d16', '#38bdf8', -31, 13.5, 69.5, 0, { renderer });
   } else {
     addBox(parent, 210, 0.1, 15.0, '#1e2430', 0, 0.02, -70, { castShadow: false });
     for (let rx = -92; rx <= 92; rx += 7.5) {
@@ -3193,7 +3195,7 @@ function buildBiomeSurroundings(parent, cityCfg, seasonIndex, state = getState()
     for (const [bx, bz, bw, bh, bd, wall, trim, fl] of sky) {
       addSurroundingBuilding(parent, bw, bh, bd, wall, trim, bx, bz, fl, 0x67e8f9, true);
     }
-    addSignBoard(parent, 'SKYPORT AERO-VIP', 7.2, 0.85, '#090d16', '#38bdf8', 84, 13.5, -49.5, 0, { renderer });
+    addSignBoard(parent, L('АЭРОПОРТ VIP', 'SKYPORT AERO-VIP'), 7.2, 0.85, '#090d16', '#38bdf8', 84, 13.5, -49.5, 0, { renderer });
   }
 }
 
@@ -3358,7 +3360,7 @@ function rebuildStaticEnvironment() {
   addBox(worldStaticGroup, 4.4, 0.42, 0.48, '#92400e', smX, 0.12, smZ - 0.1, { castShadow: false });
   addBox(worldStaticGroup, 0.34, 0.85, 0.34, '#1e293b', smX + 2.55, 0.12, smZ + 0.45, { castShadow: false });
   addBox(worldStaticGroup, 0.24, 0.08, 0.24, '#f97316', smX + 2.55, 0.98, smZ + 0.45, { castShadow: false });
-  addSignBoard(worldStaticGroup, 'BREAK PATIO', 2.8, 0.44, '#0f172a', '#fbbf24', smX, 2.75, smZ + 1.25, 0, { renderer });
+  addSignBoard(worldStaticGroup, L('ЗОНА ОТДЫХА', 'BREAK PATIO'), 2.8, 0.44, '#0f172a', '#fbbf24', smX, 2.52, smZ + 1.32, 0, { renderer, attachDepth: 0.16 });
   addGroundLightPool(worldStaticGroup, smX, smZ, 4.6, 0xfbbf24, 0.36, 0.114);
 
   const wcX = WC_CABIN_CENTER.x;
@@ -3396,7 +3398,7 @@ function rebuildStaticEnvironment() {
     }
     const signZ = bLot.z + (bLot.yaw === 0 ? -bLot.d * 0.5 - 0.35 : bLot.d * 0.5 + 0.35);
     addBox(worldStaticGroup, 0.16, 2.5, 0.16, '#475569', bLot.x, 0.08, signZ);
-    addSignBoard(worldStaticGroup, 'REPAIR QUEUE', 4.6, 0.54, '#14161b', '#ef4444', bLot.x, 2.7, signZ, 0, { renderer });
+    addSignBoard(worldStaticGroup, L('ОЧЕРЕДЬ СТО', 'REPAIR QUEUE'), 4.6, 0.54, '#14161b', '#ef4444', bLot.x, 2.7, signZ, 0, { renderer });
     addGroundLightPool(worldStaticGroup, bLot.x, bLot.z, 5.2, 0xf87171, 0.24, 0.114);
   }
 
@@ -6831,8 +6833,8 @@ function renderSceneDomMarkers(state = getState()) {
       {},
       ePt.x,
       ePt.y,
-      `evvan:${evSnap.cashVan.id}:${ePt.dir}`,
-      () => `<span class="ev-beacon-icon">💰</span><span>${L('ФУРГОН', 'CASH VAN')}</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
+      `evvan:${evSnap.cashVan.id}:${ePt.dir}:${lastAppliedLang}`,
+      () => `<span class="ev-beacon-icon">${colorSvg('money', 16)}</span><span>${L('ФУРГОН', 'CASH VAN')}</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
     );
   }
   if (evSnap.skyBlimp) {
@@ -6845,15 +6847,19 @@ function renderSceneDomMarkers(state = getState()) {
       {},
       ePt.x,
       ePt.y,
-      `evblimp:${evSnap.skyBlimp.id}:${ePt.dir}`,
-      () => `<span class="ev-beacon-icon">🎈</span><span>2× 5m</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
+      `evblimp:${evSnap.skyBlimp.id}:${ePt.dir}:${lastAppliedLang}`,
+      () => `<span class="ev-beacon-icon">${colorSvg('blimp', 16)}</span><span>2× 5${L('м', 'm')}</span><span class="ev-beacon-arrow">${ePt.dir}</span>`
     );
   }
   if (evSnap.microSpot) {
     const pt = projectWorldToScreen(evSnap.microSpot.x, 2.55, evSnap.microSpot.z, width, height);
     if (pt) {
       const m = evSnap.microSpot;
-      const lbl = m.kind === 'green_wave' ? `🟢 ${L('Волна', 'Wave')}` : m.kind === 'vip_hail' ? '🌟 VIP' : '💼';
+      const lbl = m.kind === 'green_wave'
+        ? `${colorSvg('dot_green', 13)} ${L('Волна', 'Wave')}`
+        : m.kind === 'vip_hail'
+          ? `${colorSvg('sparkle', 13)} VIP`
+          : colorSvg('briefcase', 15);
       const ePt = clampEdgePt(pt, m.x < 0 ? 1 : -1);
       upsertMarker(
         'ev3d:micro',
@@ -7033,8 +7039,25 @@ export function initRenderer(canvasElement) {
   }
   setTextureMaxAnisotropy(renderer.capabilities?.getMaxAnisotropy?.() || 2);
   initModels3D((kind, id) => {
-    if (kind === 'buildings') zonesDirty = true;
-    else if (kind === 'env' && STATIC_ENV_GLBS.has(id)) envGlbDirtyAt = performance.now() + 350;
+    // Clear zonesSignature so arriving Sculta GLBs ALWAYS replace procedural fallback buildings on startup
+    if (kind === 'buildings') {
+      zonesSignature = '';
+      zonesDirty = true;
+      buildingsGlbDirtyAt = performance.now() + 180;
+    } else if (kind === 'env' && STATIC_ENV_GLBS.has(id)) {
+      envGlbDirtyAt = performance.now() + 260;
+    } else if (kind === 'env' && (id === 'event_cash_van' || id === 'event_sky_blimp' || id === 'event_briefcase')) {
+      eventRigsGlbKey = '';
+    }
+    sceneDirty = true;
+  }).finally(() => {
+    zonesSignature = '';
+    zonesDirty = true;
+    buildingsGlbDirtyAt = 0;
+    rebuildStaticEnvironment();
+    rebuildDynamicZones();
+    zonesSignature = computeZonesSignature(getState());
+    shadowNeedsUpdate = true;
     sceneDirty = true;
   });
 
@@ -7247,23 +7270,48 @@ export function initRenderer(canvasElement) {
 function ensureStreetEventRigs() {
   if (!scene) return;
   const wantKey = `${hasEnvGlb('event_cash_van') ? 1 : 0}${hasEnvGlb('event_sky_blimp') ? 1 : 0}${hasEnvGlb('event_briefcase') ? 1 : 0}`;
-  if (eventRigsGlbKey && eventRigsGlbKey !== wantKey) {
+  const curLang = lastAppliedLang || getState().settings?.lang || 'ru';
+  if ((eventRigsGlbKey && eventRigsGlbKey !== wantKey) || (eventRigsLang && eventRigsLang !== curLang)) {
     for (const r of [cashVanRig, skyBlimpRig, microSpotRig]) {
       if (r) { scene.remove(r); disposeObject3D(r); }
     }
     cashVanRig = null; skyBlimpRig = null; microSpotRig = null;
   }
   eventRigsGlbKey = wantKey;
+  eventRigsLang = curLang;
   if (!cashVanRig) {
     cashVanRig = new THREE.Group();
-    const glbVan = cloneEnvGlb('event_cash_van', { scale: 1.0, rotY: -Math.PI * 0.5, baseY: 0.0 });
+    const glbVan = cloneEnvGlb('event_cash_van', { scale: 1.0, rotY: Math.PI * 0.5, baseY: 0.0 });
     if (glbVan) {
       const vb = new THREE.Box3().setFromObject(glbVan);
       const vs = new THREE.Vector3();
       vb.getSize(vs);
-      const sc = 4.9 / Math.max(0.1, vs.x);
+      const sc = 5.4 / Math.max(0.1, vs.x);
       glbVan.scale.setScalar(sc);
+      const wheels = [];
+      glbVan.traverse((o) => {
+        if (/^wheel[_-]?(fl|fr|rl|rr)$/i.test(o.name || '')) wheels.push(o);
+      });
+      cashVanRig.userData.wheels = wheels;
       cashVanRig.add(glbVan);
+      // Iconic armored security side emblems mounted flush on both vault flanks
+      const bankLbl = L('$ БАНК', '$ BANK');
+      addSignBoard(cashVanRig, bankLbl, 1.95, 0.52, '#14532d', '#fde047', -1.25, 1.80, 1.24, 0, { renderer });
+      addSignBoard(cashVanRig, bankLbl, 1.95, 0.52, '#14532d', '#fde047', -1.25, 1.80, -1.24, Math.PI, { renderer });
+      // Animated flashing roof beacon glow discs
+      const flashA = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.20, 0.40),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+      );
+      flashA.position.set(0.48, 2.52, 0.28);
+      const flashB = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.20, 0.40),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      flashB.position.set(0.48, 2.52, -0.28);
+      cashVanRig.add(flashA, flashB);
+      cashVanRig.userData.flashA = flashA;
+      cashVanRig.userData.flashB = flashB;
     } else {
     // Armored Bank Truck chassis & bumpers
     addBox(cashVanRig, 4.75, 0.28, 2.02, '#334155', -0.05, 0.34, 0);
@@ -7329,7 +7377,7 @@ function ensureStreetEventRigs() {
   }
   if (!skyBlimpRig) {
     skyBlimpRig = new THREE.Group();
-    const glbBlimp = cloneEnvGlb('event_sky_blimp', { scale: 1.0, rotY: -Math.PI * 0.5, baseY: -2.2 });
+    const glbBlimp = cloneEnvGlb('event_sky_blimp', { scale: 1.0, rotY: Math.PI * 0.5, baseY: -2.2 });
     if (glbBlimp) {
       const bb = new THREE.Box3().setFromObject(glbBlimp);
       const bs = new THREE.Vector3();
@@ -7446,6 +7494,15 @@ function updateStreetEventsVisuals(tSec) {
       cashVanRig.rotation.y = evSnap.cashVan.dir > 0 ? 0 : Math.PI;
       if (cashVanRig.userData.siren) {
         cashVanRig.userData.siren.rotation.y = tSec * 8;
+      }
+      if (cashVanRig.userData.wheels) {
+        const spin = evSnap.cashVan.dir > 0 ? tSec * 7.5 : -tSec * 7.5;
+        for (const w of cashVanRig.userData.wheels) w.rotation.x = spin;
+      }
+      if (cashVanRig.userData.flashA && cashVanRig.userData.flashB) {
+        const blink = Math.floor(tSec * 6) % 2 === 0;
+        cashVanRig.userData.flashA.visible = blink;
+        cashVanRig.userData.flashB.visible = !blink;
       }
       sceneDirty = true;
     } else {
@@ -7568,6 +7625,11 @@ export function renderTerritoryFrame(realDtSec) {
     sceneDirty = true;
   }
 
+  if (buildingsGlbDirtyAt && performance.now() >= buildingsGlbDirtyAt) {
+    buildingsGlbDirtyAt = 0;
+    zonesSignature = '';
+    zonesDirty = true;
+  }
   if (envGlbDirtyAt && performance.now() >= envGlbDirtyAt) {
     envGlbDirtyAt = 0;
     rebuildStaticEnvironment();

@@ -788,7 +788,7 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
     const kCost = scaledCost >= 1000 ? `${Math.round(scaledCost / 1000)}K` : `${scaledCost}`;
     addSignBoard(
       g,
-      `LAND · $${kCost}`,
+      L(`УЧАСТОК · $${kCost}`, `LAND · $${kCost}`),
       3.8,
       0.72,
       '#14161b',
@@ -807,7 +807,7 @@ export function buildLandSectorVisual(parent, sectorCfg, owned, pickTargets, ctx
         kind: 'sector',
         sectorId: sectorCfg.id,
         title: L(sectorCfg.ru, sectorCfg.en),
-        sub: `Buy land: $${scaledCost.toLocaleString('en-US')}`,
+        sub: L(`Купить землю: $${scaledCost.toLocaleString('en-US')}`, `Buy land: $${scaledCost.toLocaleString('en-US')}`),
         bounds: { cx, cz, w, d }
       },
       w,
@@ -834,7 +834,7 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = t
     ring.scale.set(0.65, 0.16, 0.65);
     ring.position.set(0, 0.18, 0);
     g.add(ring);
-    addSignBoard(g, '+ AIR DANCER', 2.5, 0.48, '#0f172a', '#ffb800', 0, 1.05, 0, 0, ctx);
+    addSignBoard(g, L('+ ЗАЗЫВАЛА', '+ AIR DANCER'), 2.5, 0.48, '#0f172a', '#ffb800', 0, 1.05, 0, 0, ctx);
   } else if (!owned) {
     const glbLot = cloneBuildingGlb('lot_border', { width: padW, depth: padD, baseY: 0.08 }) || cloneEnvGlb('lot_border', { baseY: 0.08 });
     if (glbLot && glbLot.root) {
@@ -857,7 +857,7 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = t
     const kPrice = lotCost >= 1000 ? `${Math.round(lotCost / 1000)}K` : `${lotCost}`;
     addSignBoard(
       g,
-      `BUY LOT · $${kPrice}`,
+      L(`КУПИТЬ · $${kPrice}`, `BUY LOT · $${kPrice}`),
       4.3,
       0.66,
       '#241908',
@@ -880,12 +880,12 @@ export function buildEmptySlotPad(parent, slotCfg, pickTargets, ctx, { owned = t
     addSignBoard(
       g,
       isAcrossFuel
-        ? '+ FUEL PLAZA'
+        ? L('+ АЗС ПЛАЗА', '+ FUEL PLAZA')
         : slotCfg.slotType === 'street'
-          ? '+ STREET LOT'
+          ? L('+ УЧАСТОК', '+ STREET LOT')
           : slotCfg.slotType === 'roadside'
-            ? '+ ROADSIDE'
-            : '+ BUILD',
+            ? L('+ У ТРАССЫ', '+ ROADSIDE')
+            : L('+ СТРОИТЬ', '+ BUILD'),
       isAcrossFuel ? 5.8 : 3.6,
       isAcrossFuel ? 0.78 : 0.58,
       '#052e16',
@@ -1042,7 +1042,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
 
   const cfg = CONFIG.ZONES[zoneId];
   const title = L(cfg.ru, cfg.en);
-  const sub = `Level ${level}/${cfg.maxLevel}`;
+  const sub = L(`Уровень ${level}/${cfg.maxLevel}`, `Level ${level}/${cfg.maxLevel}`);
   const isInflatable = zoneId.startsWith('inflatable_');
   const w = zoneId === 'roadside_fuel' ? 16.8 : isInflatable ? 2.6 : zoneId === 'tire_center' ? 9.4 : 7.2;
   const d = zoneId === 'roadside_fuel' ? 11.4 : isInflatable ? 2.6 : zoneId === 'tire_center' ? 6.2 : 5.7;
@@ -1061,24 +1061,24 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
   if (glbBuilding) {
     g.add(glbBuilding.root);
     if (!isInflatable) addBuildingShadow(g, w - 0.6, d - 0.8, 0, -0.1, 0.112);
-    const bBox = glbBuilding.bounds;
-    const bMaxY = bBox && Number.isFinite(bBox.max.y) ? bBox.max.y : 2.9;
-    const bMaxZ = bBox && Number.isFinite(bBox.max.z) ? bBox.max.z : 1.7;
-    // Anchor every signboard flush onto the REAL Sculta GLB Box3 front fascia with steel brackets (zero air gap!)
+    const wb = glbBuilding.wallBounds || glbBuilding.bounds;
+    const wMaxY = wb && Number.isFinite(wb.max.y) ? wb.max.y : 2.9;
+    const wMaxZ = wb && Number.isFinite(wb.max.z) ? wb.max.z : 1.6;
+    const wWidth = wb && Number.isFinite(wb.max.x - wb.min.x) ? Math.max(2.2, wb.max.x - wb.min.x) : 4.2;
+    // Anchor every signboard flush onto the REAL structural wall Box3 (never floating over patio awnings/umbrellas!)
     if (zoneId === 'car_showroom') {
-      addSignBoard(g, 'AUTO SHOWROOM', 4.4, 0.44, '#090d16', '#38bdf8', 0, Math.max(2.15, bMaxY - 1.12), bMaxZ - 0.02, 0, { ...ctx, attachDepth: 0.45 });
+      addSignBoard(g, L('АВТОСАЛОН', 'AUTO SHOWROOM'), Math.min(4.4, wWidth * 0.84), 0.44, '#090d16', '#38bdf8', 0, wMaxY + 0.08, wMaxZ + 0.02, 0, { ...ctx, attachDepth: 0.26 });
     } else if (!isInflatable && zoneId !== 'heli_vip_pad' && zoneId !== 'promo_plaza' && zoneId !== 'city_billboard_hub' && zoneId !== 'roadside_fuel') {
-      const signW = Math.min(4.4, Math.max(2.8, (bBox ? (bBox.max.x - bBox.min.x) : 4.2) * 0.72));
-      const signY = Math.max(1.95, bMaxY - (bMaxY > 4.2 ? 1.15 : 0.96));
-      addSignBoard(g, title.toUpperCase().slice(0, 18), signW, 0.42, '#0f172a', '#ffb800', 0, signY, bMaxZ - 0.02, 0, { ...ctx, attachDepth: 0.42 });
+      const signW = Math.min(4.2, Math.max(2.6, wWidth * 0.78));
+      const signY = Math.max(1.90, wMaxY - (wMaxY > 4.2 ? 0.92 : 0.66));
+      addSignBoard(g, title.toUpperCase().slice(0, 18), signW, 0.42, '#0f172a', '#ffb800', 0, signY, wMaxZ + 0.12, 0, { ...ctx, attachDepth: 0.24 });
     }
-    // Grounded upgrade accents snapped to exact GLB bounds (no floating blue rails or shifted roof sheet!)
-    if (level >= 2 && !isInflatable && bBox) {
-      const bw = Math.max(2.0, bBox.max.x - bBox.min.x);
-      addBox(g, bw * 0.86, 0.09, 0.12, '#ffb800', 0, bMaxY - 0.08, bBox.max.z - 0.18, { castShadow: false });
+    // Grounded upgrade accents snapped to exact structural wall bounds
+    if (level >= 2 && !isInflatable && wb) {
+      addBox(g, wWidth * 0.86, 0.09, 0.12, '#ffb800', 0, wMaxY - 0.08, wb.max.z - 0.10, { castShadow: false });
     }
-    if (level >= 3 && !isInflatable && bBox) {
-      addBox(g, 0.28, 0.65, 0.28, '#ffb800', bBox.max.x - 0.55, bMaxY - 0.02, bBox.min.z + 0.65, { castShadow: false });
+    if (level >= 3 && !isInflatable && wb) {
+      addBox(g, 0.28, 0.65, 0.28, '#ffb800', wb.max.x - 0.55, wMaxY - 0.02, wb.min.z + 0.65, { castShadow: false });
     }
     registerPickBox(
       g,
@@ -1123,7 +1123,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       const topY = 0.2 + level * 2.3;
       addBox(g, 0.12, 1.9, 0.12, '#cbd5e1', -1.8, topY + 0.35, -0.3);
       addBox(g, 0.45, 0.12, 0.45, '#10b981', -1.8, topY + 2.25, -0.3, { castShadow: false });
-      addSignBoard(g, `DISPATCH TOWER ${'★'.repeat(level)}`, 4.8, 0.62, '#052e16', '#34d399', 0, topY + 0.52, 1.85, 0, ctx);
+      addSignBoard(g, `${L('ДИСПЕТЧЕР', 'DISPATCH')} ${level}`, 4.8, 0.62, '#052e16', '#34d399', 0, topY + 0.52, 1.85, 0, ctx);
       const radar = new THREE.Group();
       radar.position.set(1.25, topY + 0.35, -0.35);
       addBox(radar, 0.22, 0.85, 0.22, '#cbd5e1', 0, 0, 0);
@@ -1169,7 +1169,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'DRIVER DINER', 4.4, 0.58, '#451a03', '#fbbf24', -0.5, level >= 3 ? 5.15 : 3.22, 1.28, 0, ctx);
+      addSignBoard(g, L('КАФЕ ВОДИТЕЛЕЙ', 'DRIVER DINER'), 4.4, 0.58, '#451a03', '#fbbf24', -0.5, level >= 3 ? 5.15 : 3.22, 1.28, 0, ctx);
       break;
     }
 
@@ -1179,18 +1179,18 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 1.8, 0.16, 1.8, '#ffb800', 0, 0.32, -0.35, { castShadow: false });
       if (level === 1) {
         addBox(g, 1.5, 4.6, 0.62, '#111827', 0, 0.45, -0.35);
-        addSignBoard(g, 'TAXI 24/7', 2.6, 0.76, '#14161b', '#ffb800', 0, 4.2, 0.05, 0, ctx);
-        addSignBoard(g, 'ECO / VIP', 2.4, 0.62, '#052e16', '#34d399', 0, 3.15, 0.05, 0, ctx);
+        addSignBoard(g, L('ТАКСИ 24/7', 'TAXI 24/7'), 2.6, 0.76, '#14161b', '#ffb800', 0, 4.2, 0.05, 0, ctx);
+        addSignBoard(g, L('ЭКО / VIP', 'ECO / VIP'), 2.4, 0.62, '#052e16', '#34d399', 0, 3.15, 0.05, 0, ctx);
       } else if (level === 2) {
         addBox(g, 0.58, 4.4, 0.58, '#181b22', -2.1, 0.3, -0.35);
         addBox(g, 0.58, 4.4, 0.58, '#181b22', 2.1, 0.3, -0.35);
         addBox(g, 5.2, 1.35, 0.72, '#0f172a', 0, 4.55, -0.35);
-        addSignBoard(g, 'TAXI MEGA 24/7', 4.8, 0.92, '#14161b', '#ffb800', 0, 5.2, 0.08, 0, ctx);
+        addSignBoard(g, L('ТАКСИ МЕГА 24/7', 'TAXI MEGA 24/7'), 4.8, 0.92, '#14161b', '#ffb800', 0, 5.2, 0.08, 0, ctx);
       } else {
         addBox(g, 2.4, 6.8, 1.8, '#0f172a', 0, 0.3, -0.35);
-        addSignBoard(g, 'VIP TAXI 24/7', 2.8, 0.82, '#14161b', '#ffb800', 0, 6.1, 0.6, 0, ctx);
-        addSignBoard(g, 'ECO EV HUB', 2.6, 0.7, '#052e16', '#10b981', 0, 4.9, 0.6, 0, ctx);
-        addSignBoard(g, 'EXPRESS', 2.6, 0.7, '#082f49', '#38bdf8', 0, 3.7, 0.6, 0, ctx);
+        addSignBoard(g, L('VIP ТАКСИ 24/7', 'VIP TAXI 24/7'), 2.8, 0.82, '#14161b', '#ffb800', 0, 6.1, 0.6, 0, ctx);
+        addSignBoard(g, L('ЭКО EV ХАБ', 'ECO EV HUB'), 2.6, 0.7, '#052e16', '#10b981', 0, 4.9, 0.6, 0, ctx);
+        addSignBoard(g, L('ЭКСПРЕСС', 'EXPRESS'), 2.6, 0.7, '#082f49', '#38bdf8', 0, 3.7, 0.6, 0, ctx);
       }
       const bCount = level;
       for (let i = 0; i < bCount; i += 1) {
@@ -1217,7 +1217,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       if (level >= 3) {
         addArchitecturalBlock(g, 7.6, 2.0, 3.0, '#111622', '#ffb800', '#67e8f9', -0.8, 3.35, -3.1, { windowsFront: true });
       }
-      addSignBoard(g, 'FUEL PLAZA • 24/7', Math.min(7.6, shopW - 0.6), 0.64, '#052e16', '#34d399', -0.8, level >= 3 ? 5.85 : 3.7, -1.12, 0, ctx);
+      addSignBoard(g, L('АЗС ПЛАЗА • 24/7', 'FUEL PLAZA • 24/7'), Math.min(7.6, shopW - 0.6), 0.64, '#052e16', '#34d399', -0.8, level >= 3 ? 5.85 : 3.7, -1.12, 0, ctx);
 
       // Подземно-наземные резервуары и техблок сбоку
       for (let t = 0; t < level + 1; t += 1) {
@@ -1258,7 +1258,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       }
       addSignBoard(
         g,
-        level >= 3 ? 'GRAND FUEL • SUPERCHARGER 24/7' : 'HIGHWAY GAS & EV 24/7',
+        level >= 3 ? L('ГРАНД АЗС • EV 24/7', 'GRAND FUEL • EV 24/7') : L('ТРАССА АЗС И EV 24/7', 'HIGHWAY GAS & EV 24/7'),
         Math.min(11.5, canW - 1.4),
         0.78,
         '#0b1320',
@@ -1275,7 +1275,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 1.65, 0.18, 0.66, '#10b981', -7.0, 6.54, 4.4, { castShadow: false });
       addSignBoard(g, 'REG 87  $3.29', 1.42, 0.52, '#052e16', '#4ade80', -7.0, 5.6, 4.72, 0, ctx);
       addSignBoard(g, 'PRM 93  $3.89', 1.42, 0.52, '#1e293b', '#ffb800', -7.0, 4.85, 4.72, 0, ctx);
-      addSignBoard(g, 'EV ⚡  $0.29', 1.42, 0.52, '#083344', '#38bdf8', -7.0, 4.1, 4.72, 0, ctx);
+      addSignBoard(g, 'EV  $0.29', 1.42, 0.52, '#083344', '#38bdf8', -7.0, 4.1, 4.72, 0, ctx);
       break;
     }
 
@@ -1303,7 +1303,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'MARKET 24/7', 4.6, 0.6, '#881337', '#fda4af', 0, level >= 3 ? 5.2 : 3.28, 1.22, 0, ctx);
+      addSignBoard(g, L('МАРКЕТ 24/7', 'MARKET 24/7'), 4.6, 0.6, '#881337', '#fda4af', 0, level >= 3 ? 5.2 : 3.28, 1.22, 0, ctx);
       break;
     }
 
@@ -1339,7 +1339,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'AUTO SHOWROOM', 5.0, 0.64, '#090d16', '#38bdf8', 0, level >= 3 ? 5.75 : 3.62, 1.6, 0, ctx);
+      addSignBoard(g, L('АВТОСАЛОН', 'AUTO SHOWROOM'), 5.0, 0.64, '#090d16', '#38bdf8', 0, level >= 3 ? 5.75 : 3.62, 1.6, 0, ctx);
       break;
     }
 
@@ -1369,7 +1369,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
         const pMesh = addBox(g, 1.25, 0.1, 1.42, '#0284c7', px, py, pz);
         pMesh.rotation.x = 0.35;
       }
-      addSignBoard(g, 'DEPOT & SOLAR', 4.4, 0.6, '#14161b', '#ffb800', -0.6, 3.38, 1.45, 0, ctx);
+      addSignBoard(g, L('СКЛАД И ПАНЕЛИ', 'DEPOT & SOLAR'), 4.4, 0.6, '#14161b', '#ffb800', -0.6, 3.38, 1.45, 0, ctx);
       break;
     }
 
@@ -1455,7 +1455,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
         wheel.rotation.x = Math.PI / 2;
         g.add(wheel);
       }
-      addSignBoard(g, 'TIRE PITSTOP', Math.min(6.4, shellW - 0.4), 0.62, '#14161b', '#f97316', 0, 3.62, doorZ + 0.16, 0, ctx);
+      addSignBoard(g, L('ШИНОМОНТАЖ', 'TIRE PITSTOP'), Math.min(6.4, shellW - 0.4), 0.62, '#14161b', '#f97316', 0, 3.62, doorZ + 0.16, 0, ctx);
       break;
     }
 
@@ -1487,7 +1487,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 0.16, 0.16, 0.08, '#ef4444', -2.6, 2.42, 1.48, { castShadow: false });
       addBox(g, 0.16, 0.16, 0.08, '#facc15', -2.6, 2.18, 1.48, { castShadow: false });
       addBox(g, 0.16, 0.16, 0.08, '#22c55e', -2.6, 1.94, 1.48, { castShadow: false });
-      addSignBoard(g, 'PRO ACADEMY', 4.4, 0.6, '#0f172a', '#38bdf8', 0, level >= 2 ? 5.25 : 3.15, 0.92, 0, ctx);
+      addSignBoard(g, L('АКАДЕМИЯ', 'PRO ACADEMY'), 4.4, 0.6, '#0f172a', '#38bdf8', 0, level >= 2 ? 5.25 : 3.15, 0.92, 0, ctx);
       break;
     }
 
@@ -1518,7 +1518,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
         addBox(g, 0.1, 1.8, 0.1, '#cbd5e1', -1.8, 7.55, -0.3);
         addBox(g, 0.7, 0.42, 0.08, '#ffb800', -1.45, 8.9, -0.3);
       }
-      addSignBoard(g, 'HQ & LEGAL', 4.6, 0.6, '#14161b', '#eab308', 0, level === 1 ? 3.2 : level === 2 ? 5.65 : 7.8, 1.4, 0, ctx);
+      addSignBoard(g, L('ОФИС И ЮРИСТЫ', 'HQ & LEGAL'), 4.6, 0.6, '#14161b', '#eab308', 0, level === 1 ? 3.2 : level === 2 ? 5.65 : 7.8, 1.4, 0, ctx);
       break;
     }
 
@@ -1547,7 +1547,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'WELLNESS HUB', 4.4, 0.58, '#ffffff', '#ef4444', -0.2, level >= 3 ? 5.25 : 3.2, 1.25, 0, ctx);
+      addSignBoard(g, L('МЕДПУНКТ', 'WELLNESS HUB'), 4.4, 0.58, '#ffffff', '#ef4444', -0.2, level >= 3 ? 5.25 : 3.2, 1.25, 0, ctx);
       break;
     }
 
@@ -1571,7 +1571,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       g.add(towBeacon);
       ctx.spinningBeacons?.push({ beacon: towBeacon, speed: 3.5 });
       if (level >= 3) addBox(g, 4.6, 0.35, 1.9, '#f59e0b', -0.5, 3.05, 1.2);
-      addSignBoard(g, 'TOWING DEPOT', 4.8, 0.62, '#14161b', '#f59e0b', -0.2, 3.45, 1.34, 0, ctx);
+      addSignBoard(g, L('ЭВАКУАТОРЫ', 'TOWING DEPOT'), 4.8, 0.62, '#14161b', '#f59e0b', -0.2, 3.45, 1.34, 0, ctx);
       break;
     }
 
@@ -1601,7 +1601,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'SUBURB GARAGE', 4.4, 0.58, '#292524', '#facc15', -0.4, level >= 3 ? 5.2 : 3.35, 1.4, 0, ctx);
+      addSignBoard(g, L('ПРИГОРОД ГАРАЖ', 'SUBURB GARAGE'), 4.4, 0.58, '#292524', '#facc15', -0.4, level >= 3 ? 5.2 : 3.35, 1.4, 0, ctx);
       break;
     }
 
@@ -1628,7 +1628,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'DONUT & COFFEE', 4.6, 0.6, '#451a03', '#fde68a', 0, level >= 3 ? 5.25 : 3.32, 1.2, 0, ctx);
+      addSignBoard(g, L('КОФЕ И ПОНЧИКИ', 'DONUT & COFFEE'), 4.6, 0.6, '#451a03', '#fde68a', 0, level >= 3 ? 5.25 : 3.32, 1.2, 0, ctx);
       break;
     }
 
@@ -1646,7 +1646,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 1.45, towerH, 1.45, '#334155', 2.0, 0.12, -0.45);
       addBox(g, 1.72, 0.45, 1.72, '#1e3a8a', 2.0, towerH + 0.12, -0.45);
       addSignBoard(g, '12:00', 1.1, 0.55, '#f8fafc', '#0f172a', 2.0, towerH - 0.55, 0.32, 0, ctx);
-      addSignBoard(g, 'METRO KIOSK', 4.4, 0.6, '#0f172a', '#60a5fa', -0.5, 3.3, 1.18, 0, ctx);
+      addSignBoard(g, L('КИОСК МЕТРО', 'METRO KIOSK'), 4.4, 0.6, '#0f172a', '#60a5fa', -0.5, 3.3, 1.18, 0, ctx);
       break;
     }
 
@@ -1666,7 +1666,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           windowsFront: true
         });
       }
-      addSignBoard(g, 'VIP LOUNGE', 4.8, 0.62, '#0f172a', '#fbbf24', 0, level >= 2 ? 5.95 : 3.6, 1.5, 0, ctx);
+      addSignBoard(g, L('VIP ЛАУНЖ', 'VIP LOUNGE'), 4.8, 0.62, '#0f172a', '#fbbf24', 0, level >= 2 ? 5.95 : 3.6, 1.5, 0, ctx);
       break;
     }
 
@@ -1692,7 +1692,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addGroundPlane(g, 0.32, 1.9, '#ffb800', 0.7, padY + 0.36, -0.3);
       addGroundPlane(g, 1.4, 0.32, '#ffb800', 0, padY + 0.36, -0.3);
 
-      addSignBoard(g, 'VIP HELIPAD • SKY TAXI', 5.0, 0.62, '#090d16', '#22d3ee', 0, padY - 0.35, 2.0, 0, ctx);
+      addSignBoard(g, L('VIP ВЕРТОДРОМ', 'VIP HELIPAD • SKY TAXI'), 5.0, 0.62, '#090d16', '#22d3ee', 0, padY - 0.35, 2.0, 0, ctx);
       break;
     }
 
@@ -1706,10 +1706,10 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       }
       const signText =
         zoneId === 'inflatable_fuel'
-          ? 'GAS & EV →'
+          ? L('АЗС И EV →', 'GAS & EV →')
           : zoneId === 'inflatable_shop'
-            ? 'MART • FOOD'
-            : 'DINER • TAXI';
+            ? L('МАРКЕТ • ЕДА', 'MART • FOOD')
+            : L('КАФЕ • ТАКСИ', 'DINER • TAXI');
       addBox(g, 2.2, 0.14, 0.55, cfg.themeColor, 0, 0.12, 0.9, { castShadow: false });
       addSignBoard(g, signText, 2.35, 0.52, '#0f172a', cfg.themeColor, 0, 1.05, 0.95, 0, ctx);
       if (level >= 2) {
@@ -1754,7 +1754,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
         pine.position.set(px, 2.0, pz);
         g.add(pine);
       }
-      addSignBoard(g, 'BEACH CABANA', 4.2, 0.58, '#052e16', '#4ade80', -0.2, 3.45, 1.0, 0, ctx);
+      addSignBoard(g, L('ПЛЯЖ КАБАНА', 'BEACH CABANA'), 4.2, 0.58, '#052e16', '#4ade80', -0.2, 3.45, 1.0, 0, ctx);
       break;
     }
 
@@ -1780,7 +1780,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       }
       addBox(g, 0.68, 0.72, 0.85, '#eab308', 0, 0.14, 1.35);
       addBox(g, 0.12, 1.05, 0.45, '#0f172a', 0, 0.14, 1.9, { castShadow: false });
-      addSignBoard(g, 'CARGO HUB', 4.4, 0.6, '#11161f', '#fbbf24', 0, 3.6, 0.92, 0, ctx);
+      addSignBoard(g, L('КАРГО ХАБ', 'CARGO HUB'), 4.4, 0.6, '#11161f', '#fbbf24', 0, 3.6, 0.92, 0, ctx);
       break;
     }
 
@@ -1807,7 +1807,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 0.18, 1.5, 0.18, '#7c4a2d', 2.55, 0.26, 1.45, { castShadow: false });
       addBox(g, 1.2, 0.16, 0.35, '#16a34a', 2.55, 1.75, 1.45, { castShadow: false, ry: 0.5 });
       addBox(g, 1.2, 0.16, 0.35, '#16a34a', 2.55, 1.75, 1.45, { castShadow: false, ry: -0.9 });
-      addSignBoard(g, 'MARINA PIER', 4.2, 0.58, '#082f49', '#22d3ee', -0.55, 3.45, 1.22, 0, ctx);
+      addSignBoard(g, L('ПИРС МАРИНА', 'MARINA PIER'), 4.2, 0.58, '#082f49', '#22d3ee', -0.55, 3.45, 1.22, 0, ctx);
       break;
     }
 
@@ -1835,7 +1835,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 0.2, 1.55, 0.2, '#64748b', -2.75, 0.12, 1.55);
       addBox(g, 0.35, 0.32, 1.65, '#f8fafc', -2.75, 1.62, 1.55, { castShadow: false });
       addBox(g, 1.75, 0.09, 0.45, '#0284c7', -2.75, 1.68, 1.45, { castShadow: false });
-      addSignBoard(g, 'AERO VIP', 4.6, 0.62, '#090d16', '#38bdf8', -0.5, h + 0.35, 1.3, 0, ctx);
+      addSignBoard(g, L('АЭРО VIP', 'AERO VIP'), 4.6, 0.62, '#090d16', '#38bdf8', -0.5, h + 0.35, 1.3, 0, ctx);
       break;
     }
 
@@ -1862,7 +1862,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
           noLamellas: true
         });
       }
-      addSignBoard(g, 'BURGER 24', 4.2, 0.58, '#451a03', '#fbbf24', -0.7, level >= 2 ? 4.92 : 3.12, 1.15, 0, ctx);
+      addSignBoard(g, L('БУРГЕР 24', 'BURGER 24'), 4.2, 0.58, '#451a03', '#fbbf24', -0.7, level >= 2 ? 4.92 : 3.12, 1.15, 0, ctx);
       break;
     }
 
@@ -1883,7 +1883,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       const roofY = 0.36 + fl * 2.25;
       addBox(g, 2.8, 0.55, 1.9, '#38bdf8', 0, roofY + 0.12, -0.45, { castShadow: false });
       addBox(g, 0.22, 1.5, 0.48, '#ec4899', -2.75, 1.2, 0.65, { castShadow: false });
-      addSignBoard(g, 'PLAZA SHOP', 4.4, 0.6, '#500724', '#f9a8d4', 0, roofY + 0.72, 1.32, 0, ctx);
+      addSignBoard(g, L('ПЛАЗА ШОП', 'PLAZA SHOP'), 4.4, 0.6, '#500724', '#f9a8d4', 0, roofY + 0.72, 1.32, 0, ctx);
       break;
     }
 
@@ -1906,7 +1906,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 0.28, 3.05, 0.28, '#e2e8f0', -2.35, 0.18, -1.25);
       addBox(g, 0.28, 3.05, 0.28, '#e2e8f0', 2.35, 0.18, -1.25);
       addBox(g, 1.15, 1.6, 0.95, '#e2e8f0', -2.85, 0.18, -1.55);
-      addSignBoard(g, 'EV SUPER 24/7 ⚡', 4.6, 0.58, '#052e16', '#34d399', 0, 3.9, 1.45, 0, ctx);
+      addSignBoard(g, L('EV ЗАРЯДКА 24/7', 'EV SUPER 24/7'), 4.6, 0.58, '#052e16', '#34d399', 0, 3.9, 1.45, 0, ctx);
       break;
     }
 
@@ -1926,7 +1926,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       }
       addBox(g, 5.8, 0.22, 3.9, '#cbd5e1', 0, 2.98, -0.5);
       if (level >= 2) addBox(g, 5.9, 0.12, 4.0, '#22d3ee', 0, 3.22, -0.5, { castShadow: false });
-      addSignBoard(g, 'VIP AUTO SPA', 4.8, 0.6, '#090d16', '#22d3ee', 0, 3.65, 1.45, 0, ctx);
+      addSignBoard(g, L('VIP ДЕТЕЙЛИНГ', 'VIP AUTO SPA'), 4.8, 0.6, '#090d16', '#22d3ee', 0, 3.65, 1.45, 0, ctx);
       break;
     }
 
@@ -1939,7 +1939,7 @@ export function buildOptionalBuilding3D(parent, zoneId, level, slotCfg, isWorker
       addBox(g, 2.4, 2.05, 0.12, '#38bdf8', -1.25, th - 0.5, 0.78, { castShadow: false });
       addBox(g, 2.4, 2.05, 0.12, '#f472b6', 1.25, th - 0.5, 0.78, { castShadow: false });
       addBox(g, 5.5, 0.12, 0.65, '#475569', 0, th - 0.85, 0.85, { castShadow: false });
-      addSignBoard(g, 'CITY MEDIA', 4.6, 0.72, '#0f172a', '#ffb800', 0, th + 1.85, 0.55, 0, ctx);
+      addSignBoard(g, L('СИТИ МЕДИА', 'CITY MEDIA'), 4.6, 0.72, '#0f172a', '#ffb800', 0, th + 1.85, 0.55, 0, ctx);
       break;
     }
 
@@ -1997,7 +1997,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (glbCanopy) {
     canopyGrp.add(glbCanopy.root);
     // Flush onto real front fascia of parking_canopy deck (no floating gap!)
-    addSignBoard(canopyGrp, `TAXI TERMINAL · ${baysCount} BAYS`, Math.min(12.2, Math.max(6.2, frontSpanW * 0.72)), 0.60, '#14161b', palCanopy.isWorn ? '#e5b84b' : '#ffb800', frontCenterX, 3.96, 2.08, 0, { ...ctx, attachDepth: 0.42 });
+    addSignBoard(canopyGrp, L(`ТЕРМИНАЛ · ${baysCount} МЕСТ`, `TAXI TERMINAL · ${baysCount} BAYS`), Math.min(12.2, Math.max(6.2, frontSpanW * 0.72)), 0.60, '#14161b', palCanopy.isWorn ? '#e5b84b' : '#ffb800', frontCenterX, 3.96, 2.08, 0, { ...ctx, attachDepth: 0.42 });
   } else {
   const colHex = palCanopy.style === 'london_brick' ? '#7c3f2c' : (palCanopy.style === 'tokyo_neon' || palCanopy.style === 'dubai_lux') ? '#e2e8f0' : palCanopy.trim;
   for (const px of frontPillarXs) {
@@ -2019,7 +2019,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   }
   addSignBoard(
     canopyGrp,
-    `TAXI TERMINAL · ${baysCount} BAYS`,
+    L(`ТЕРМИНАЛ · ${baysCount} МЕСТ`, `TAXI TERMINAL · ${baysCount} BAYS`),
     Math.min(12.5, Math.max(6.2, frontSpanW * 0.72)),
     0.68,
     '#14161b',
@@ -2054,7 +2054,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       kind: 'building',
       zoneId: 'parking_canopy',
       title: L(CONFIG.ZONES.parking_canopy.ru, CONFIG.ZONES.parking_canopy.en),
-      sub: `Lvl ${canopyLvl}/4 · ${state.cars.length}/${baysCount} bays`,
+      sub: L(`Ур. ${canopyLvl}/4 · ${state.cars.length}/${baysCount} мест`, `Lvl ${canopyLvl}/4 · ${state.cars.length}/${baysCount} bays`),
       bounds: {
         cx: frontCenterX + dCanopy.dx,
         cz: (canopyLvl >= 3 ? -3.0 : -0.3) + dCanopy.dz,
@@ -2081,7 +2081,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (glbFuel) {
     glbFuel.root.position.set(-19.5, 0, -6.0);
     fuelGrp.add(glbFuel.root);
-    addSignBoard(fuelGrp, 'GAS & EV', fuelLvl >= 2 ? 6.8 : 3.2, 0.58, '#14161b', '#10b981', fuelLvl >= 2 ? -18.4 : -22.8, fuelLvl >= 2 ? 4.10 : 2.75, fuelLvl >= 2 ? -1.78 : -4.45, 0, { ...ctx, attachDepth: 0.42 });
+    addSignBoard(fuelGrp, L('АЗС И EV', 'GAS & EV'), fuelLvl >= 2 ? 6.8 : 3.2, 0.58, '#14161b', '#10b981', fuelLvl >= 2 ? -18.4 : -22.8, fuelLvl >= 2 ? 4.10 : 2.75, fuelLvl >= 2 ? -1.78 : -4.45, 0, { ...ctx, attachDepth: 0.42 });
   } else {
   addArchitecturalBlock(
     fuelGrp,
@@ -2127,10 +2127,10 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     // Warm under-canopy LED strips
     addBox(fuelGrp, 7.6, 0.05, 0.26, '#fef9c3', -18.4, 3.69, -4.2, { castShadow: false });
     addBox(fuelGrp, 7.6, 0.05, 0.26, '#fef9c3', -18.4, 3.69, -5.6, { castShadow: false });
-    addSignBoard(fuelGrp, 'GAS & EV', 7.2, 0.68, '#14161b', '#10b981', -18.4, 4.24, -1.75, 0, ctx);
+    addSignBoard(fuelGrp, L('АЗС И EV', 'GAS & EV'), 7.2, 0.68, '#14161b', '#10b981', -18.4, 4.24, -1.75, 0, ctx);
   } else {
     addBox(fuelGrp, 0.2, 2.9, 0.2, activeBuildPalette.trim, -20.8, 0.1, -1.6);
-    addSignBoard(fuelGrp, 'GAS & EV', 3.6, 0.6, '#14161b', '#10b981', -19.2, 3.0, -1.55, 0, ctx);
+    addSignBoard(fuelGrp, L('АЗС И EV', 'GAS & EV'), 3.6, 0.6, '#14161b', '#10b981', -19.2, 3.0, -1.55, 0, ctx);
   }
   // Roadside price totem pylon
   addBox(fuelGrp, 0.72, 3.8, 0.30, '#1e293b', -14.2, 0.1, -1.4);
@@ -2153,7 +2153,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       kind: 'building',
       zoneId: 'fuel_station',
       title: L(CONFIG.ZONES.fuel_station.ru, CONFIG.ZONES.fuel_station.en),
-      sub: `Lvl ${fuelLvl}/3`,
+      sub: L(`Ур. ${fuelLvl}/3`, `Lvl ${fuelLvl}/3`),
       bounds: { cx: -19.5 + dFuel.dx, cz: -6.0 + dFuel.dz, w: 10.4, d: 12.4 }
     },
     10.2,
@@ -2176,14 +2176,14 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     glbWash.root.position.set(18.1, 0, 1.0);
     washGrp.add(glbWash.root);
     for (const br of glbWash.brushes || []) spinningWashBrushes.push(br);
-    addSignBoard(washGrp, washLvl >= 3 ? 'TWIN AQUA WASH' : washLvl >= 2 ? 'AQUA TUNNEL' : 'CAR WASH', washLvl >= 3 ? 6.2 : 4.0, 0.58, '#14161b', '#38bdf8', 18.1, washLvl >= 2 ? 3.82 : 3.45, washLvl >= 2 ? 4.18 : 1.24, 0, { ...ctx, attachDepth: 0.42 });
+    addSignBoard(washGrp, washLvl >= 3 ? L('ДВОЙНАЯ МОЙКА', 'TWIN AQUA WASH') : washLvl >= 2 ? L('АКВА-ТУННЕЛЬ', 'AQUA TUNNEL') : L('АВТОМОЙКА', 'CAR WASH'), washLvl >= 3 ? 6.2 : 4.0, 0.58, '#14161b', '#38bdf8', 18.1, washLvl >= 2 ? 3.82 : 3.45, washLvl >= 2 ? 4.18 : 1.24, 0, { ...ctx, attachDepth: 0.42 });
   } else {
   if (washLvl === 1) {
     addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 16.4, 0.1, 1.0);
     addBox(washGrp, 0.28, 3.1, 0.28, activeBuildPalette.trim, 19.8, 0.1, 1.0);
     addBox(washGrp, 3.8, 0.34, 0.42, activeBuildPalette.glass, 18.1, 3.15, 1.0);
     addArchitecturalBlock(washGrp, 2.2, 2.4, 3.2, '#1e2430', '#38bdf8', '#93c5fd', 21.8, 0.1, 1.0, { windowsFront: true, useCityWall: true });
-    addSignBoard(washGrp, 'CAR WASH', 3.8, 0.62, '#14161b', '#38bdf8', 18.1, 3.75, 1.18, 0, ctx);
+    addSignBoard(washGrp, L('АВТОМОЙКА', 'CAR WASH'), 3.8, 0.62, '#14161b', '#38bdf8', 18.1, 3.75, 1.18, 0, ctx);
   } else {
     const tunW = washLvl >= 3 ? 7.6 : 4.4;
     const tunX = washLvl >= 3 ? 19.8 : 18.1;
@@ -2196,7 +2196,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     // Overhead spray rails mounted at ceiling height so cars & washers pass cleanly without clipping
     addBox(washGrp, 0.16, 0.14, 4.4, '#0ea5e9', tunX - tunW * 0.26, 3.24, 1.0, { castShadow: false });
     addBox(washGrp, 0.16, 0.14, 4.4, '#0ea5e9', tunX + tunW * 0.26, 3.24, 1.0, { castShadow: false });
-    addSignBoard(washGrp, washLvl >= 3 ? 'TWIN AQUA WASH' : 'AQUA TUNNEL', Math.max(4.8, tunW), 0.66, '#14161b', '#38bdf8', tunX, 3.98, 4.24, 0, ctx);
+    addSignBoard(washGrp, washLvl >= 3 ? L('ДВОЙНАЯ МОЙКА', 'TWIN AQUA WASH') : L('АКВА-ТУННЕЛЬ', 'AQUA TUNNEL'), Math.max(4.8, tunW), 0.66, '#14161b', '#38bdf8', tunX, 3.98, 4.24, 0, ctx);
   }
   // Animated rotating blue detailing brushes mounted cleanly clear of pillars and center lane
   for (const bx of [16.95, 19.25]) {
@@ -2222,7 +2222,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       kind: 'building',
       zoneId: 'car_wash',
       title: L(CONFIG.ZONES.car_wash.ru, CONFIG.ZONES.car_wash.en),
-      sub: `Lvl ${washLvl}/3`,
+      sub: L(`Ур. ${washLvl}/3`, `Lvl ${washLvl}/3`),
       bounds: { cx: 19.5 + dWash.dx, cz: 1.0 + dWash.dz, w: 9.4, d: 8.2 }
     },
     9.2,
@@ -2244,14 +2244,14 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
   if (glbWs) {
     glbWs.root.position.set(18.5, 0, -10.5);
     wsGrp.add(glbWs.root);
-    addSignBoard(wsGrp, wsLvl === 1 ? 'AUTO SHOP' : 'FLEET TECH CENTER', wsLvl === 1 ? 3.8 : 7.0, 0.58, '#14161b', '#ffb800', wsLvl === 1 ? 17.3 : 18.5, wsLvl >= 3 ? 5.95 : wsLvl >= 2 ? 3.90 : 3.16, wsLvl === 1 ? -10.22 : -7.42, 0, { ...ctx, attachDepth: 0.42 });
+    addSignBoard(wsGrp, wsLvl === 1 ? L('АВТОСЕРВИС', 'AUTO SHOP') : L('ТЕХЦЕНТР ПАРКА', 'FLEET TECH CENTER'), wsLvl === 1 ? 3.8 : 7.0, 0.58, '#14161b', '#ffb800', wsLvl === 1 ? 17.3 : 18.5, wsLvl >= 3 ? 5.95 : wsLvl >= 2 ? 3.90 : 3.16, wsLvl === 1 ? -10.22 : -7.42, 0, { ...ctx, attachDepth: 0.42 });
   } else {
   if (wsLvl === 1) {
     addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 15.6, 0.1, -10.5);
     addBox(wsGrp, 0.28, 2.9, 0.28, activeBuildPalette.isWorn ? activeBuildPalette.rust : '#ffb800', 18.8, 0.1, -10.5);
     addBox(wsGrp, 3.6, 0.28, 0.34, activeBuildPalette.roof, 17.2, 2.95, -10.5);
     addArchitecturalBlock(wsGrp, 3.0, 2.5, 3.6, '#262b36', '#ffb800', '#38bdf8', 21.4, 0.1, -11.0, { windowsFront: true, useCityWall: true });
-    addSignBoard(wsGrp, 'AUTO SHOP', 4.2, 0.62, '#14161b', '#ffb800', 17.2, 3.45, -10.3, 0, ctx);
+    addSignBoard(wsGrp, L('АВТОСЕРВИС', 'AUTO SHOP'), 4.2, 0.62, '#14161b', '#ffb800', 17.2, 3.45, -10.3, 0, ctx);
   } else {
     // Hollow 2-bay drive-in garage with animated roll-up doors, lit ceiling strips & separate courtyard-facing staff door
     const doorOnRight = (cityCfg?.layout?.core?.workshop?.x ?? 18.5) < 0;
@@ -2316,7 +2316,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
     if (wsLvl >= 3) {
       addArchitecturalBlock(wsGrp, 4.4, 2.1, 4.2, '#1f2430', '#ffb800', '#38bdf8', 18.5, 3.98, -11.6, { windowsFront: true, useCityWall: true });
     }
-    addSignBoard(wsGrp, 'FLEET TECH CENTER', 7.4, 0.68, '#14161b', '#ffb800', 18.5, wsLvl >= 3 ? 6.45 : 4.25, -7.8, 0, ctx);
+    addSignBoard(wsGrp, L('ТЕХЦЕНТР ПАРКА', 'FLEET TECH CENTER'), 7.4, 0.68, '#14161b', '#ffb800', 18.5, wsLvl >= 3 ? 6.45 : 4.25, -7.8, 0, ctx);
   }
   }
   if (state.zones.workshop?.isBroken && !state.zones.workshop?.isConstructing) {
@@ -2330,7 +2330,7 @@ export function buildCoreBuildings3D(parent, state, activeCheckers, pickTargets,
       kind: 'building',
       zoneId: 'workshop',
       title: L(CONFIG.ZONES.workshop.ru, CONFIG.ZONES.workshop.en),
-      sub: `Lvl ${wsLvl}/3`,
+      sub: L(`Ур. ${wsLvl}/3`, `Lvl ${wsLvl}/3`),
       bounds: { cx: 18.5 + dWs.dx, cz: -10.5 + dWs.dz, w: 10.4, d: 8.4 }
     },
     10.2,

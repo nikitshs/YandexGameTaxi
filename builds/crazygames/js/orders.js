@@ -797,11 +797,9 @@ function finalizeTrip(trip) {
   const isExcl = isExclusiveCar(car);
   const exclStars = isExcl ? getExclusiveStars(car, state) : 0;
   const starIncomeMult = isExcl ? 1 + (exclStars - 1) * 0.25 : 1.0;
-  const modelFareBoost = carTpl?.fareMult && car.class === 'exclusive'
-    ? Math.max(1.0, carTpl.fareMult / 1.76)
-    : carTpl?.fareMult && carTpl?.wheelOnly
-      ? carTpl.fareMult
-      : 1.0;
+  const modelFareBoost = carTpl?.fareMult
+    ? (car.class === 'exclusive' ? Math.max(1.0, carTpl.fareMult / 1.76) : carTpl.fareMult)
+    : 1.0;
   const payout = Math.max(50, Math.round(trip.order.fare * parkTake * totalMult * manualMult * disciplineMult * rushMult * bgMult * starIncomeMult * modelFareBoost));
 
   adjustMoney(payout, 'trip_revenue', { orderId: trip.order.id, carId: car.id, score });

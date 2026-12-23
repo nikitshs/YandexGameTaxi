@@ -8060,3 +8060,16 @@ body.has-open-modal #scene-markers-layer {
   align-items: center;
   gap: 8px;
 }
+
+.ui-csvg { vertical-align: -0.18em; flex-shrink: 0; display: inline-block; }
+.ui-stars { display: inline-flex; align-items: center; gap: 1px; vertical-align: -0.12em; }
+.hud-quest-row { padding: 6px 8px !important; gap: 5px !important; border-radius: 10px !important; border: 1px solid rgba(251, 191, 36, 0.30) !important; background: rgba(255, 255, 255, 0.045) !important; transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease !important; }
+.hud-quest-row:hover { border-color: rgba(251, 191, 36, 0.68) !important; background: rgba(251, 191, 36, 0.11) !important; transform: translateY(-1px); }
+.hud-quest-row:active { transform: scale(0.98); }
+.hud-quest-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+.hud-quest-right { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.hud-quest-chev { color: rgba(248, 250, 252, 0.55); font-weight: 800; }
+.hud-quest-row.ready { border-color: rgba(74, 222, 128, 0.94) !important; background: linear-gradient(135deg, rgba(16, 185, 129, 0.26), rgba(251, 191, 36, 0.18)) !important; animation: questReadyPulse 2.4s ease-in-out infinite; }
+.hud-quest-row.ready .hud-quest-rew, .hud-quest-row.ready .hud-quest-chev { color: #86efac !important; }
+.hud-mrail-btn.ready { border-color: rgba(74, 222, 128, 0.94) !important; box-shadow: 0 0 12px rgba(74, 222, 128, 0.55) !important; animation: questReadyPulse 2.4s ease-in-out infinite; }
+@keyframes questReadyPulse { 0%, 72%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.42), 0 0 10px rgba(74, 222, 128, 0.28); transform: translateX(0) rotate(0deg); } 12% { box-shadow: 0 0 0 5px rgba(74, 222, 128, 0), 0 0 18px rgba(74, 222, 128, 0.65); } 78% { transform: translateX(-2px) rotate(-2deg); } 84% { transform: translateX(2px) rotate(2deg); } 90% { transform: translateX(-1px) rotate(-1deg); } 95% { transform: translateX(1px) rotate(1deg); } }
